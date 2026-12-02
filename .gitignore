@@ -1,0 +1,19 @@
+# Build outputs & binaries (distributed via GitHub Releases)
+build/
+out/
+*.exe
+*.dll
+*.lib
+*.pdb
+*.ilk
+*.obj
+*.res
+*.log
+*.tmp
+
+# IDE / Editor
+.vs/
+.vscode/
+*.user
+*.suo
+CMakeUserPresets.json

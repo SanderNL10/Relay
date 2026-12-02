@@ -1,0 +1,28 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Refined Windows 11 Fluent 2 Blue Accent Palette -->
+    <Color x:Key="SystemAccentColor">#4CC2FF</Color>
+    <Color x:Key="SystemAccentColorLight1">#74D1FF</Color>
+    <Color x:Key="SystemAccentColorLight2">#9BE0FF</Color>
+    <Color x:Key="SystemAccentColorLight3">#C8EEFF</Color>
+    <Color x:Key="SystemAccentColorDark1">#1A85D6</Color>
+    <Color x:Key="SystemAccentColorDark2">#0F6CBD</Color>
+    <Color x:Key="SystemAccentColorDark3">#0B4E8A</Color>
+
+    <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
+    <CornerRadius x:Key="OverlayCornerRadius">10</CornerRadius>
+
+    <!-- Authentic Fluent 2 translucent surfaces (whisper-thin hairline strokes, no neon borders) -->
+    <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#10FFFFFF"/>
+    <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#16FFFFFF"/>
+    <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#10FFFFFF"/>
+    <SolidColorBrush x:Key="ExpanderContentBackground" Color="#0AFFFFFF"/>
+    <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#16FFFFFF"/>
+    <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#12FFFFFF"/>
+    <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent"/>
+    <SolidColorBrush x:Key="NavigationViewTopPaneBackground" Color="Transparent"/>
+    <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent"/>
+
+</ResourceDictionary>

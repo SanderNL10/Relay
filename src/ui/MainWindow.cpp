@@ -1,0 +1,942 @@
+#include "pch.h"
+#include "ui/MainWindow.h"
+#include "core/JsonStorage.h"
+#include "win32/WindowManager.h"
+
+#include <psapi.h>
+
+namespace bp::ui {
+
+namespace mux = winrt::Microsoft::UI::Xaml;
+namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
+namespace muxcp = winrt::Microsoft::UI::Xaml::Controls::Primitives;
+namespace muxm = winrt::Microsoft::UI::Xaml::Media;
+namespace muw = winrt::Microsoft::UI::Windowing;
+namespace mucsb = winrt::Microsoft::UI::Composition::SystemBackdrops;
+
+namespace {
+
+muxc::FontIcon MakeFluentIcon(const wchar_t* glyph, double size = 15.0) {
+    muxc::FontIcon icon;
+    icon.FontFamily(muxm::FontFamily(L"Segoe Fluent Icons"));
+    icon.Glyph(glyph);
+    icon.FontSize(size);
+    return icon;
+}
+
+} // namespace
+
+MainWindow::MainWindow() {
+    JsonStorage::LoadSession(m_config);
+    if (!m_config.lastMacroName.empty()) {
+        JsonStorage::LoadMacro(m_config.lastMacroName, m_macroDoc);
+    }
+
+    m_window = mux::Window();
+    m_window.Title(L"Relay");
+    m_window.ExtendsContentIntoTitleBar(true);
+
+    m_dispatcher = m_window.DispatcherQueue();
+
+    auto nativeWindow = m_window.as<IWindowNative>();
+    nativeWindow->get_WindowHandle(&m_hwnd);
+
+    auto winId = winrt::Microsoft::UI::GetWindowIdFromWindow(m_hwnd);
+    m_appWindow = muw::AppWindow::GetFromWindowId(winId);
+    if (m_appWindow) {
+        m_appWindow.Resize({ 680, 640 });
+    }
+
+    BuildUi();
+    SetupBlueAcrylicBackdrop();
+    WireEnginesAndHotkeys();
+    ApplyTheme(m_config.safety.themeMode);
+    UpdateHotkeyBadges();
+    RefreshProfileList();
+
+    if (m_config.safety.miniHudEnabled) {
+        EnsureMiniHud();
+        if (m_miniHud) m_miniHud->Show();
+    }
+
+    m_window.Closed([this](auto&&, mux::WindowEventArgs const& args) {
+        if (!m_closing && m_config.safety.minimizeToTray) {
+            args.Handled(true);
+            if (m_hwnd) ShowWindow(m_hwnd, SW_HIDE);
+            return;
+        }
+        m_closing = true;
+        EmergencyStopAll();
+        m_hotkeys.Stop();
+        m_tray.Destroy();
+        SaveSession();
+        if (m_acrylicController) {
+            m_acrylicController.Close();
+            m_acrylicController = nullptr;
+        }
+        if (m_miniHud) {
+            m_miniHud->Destroy();
+            m_miniHud.reset();
+        }
+        mux::Application::Current().Exit();
+    });
+}
+
+MainWindow::~MainWindow() {
+    m_closing = true;
+    EmergencyStopAll();
+    m_hotkeys.Stop();
+    m_tray.Destroy();
+    if (m_acrylicController) {
+        try { m_acrylicController.Close(); } catch (...) {}
+        m_acrylicController = nullptr;
+    }
+}
+
+void MainWindow::Activate() {
+    if (m_window) {
+        m_window.Activate();
+        // Keep timer alive as a member so one-time XAML startup pages are trimmed after first paint
+        m_trimTimer = m_dispatcher.CreateTimer();
+        if (m_trimTimer) {
+            m_trimTimer.Interval(std::chrono::milliseconds(1200));
+            m_trimTimer.IsRepeating(false);
+            m_trimTimer.Tick([this](auto&&, auto&&) {
+                TrimMemory();
+                m_trimTimer = nullptr;
+            });
+            m_trimTimer.Start();
+        }
+    }
+}
+
+void MainWindow::TrimMemory() {
+    HeapCompact(GetProcessHeap(), 0);
+    SetProcessWorkingSetSizeEx(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0);
+    K32EmptyWorkingSet(GetCurrentProcess());
+}
+
+void MainWindow::SetupBlueAcrylicBackdrop() {
+    if (!mucsb::DesktopAcrylicController::IsSupported()) {
+        try { m_window.SystemBackdrop(muxm::DesktopAcrylicBackdrop()); } catch (...) {}
+        return;
+    }
+
+    m_backdropConfig = mucsb::SystemBackdropConfiguration();
+    m_backdropConfig.IsInputActive(true);
+
+    m_acrylicController = mucsb::DesktopAcrylicController();
+    m_acrylicController.Kind(mucsb::DesktopAcrylicKind::Thin);
+
+    auto target = m_window.as<winrt::Microsoft::UI::Composition::ICompositionSupportsSystemBackdrop>();
+    m_acrylicController.AddSystemBackdropTarget(target);
+    m_acrylicController.SetSystemBackdropConfiguration(m_backdropConfig);
+
+    m_window.Activated([this](auto&&, mux::WindowActivatedEventArgs const& args) {
+        const bool active = args.WindowActivationState() != mux::WindowActivationState::Deactivated;
+        if (m_backdropConfig) {
+            m_backdropConfig.IsInputActive(active);
+        }
+        if (!active) {
+            TrimMemory();
+        }
+    });
+
+    if (m_root) {
+        m_root.ActualThemeChanged([this](auto&&, auto&&) {
+            UpdateBackdropAndChromeForTheme();
+        });
+    }
+
+    UpdateBackdropAndChromeForTheme();
+}
+
+void MainWindow::UpdateBackdropAndChromeForTheme() {
+    if (m_backdropConfig) {
+        m_backdropConfig.Theme(mucsb::SystemBackdropTheme::Dark);
+    }
+
+    if (m_acrylicController) {
+        // Deep translucent ocean/cobalt frosted-glass Acrylic
+        m_acrylicController.TintColor(winrt::Windows::UI::ColorHelper::FromArgb(255, 10, 44, 102));
+        m_acrylicController.TintOpacity(0.26f);
+        m_acrylicController.LuminosityOpacity(0.46f);
+        m_acrylicController.FallbackColor(winrt::Windows::UI::ColorHelper::FromArgb(255, 10, 28, 60));
+    }
+
+    // Transparent Win11 titlebar caption buttons over the blue acrylic glass
+    if (m_appWindow && muw::AppWindowTitleBar::IsCustomizationSupported()) {
+        auto tb = m_appWindow.TitleBar();
+        tb.ExtendsContentIntoTitleBar(true);
+        auto transparent = winrt::Microsoft::UI::Colors::Transparent();
+        tb.ButtonBackgroundColor(transparent);
+        tb.ButtonInactiveBackgroundColor(transparent);
+        tb.ButtonForegroundColor(winrt::Windows::UI::ColorHelper::FromArgb(255, 225, 240, 255));
+        tb.ButtonHoverBackgroundColor(winrt::Windows::UI::ColorHelper::FromArgb(55, 59, 158, 255));
+        tb.ButtonHoverForegroundColor(winrt::Microsoft::UI::Colors::White());
+    }
+}
+
+void MainWindow::BuildUi() {
+    // Transparent root so DesktopAcrylicController's blue frosted glass shines across the entire window
+    m_root = muxc::Grid();
+    m_root.Background(muxm::SolidColorBrush(winrt::Microsoft::UI::Colors::Transparent()));
+
+    muxc::RowDefinition r0, r1, r2;
+    r0.Height(mux::GridLengthHelper::Auto());
+    r1.Height(mux::GridLengthHelper::Auto());
+    r2.Height(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
+    m_root.RowDefinitions().Append(r0);
+    m_root.RowDefinitions().Append(r1);
+    m_root.RowDefinitions().Append(r2);
+
+    BuildTitleBar(m_root);
+
+    // Elevation warning bar (hidden unless target window runs elevated while app is unelevated)
+    m_elevationWarning = muxc::InfoBar();
+    m_elevationWarning.Severity(muxc::InfoBarSeverity::Warning);
+    m_elevationWarning.Title(L"Target Window Runs Elevated");
+    m_elevationWarning.Message(L"The locked target window is running as Administrator while Relay is unelevated. Windows UIPI blocks synthetic input to elevated windows; relaunch Relay as Administrator if needed.");
+    m_elevationWarning.IsClosable(false);
+    m_elevationWarning.IsOpen(false);
+    m_elevationWarning.Margin({ 16, 4, 16, 0 });
+    muxc::Grid::SetRow(m_elevationWarning, 1);
+    m_root.Children().Append(m_elevationWarning);
+
+    // Native WinUI 3 NavigationView (Top Fluent bar with animated selection indicator & Segoe Fluent Icons)
+    m_navView = muxc::NavigationView();
+    m_navView.PaneDisplayMode(muxc::NavigationViewPaneDisplayMode::Top);
+    m_navView.IsBackButtonVisible(muxc::NavigationViewBackButtonVisible::Collapsed);
+    m_navView.IsSettingsVisible(false);
+    m_navView.Background(muxm::SolidColorBrush(winrt::Microsoft::UI::Colors::Transparent()));
+    muxc::Grid::SetRow(m_navView, 2);
+
+    muxc::NavigationViewItem clickerNav;
+    clickerNav.Content(winrt::box_value(L"Auto Clicker"));
+    clickerNav.Icon(MakeFluentIcon(L"\uE962", 15)); // Mouse
+    clickerNav.Tag(winrt::box_value(L"clicker"));
+
+    muxc::NavigationViewItem macroNav;
+    macroNav.Content(winrt::box_value(L"Macro"));
+    macroNav.Icon(MakeFluentIcon(L"\uE7C8", 15));
+    macroNav.Tag(winrt::box_value(L"macro"));
+
+    muxc::NavigationViewItem settingsNav;
+    settingsNav.Content(winrt::box_value(L"Settings"));
+    settingsNav.Icon(MakeFluentIcon(L"\uE713", 15));
+    settingsNav.Tag(winrt::box_value(L"settings"));
+
+    m_navView.MenuItems().Append(clickerNav);
+    m_navView.MenuItems().Append(macroNav);
+    m_navView.MenuItems().Append(settingsNav);
+    m_navView.SelectedItem(clickerNav);
+
+    // Main scrollable body inside NavigationView (Fluent 2 20px page margins)
+    muxc::ScrollViewer bodyScroll;
+    bodyScroll.Padding({ 20, 8, 20, 20 });
+
+    muxc::StackPanel bodyStack;
+    bodyStack.Spacing(10);
+
+    m_clickerView = std::make_unique<AutoClickerView>(
+        m_config.clicker,
+        m_dispatcher,
+        [this]() {
+            m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
+            m_hotkeys.UpdateConfig(m_config.hotkeys, m_config.safety, m_config.clicker.triggerMode);
+            SaveSession();
+        },
+        [this]() {
+            if (m_clicker.IsRunning()) {
+                m_clicker.Stop();
+            } else {
+                m_macro.StopPlayback();
+                m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
+                m_clicker.Start();
+            }
+        },
+        [this](std::function<void(std::wstring)> onCapturedLabel) {
+            m_hotkeys.BeginCaptureHotkey([this, onCapturedLabel](HotkeyBinding captured) {
+                m_dispatcher.TryEnqueue([this, captured, onCapturedLabel]() {
+                    m_config.hotkeys.clickerToggle = captured;
+                    m_hotkeys.UpdateConfig(m_config.hotkeys, m_config.safety, m_config.clicker.triggerMode);
+                    UpdateHotkeyBadges();
+                    SaveSession();
+                    if (onCapturedLabel) {
+                        onCapturedLabel(FormatHotkey(captured));
+                    }
+                });
+            });
+        });
+
+    // Lazy-construct MacroView and Settings panel only when the user opens those tabs
+    m_tabHost = muxc::ContentPresenter();
+    winrt::Microsoft::UI::Xaml::Media::Animation::TransitionCollection transitions;
+    winrt::Microsoft::UI::Xaml::Media::Animation::ContentThemeTransition contentTransition;
+    contentTransition.VerticalOffset(10.0);
+    transitions.Append(contentTransition);
+    m_tabHost.ContentTransitions(transitions);
+    m_tabHost.Content(m_clickerView->Root());
+    bodyStack.Children().Append(m_tabHost);
+
+    bodyScroll.Content(bodyStack);
+    m_navView.Content(bodyScroll);
+
+    m_navView.SelectionChanged([this](auto&&, muxc::NavigationViewSelectionChangedEventArgs const& args) {
+        if (auto item = args.SelectedItem().try_as<muxc::NavigationViewItem>()) {
+            auto tag = winrt::unbox_value_or<winrt::hstring>(item.Tag(), L"clicker");
+            if (tag == L"macro") {
+                EnsureMacroView();
+                m_tabHost.Content(m_macroView->Root());
+            } else if (tag == L"settings") {
+                EnsureSettingsPanel();
+                m_tabHost.Content(m_settingsPanel);
+            } else {
+                m_tabHost.Content(m_clickerView->Root());
+            }
+        }
+    });
+
+    m_root.Children().Append(m_navView);
+    m_window.Content(m_root);
+}
+
+void MainWindow::EnsureMacroView() {
+    if (m_macroView) return;
+    m_macroView = std::make_unique<MacroView>(
+        m_macroDoc,
+        m_config.macroFilters,
+        m_dispatcher,
+        [this]() {
+            m_config.macroPlayback = m_macroDoc.playback;
+            m_config.lastMacroName = m_macroDoc.name;
+            SaveSession();
+        },
+        [this]() {
+            if (m_macro.IsRecording()) {
+                auto steps = m_macro.StopRecording();
+                if (!steps.empty()) {
+                    m_macroDoc.steps = std::move(steps);
+                    if (m_macroView) m_macroView->SyncFromDocument();
+                }
+            } else {
+                m_clicker.Stop();
+                m_macro.StopPlayback();
+                m_macroDoc.steps.clear();
+                if (m_macroView) m_macroView->SyncFromDocument();
+                m_macro.StartRecording(m_config.macroFilters);
+            }
+        },
+        [this]() {
+            if (m_macro.IsPlaying()) {
+                m_macro.StopPlayback();
+            } else {
+                m_clicker.Stop();
+                m_macro.StartPlayback(m_macroDoc, m_config.safety);
+            }
+        });
+}
+
+void MainWindow::EnsureSettingsPanel() {
+    if (m_settingsPanel) return;
+    m_settingsPanel = muxc::StackPanel();
+    m_settingsPanel.Spacing(10);
+    BuildSharedSafetyExpanders(m_settingsPanel);
+    UpdateHotkeyBadges();
+    RefreshProfileList();
+}
+
+void MainWindow::BuildTitleBar(muxc::Grid& parent) {
+    muxc::Grid topGrid;
+    topGrid.Padding({ 18, 10, 148, 6 }); // Right padding reserves Win11 caption buttons
+    topGrid.Background(muxm::SolidColorBrush(winrt::Microsoft::UI::Colors::Transparent()));
+    muxc::Grid::SetRow(topGrid, 0);
+
+    muxc::ColumnDefinition c0, c1, c2;
+    c0.Width(mux::GridLengthHelper::Auto());
+    c1.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
+    c2.Width(mux::GridLengthHelper::Auto());
+    topGrid.ColumnDefinitions().Append(c0);
+    topGrid.ColumnDefinitions().Append(c1);
+    topGrid.ColumnDefinitions().Append(c2);
+
+    // Brand + Status Pill
+    muxc::StackPanel left;
+    left.Orientation(muxc::Orientation::Horizontal);
+    left.Spacing(10);
+    left.VerticalAlignment(mux::VerticalAlignment::Center);
+
+    // Minimal geometric Relay ring mark (concentric ring + center dot)
+    muxc::Grid brandMark;
+    brandMark.Width(16);
+    brandMark.Height(16);
+    brandMark.VerticalAlignment(mux::VerticalAlignment::Center);
+
+    winrt::Microsoft::UI::Xaml::Shapes::Ellipse outerRing;
+    outerRing.Width(16);
+    outerRing.Height(16);
+    outerRing.Stroke(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, 76, 194, 255)));
+    outerRing.StrokeThickness(2.0);
+
+    winrt::Microsoft::UI::Xaml::Shapes::Ellipse innerDot;
+    innerDot.Width(5);
+    innerDot.Height(5);
+    innerDot.Fill(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, 155, 224, 255)));
+    innerDot.HorizontalAlignment(mux::HorizontalAlignment::Center);
+    innerDot.VerticalAlignment(mux::VerticalAlignment::Center);
+
+    brandMark.Children().Append(outerRing);
+    brandMark.Children().Append(innerDot);
+    left.Children().Append(brandMark);
+
+    muxc::TextBlock brand;
+    brand.Text(L"Relay");
+    brand.FontSize(15);
+    brand.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+    brand.VerticalAlignment(mux::VerticalAlignment::Center);
+    left.Children().Append(brand);
+
+    m_statusPill = muxc::Border();
+    m_statusPill.CornerRadius({ 6, 6, 6, 6 });
+    m_statusPill.Padding({ 8, 2, 8, 2 });
+    m_statusPill.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(24, 255, 255, 255)));
+    m_statusPill.VerticalAlignment(mux::VerticalAlignment::Center);
+
+    m_statusText = muxc::TextBlock();
+    m_statusText.Text(L"Idle");
+    m_statusText.FontSize(11);
+    m_statusText.Opacity(0.8);
+    m_statusPill.Child(m_statusText);
+    left.Children().Append(m_statusPill);
+    muxc::Grid::SetColumn(left, 0);
+
+    muxc::Grid dragArea;
+    dragArea.Background(muxm::SolidColorBrush(winrt::Microsoft::UI::Colors::Transparent()));
+    dragArea.VerticalAlignment(mux::VerticalAlignment::Stretch);
+    muxc::Grid::SetColumn(dragArea, 1);
+
+    // Right controls: Mini-HUD pill toggle + Theme selector
+    muxc::StackPanel right;
+    right.Orientation(muxc::Orientation::Horizontal);
+    right.Spacing(8);
+    right.VerticalAlignment(mux::VerticalAlignment::Center);
+
+    m_miniHudToggle = muxcp::ToggleButton();
+    muxc::StackPanel hudContent;
+    hudContent.Orientation(muxc::Orientation::Horizontal);
+    hudContent.Spacing(6);
+    hudContent.Children().Append(MakeFluentIcon(L"\uE718", 12));
+    muxc::TextBlock hudLbl;
+    hudLbl.Text(L"Mini-HUD");
+    hudLbl.FontSize(12);
+    hudContent.Children().Append(hudLbl);
+    m_miniHudToggle.Content(hudContent);
+    m_miniHudToggle.CornerRadius({ 8, 8, 8, 8 });
+    m_miniHudToggle.Padding({ 10, 4, 10, 4 });
+    m_miniHudToggle.IsChecked(m_config.safety.miniHudEnabled);
+    m_miniHudToggle.Click([this](auto&&, auto&&) {
+        bool on = m_miniHudToggle.IsChecked().Value();
+        m_config.safety.miniHudEnabled = on;
+        if (on) {
+            EnsureMiniHud();
+            if (m_miniHud) m_miniHud->Show();
+        } else if (m_miniHud) {
+            m_miniHud->Hide();
+        }
+        m_tray.SetState(m_clicker.IsRunning(), on);
+        SaveSession();
+    });
+
+    right.Children().Append(m_miniHudToggle);
+    muxc::Grid::SetColumn(right, 2);
+
+    topGrid.Children().Append(left);
+    topGrid.Children().Append(dragArea);
+    topGrid.Children().Append(right);
+
+    parent.Children().Append(topGrid);
+    m_window.SetTitleBar(dragArea);
+}
+
+void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
+    auto makeExpHeader = [](const wchar_t* glyph, const wchar_t* title) {
+        muxc::StackPanel sp;
+        sp.Orientation(muxc::Orientation::Horizontal);
+        sp.Spacing(10);
+        auto ic = MakeFluentIcon(glyph, 16);
+        ic.Foreground(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, 92, 184, 255)));
+        muxc::TextBlock tb;
+        tb.Text(title);
+        tb.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+        sp.Children().Append(ic);
+        sp.Children().Append(tb);
+        return sp;
+    };
+
+    // 1. Global Hotkeys (expanded by default in Settings tab)
+    muxc::Expander hkExp;
+    hkExp.Header(makeExpHeader(L"\uE765", L"Global Hotkeys (Keyboard or Mouse X1/X2/Middle)"));
+    hkExp.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+    hkExp.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
+    hkExp.CornerRadius({ 10, 10, 10, 10 });
+    hkExp.IsExpanded(true);
+
+    // 2x2 grid so all 4 hotkey buttons fit cleanly without clipping
+    muxc::Grid hkGrid;
+    hkGrid.ColumnSpacing(12);
+    hkGrid.RowSpacing(10);
+    muxc::ColumnDefinition hc0, hc1;
+    hc0.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
+    hc1.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
+    hkGrid.ColumnDefinitions().Append(hc0);
+    hkGrid.ColumnDefinitions().Append(hc1);
+    muxc::RowDefinition hr0, hr1;
+    hr0.Height(mux::GridLengthHelper::Auto());
+    hr1.Height(mux::GridLengthHelper::Auto());
+    hkGrid.RowDefinitions().Append(hr0);
+    hkGrid.RowDefinitions().Append(hr1);
+
+    auto makeHkBtn = [this](const wchar_t* label, HotkeyBinding& target, muxc::Button& outBtn) {
+        muxc::StackPanel col;
+        col.Spacing(4);
+        muxc::TextBlock lbl;
+        lbl.Text(label);
+        lbl.FontSize(12);
+        lbl.Opacity(0.75);
+
+        outBtn = muxc::Button();
+        outBtn.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+        outBtn.Click([this, &target, &outBtn](auto&&, auto&&) {
+            outBtn.Content(winrt::box_value(L"Press key/mouse..."));
+            m_hotkeys.BeginCaptureHotkey([this, &target](HotkeyBinding captured) {
+                m_dispatcher.TryEnqueue([this, &target, captured]() {
+                    target = captured;
+                    m_hotkeys.UpdateConfig(m_config.hotkeys, m_config.safety, m_config.clicker.triggerMode);
+                    UpdateHotkeyBadges();
+                    SaveSession();
+                });
+            });
+        });
+
+        col.Children().Append(lbl);
+        col.Children().Append(outBtn);
+        return col;
+    };
+
+    auto hk0 = makeHkBtn(L"Start / Stop Clicker", m_config.hotkeys.clickerToggle, m_hkClickerBtn);
+    muxc::Grid::SetRow(hk0, 0); muxc::Grid::SetColumn(hk0, 0);
+    auto hk1 = makeHkBtn(L"Macro Record", m_config.hotkeys.macroRecord, m_hkRecordBtn);
+    muxc::Grid::SetRow(hk1, 0); muxc::Grid::SetColumn(hk1, 1);
+    auto hk2 = makeHkBtn(L"Macro Play / Stop", m_config.hotkeys.macroPlay, m_hkPlayBtn);
+    muxc::Grid::SetRow(hk2, 1); muxc::Grid::SetColumn(hk2, 0);
+    auto hk3 = makeHkBtn(L"Emergency Stop", m_config.hotkeys.emergencyStop, m_hkStopBtn);
+    muxc::Grid::SetRow(hk3, 1); muxc::Grid::SetColumn(hk3, 1);
+
+    hkGrid.Children().Append(hk0);
+    hkGrid.Children().Append(hk1);
+    hkGrid.Children().Append(hk2);
+    hkGrid.Children().Append(hk3);
+
+    hkExp.Content(hkGrid);
+    parent.Children().Append(hkExp);
+
+    // 2. Named Profiles (Auto Clicker or Macro)
+    muxc::Expander profExp;
+    profExp.Header(makeExpHeader(L"\uE74E", L"Profiles (Auto Clicker or Macro)"));
+    profExp.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+    profExp.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
+    profExp.CornerRadius({ 10, 10, 10, 10 });
+    profExp.IsExpanded(true);
+
+    muxc::StackPanel profBody;
+    profBody.Spacing(10);
+
+    // Row 1: Scope selector + Name + Save
+    muxc::StackPanel saveRow;
+    saveRow.Orientation(muxc::Orientation::Horizontal);
+    saveRow.Spacing(8);
+
+    m_profileScopeCombo = muxc::ComboBox();
+    m_profileScopeCombo.Width(138);
+    m_profileScopeCombo.Items().Append(winrt::box_value(L"Auto Clicker"));
+    m_profileScopeCombo.Items().Append(winrt::box_value(L"Macro"));
+    m_profileScopeCombo.SelectedIndex(0);
+    m_profileScopeCombo.SelectionChanged([this](auto&&, auto&&) { RefreshProfileList(); });
+
+    m_profileNameBox = muxc::TextBox();
+    m_profileNameBox.PlaceholderText(L"Profile name...");
+    m_profileNameBox.Width(210);
+
+    muxc::Button saveProfBtn;
+    saveProfBtn.Content(winrt::box_value(L"Save"));
+    saveProfBtn.Click([this](auto&&, auto&&) {
+        std::wstring name = m_profileNameBox.Text().c_str();
+        if (name.empty()) return;
+        int scope = m_profileScopeCombo.SelectedIndex(); // 0=Clicker, 1=Macro
+        bool ok = false;
+        if (scope == 0) {
+            ok = JsonStorage::SaveProfile(name, m_config);
+        } else {
+            MacroDocument doc = m_macroDoc;
+            doc.name = name;
+            ok = JsonStorage::SaveMacro(doc);
+        }
+        RefreshProfileList();
+        if (m_profileStatus) {
+            m_profileStatus.Text(ok ? (L"Saved \"" + name + L"\".") : L"Save failed.");
+        }
+    });
+
+    saveRow.Children().Append(m_profileScopeCombo);
+    saveRow.Children().Append(m_profileNameBox);
+    saveRow.Children().Append(saveProfBtn);
+    profBody.Children().Append(saveRow);
+
+    // Row 2: Saved list + Load + Delete
+    muxc::StackPanel loadRow;
+    loadRow.Orientation(muxc::Orientation::Horizontal);
+    loadRow.Spacing(8);
+
+    m_profileCombo = muxc::ComboBox();
+    m_profileCombo.PlaceholderText(L"Select saved profile...");
+    m_profileCombo.Width(270);
+
+    muxc::Button loadProfBtn;
+    loadProfBtn.Content(winrt::box_value(L"Load"));
+    loadProfBtn.Click([this](auto&&, auto&&) {
+        auto sel = m_profileCombo.SelectedItem().try_as<winrt::hstring>();
+        if (!sel) return;
+        std::wstring name = sel->c_str();
+        int scope = m_profileScopeCombo.SelectedIndex(); // 0=Clicker, 1=Macro
+        bool loadedAny = false;
+
+        if (scope == 0) {
+            AppConfig loaded;
+            if (JsonStorage::LoadProfile(name, loaded)) {
+                m_config.clicker = loaded.clicker;
+                m_config.hotkeys = loaded.hotkeys;
+                m_clickerView->SyncFromConfig();
+                m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
+                m_hotkeys.UpdateConfig(m_config.hotkeys, m_config.safety, m_config.clicker.triggerMode);
+                UpdateHotkeyBadges();
+                loadedAny = true;
+            }
+        } else {
+            MacroDocument loadedMacro;
+            if (JsonStorage::LoadMacro(name, loadedMacro)) {
+                m_macroDoc = std::move(loadedMacro);
+                m_config.lastMacroName = m_macroDoc.name;
+                m_config.macroPlayback = m_macroDoc.playback;
+                if (m_macroView) m_macroView->SyncFromDocument();
+                loadedAny = true;
+            }
+        }
+        if (loadedAny) {
+            SaveSession();
+            if (m_profileStatus) m_profileStatus.Text(L"Loaded \"" + name + L"\".");
+        } else if (m_profileStatus) {
+            m_profileStatus.Text(L"Nothing found for \"" + name + L"\".");
+        }
+    });
+
+    muxc::Button delProfBtn;
+    delProfBtn.Content(winrt::box_value(L"Delete"));
+    delProfBtn.Click([this](auto&&, auto&&) {
+        auto sel = m_profileCombo.SelectedItem().try_as<winrt::hstring>();
+        if (!sel) return;
+        std::wstring name = sel->c_str();
+        int scope = m_profileScopeCombo.SelectedIndex();
+        if (scope == 0) JsonStorage::DeleteProfile(name);
+        else JsonStorage::DeleteMacro(name);
+        RefreshProfileList();
+        if (m_profileStatus) m_profileStatus.Text(L"Deleted \"" + name + L"\".");
+    });
+
+    loadRow.Children().Append(m_profileCombo);
+    loadRow.Children().Append(loadProfBtn);
+    loadRow.Children().Append(delProfBtn);
+    profBody.Children().Append(loadRow);
+
+    m_profileStatus = muxc::TextBlock();
+    m_profileStatus.FontSize(12);
+    m_profileStatus.Opacity(0.65);
+    profBody.Children().Append(m_profileStatus);
+
+    profExp.Content(profBody);
+    parent.Children().Append(profExp);
+}
+
+void MainWindow::EnsureMiniHud() {
+    if (m_miniHud) return;
+    m_miniHud = std::make_unique<MiniHudWindow>(MiniHudWindow::Callbacks{
+        [this]() {
+            if (m_clicker.IsRunning()) m_clicker.Stop();
+            else {
+                m_macro.StopPlayback();
+                m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
+                m_clicker.Start();
+            }
+        },
+        [this]() {
+            if (m_macro.IsRecording()) {
+                auto steps = m_macro.StopRecording();
+                if (!steps.empty()) {
+                    m_macroDoc.steps = std::move(steps);
+                    if (m_macroView) m_macroView->SyncFromDocument();
+                }
+            } else {
+                m_clicker.Stop();
+                m_macro.StopPlayback();
+                m_macroDoc.steps.clear();
+                if (m_macroView) m_macroView->SyncFromDocument();
+                m_macro.StartRecording(m_config.macroFilters);
+            }
+        },
+        [this]() { EmergencyStopAll(); },
+        [this]() {
+            if (m_hwnd) {
+                ShowWindow(m_hwnd, SW_SHOW);
+                ShowWindow(m_hwnd, SW_RESTORE);
+                SetForegroundWindow(m_hwnd);
+            }
+        }
+    });
+    m_macro.SetSelfWindows(m_hwnd, m_miniHud->GetHwnd());
+    m_miniHud->SetHotkeyText(FormatHotkey(m_config.hotkeys.clickerToggle));
+    ApplyTheme(m_config.safety.themeMode);
+}
+
+void MainWindow::WireEnginesAndHotkeys() {
+    m_macro.SetSelfWindows(m_hwnd, nullptr);
+    m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
+
+    m_clicker.SetStatsCallback([this](LiveStats stats) {
+        {
+            std::lock_guard<std::mutex> lock(m_pendingStatsMutex);
+            m_pendingStats = stats;
+        }
+        // Coalesce: never queue more than 1 pending UI update on the DispatcherQueue
+        if (m_statsUiPending.exchange(true, std::memory_order_acq_rel)) {
+            return;
+        }
+        m_dispatcher.TryEnqueue([this]() {
+            m_statsUiPending.store(false, std::memory_order_release);
+            LiveStats latest{};
+            {
+                std::lock_guard<std::mutex> lock(m_pendingStatsMutex);
+                latest = m_pendingStats;
+            }
+            UpdateTopStatus(latest);
+            if (m_clickerView && m_hwnd && IsWindowVisible(m_hwnd)) {
+                m_clickerView->UpdateLiveStats(latest);
+            }
+            if (m_miniHud && m_miniHud->IsVisible()) {
+                m_miniHud->UpdateStats(latest);
+            }
+            const bool running = (latest.state == EngineState::Clicking);
+            const bool hudVis = (m_miniHud && m_miniHud->IsVisible());
+            if (running != m_lastTrayRunning || hudVis != m_lastTrayHudVisible) {
+                m_lastTrayRunning = running;
+                m_lastTrayHudVisible = hudVis;
+                m_tray.SetState(running, hudVis);
+            }
+        });
+    });
+
+    m_macro.SetStatsCallback([this](LiveStats stats) {
+        m_dispatcher.TryEnqueue([this, stats]() {
+            UpdateTopStatus(stats);
+            if (m_macroView) m_macroView->UpdateLiveStats(stats);
+            if (m_miniHud) m_miniHud->UpdateStats(stats);
+        });
+    });
+
+    m_macro.SetStepRecordedCallback([this](const MacroStep& step) {
+        m_dispatcher.TryEnqueue([this, step]() {
+            m_macroDoc.steps.push_back(step);
+            if (m_macroView) m_macroView->AppendRecordedStep(step);
+        });
+    });
+
+    m_hotkeys.UpdateConfig(m_config.hotkeys, m_config.safety, m_config.clicker.triggerMode);
+    m_hotkeys.Start(HotkeyManager::Callbacks{
+        [this]() {
+            // Instant lock-free stop directly on the high-priority hook thread (never waits for UI queue!)
+            if (m_clicker.IsRunning()) {
+                m_clicker.RequestStopFast();
+                m_dispatcher.TryEnqueue([this]() { m_clicker.Stop(); });
+                return;
+            }
+            m_dispatcher.TryEnqueue([this]() {
+                if (m_clicker.IsRunning()) m_clicker.Stop();
+                else {
+                    m_macro.StopPlayback();
+                    m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
+                    m_clicker.Start();
+                }
+            });
+        },
+        [this](bool down) {
+            if (!down) m_clicker.RequestStopFast();
+            m_clicker.SetHoldActive(down);
+        },
+        [this]() {
+            m_dispatcher.TryEnqueue([this]() {
+                if (m_macro.IsRecording()) {
+                    auto steps = m_macro.StopRecording();
+                    if (!steps.empty()) {
+                        m_macroDoc.steps = std::move(steps);
+                        if (m_macroView) m_macroView->SyncFromDocument();
+                    }
+                } else {
+                    m_clicker.Stop();
+                    m_macro.StopPlayback();
+                    m_macroDoc.steps.clear();
+                    if (m_macroView) m_macroView->SyncFromDocument();
+                    m_macro.StartRecording(m_config.macroFilters);
+                }
+            });
+        },
+        [this]() {
+            m_dispatcher.TryEnqueue([this]() {
+                if (m_macro.IsPlaying()) m_macro.StopPlayback();
+                else {
+                    m_clicker.Stop();
+                    m_macro.StartPlayback(m_macroDoc, m_config.safety);
+                }
+            });
+        },
+        [this]() {
+            m_clicker.RequestStopFast();
+            m_dispatcher.TryEnqueue([this]() { EmergencyStopAll(); });
+        },
+        [this]() {
+            m_clicker.RequestStopFast();
+            m_dispatcher.TryEnqueue([this]() { EmergencyStopAll(); });
+        }
+    });
+
+    m_tray.Create(L"Relay", TrayIcon::Callbacks{
+        [this]() {
+            m_dispatcher.TryEnqueue([this]() {
+                if (!m_hwnd) return;
+                if (IsWindowVisible(m_hwnd)) {
+                    ShowWindow(m_hwnd, SW_HIDE);
+                } else {
+                    ShowWindow(m_hwnd, SW_SHOW);
+                    ShowWindow(m_hwnd, SW_RESTORE);
+                    SetForegroundWindow(m_hwnd);
+                }
+            });
+        },
+        [this]() {
+            m_dispatcher.TryEnqueue([this]() {
+                if (m_clicker.IsRunning()) m_clicker.Stop();
+                else {
+                    m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
+                    m_clicker.Start();
+                }
+            });
+        },
+        [this]() {
+            m_dispatcher.TryEnqueue([this]() {
+                bool next = !(m_miniHud && m_miniHud->IsVisible());
+                if (next) {
+                    EnsureMiniHud();
+                    if (m_miniHud) m_miniHud->Show();
+                } else if (m_miniHud) {
+                    m_miniHud->Hide();
+                }
+                m_miniHudToggle.IsChecked(next);
+                m_config.safety.miniHudEnabled = next;
+                SaveSession();
+            });
+        },
+        [this]() {
+            m_dispatcher.TryEnqueue([this]() {
+                m_closing = true;
+                m_window.Close();
+            });
+        }
+    });
+}
+
+void MainWindow::ApplyTheme(int32_t) {
+    m_config.safety.themeMode = 1;
+    if (m_root) m_root.RequestedTheme(mux::ElementTheme::Dark);
+    if (m_miniHud) m_miniHud->SetTheme(mux::ElementTheme::Dark);
+    UpdateBackdropAndChromeForTheme();
+}
+
+void MainWindow::RefreshProfileList() {
+    if (!m_profileCombo) return;
+    m_profileCombo.Items().Clear();
+
+    int scope = m_profileScopeCombo ? m_profileScopeCombo.SelectedIndex() : 0;
+    const auto names = (scope == 0) ? JsonStorage::ListProfiles() : JsonStorage::ListMacros();
+    for (const auto& name : names) {
+        m_profileCombo.Items().Append(winrt::box_value(name));
+    }
+}
+
+void MainWindow::UpdateTopStatus(const LiveStats& stats) {
+    if (stats.state == m_lastUiState) {
+        return; // Avoid reallocating WinRT brushes every frame when state is unchanged
+    }
+    m_lastUiState = stats.state;
+    m_statusText.Text(ToString(stats.state));
+    switch (stats.state) {
+        case EngineState::Clicking:
+        case EngineState::PlayingMacro:
+            m_statusPill.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(115, 30, 124, 232)));
+            m_statusText.Foreground(muxm::SolidColorBrush(winrt::Microsoft::UI::Colors::White()));
+            break;
+        case EngineState::Recording:
+            m_statusPill.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(125, 220, 38, 38)));
+            m_statusText.Foreground(muxm::SolidColorBrush(winrt::Microsoft::UI::Colors::White()));
+            break;
+        case EngineState::PausedFocus:
+        case EngineState::Countdown:
+            m_statusPill.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(120, 217, 119, 6)));
+            m_statusText.Foreground(muxm::SolidColorBrush(winrt::Microsoft::UI::Colors::White()));
+            break;
+        default:
+            m_statusPill.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(64, 59, 130, 246)));
+            m_statusText.ClearValue(muxc::TextBlock::ForegroundProperty());
+            break;
+    }
+
+    if (stats.targetElevatedWarning) {
+        m_elevationWarning.IsOpen(true);
+    } else if (!m_config.safety.windowLockEnabled) {
+        m_elevationWarning.IsOpen(false);
+    }
+}
+
+void MainWindow::UpdateHotkeyBadges() {
+    const std::wstring clickerKey = FormatHotkey(m_config.hotkeys.clickerToggle);
+    if (m_clickerView) m_clickerView->SetStartStopHotkeyText(clickerKey);
+    if (m_miniHud) m_miniHud->SetHotkeyText(clickerKey);
+    if (m_hkClickerBtn) m_hkClickerBtn.Content(winrt::box_value(clickerKey));
+    if (m_hkRecordBtn) m_hkRecordBtn.Content(winrt::box_value(FormatHotkey(m_config.hotkeys.macroRecord)));
+    if (m_hkPlayBtn) m_hkPlayBtn.Content(winrt::box_value(FormatHotkey(m_config.hotkeys.macroPlay)));
+    if (m_hkStopBtn) m_hkStopBtn.Content(winrt::box_value(FormatHotkey(m_config.hotkeys.emergencyStop)));
+}
+
+void MainWindow::SaveSession() {
+    JsonStorage::SaveSession(m_config);
+}
+
+void MainWindow::EmergencyStopAll() {
+    m_clicker.Stop();
+    m_macro.StopPlayback();
+    if (m_macro.IsRecording()) {
+        auto steps = m_macro.StopRecording();
+        if (!steps.empty() && m_macroView) {
+            m_macroDoc.steps = std::move(steps);
+            m_macroView->SyncFromDocument();
+        }
+    }
+}
+
+} // namespace bp::ui
