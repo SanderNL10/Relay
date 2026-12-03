@@ -323,23 +323,17 @@ CpuBenchmarkResult HighResTimer::BenchmarkRecommendedCps() {
         }
     }
 
-    // Weighted hardware + live-runtime score -> smooth, zero-drop recommended CPS (40..400)
-    // Weak/busy CPUs get a conservative cap; high-core/high-clock CPUs with low jitter get higher caps.
-    double score = 0.0;
-    score += std::clamp(static_cast<double>(out.physicalCores) / 8.0, 0.20, 2.0) * 35.0;
-    score += std::clamp(static_cast<double>(out.logicalCores) / 16.0, 0.20, 2.0) * 20.0;
-    score += std::clamp((out.maxGhz > 0.0 ? out.maxGhz : 3.2) / 4.5, 0.35, 1.4) * 25.0;
-    score += std::clamp((out.l3CacheMb + (out.l2CacheKb / 1024.0)) / 32.0, 0.15, 1.8) * 15.0;
-    score += std::clamp(2.5 / (std::max)(0.35, computeMs), 0.25, 1.5) * 20.0;
+    // Pure hardware + live-runtime derivation (no hardcoded upper CPS ceiling)
+    const double coreFactor = static_cast<double>(out.physicalCores) * 14.0
+        + static_cast<double>(out.logicalCores) * 5.0;
+    const double ghzFactor = (out.maxGhz > 0.0 ? out.maxGhz : 3.0) / 3.5;
+    const double cacheFactor = 1.0 + ((out.l3CacheMb + (static_cast<double>(out.l2CacheKb) / 1024.0)) / 128.0);
+    const double ipcFactor = 2.0 / (std::max)(0.25, computeMs);
+    const double jitterFactor = 1.0 / (1.0 + out.avgJitterMs * 2.5);
+    const double headroomFactor = (std::max)(0.20, 1.0 - (out.cpuLoadPercent / 120.0));
 
-    const double jitterFactor = (out.avgJitterMs < 0.15) ? 1.0
-        : (out.avgJitterMs < 0.35) ? 0.85
-        : (out.avgJitterMs < 0.70) ? 0.68 : 0.50;
-    const double loadFactor = (out.cpuLoadPercent < 45.0) ? 1.0
-        : (out.cpuLoadPercent < 75.0) ? 0.78 : 0.50;
-
-    double rawCps = 30.0 + score * 1.9 * jitterFactor * loadFactor;
-    out.recommendedCps = std::clamp(std::round(rawCps / 10.0) * 10.0, 40.0, 400.0);
+    const double derivedCps = coreFactor * ghzFactor * cacheFactor * std::sqrt(ipcFactor) * jitterFactor * headroomFactor;
+    out.recommendedCps = (std::max)(10.0, std::round(derivedCps / 5.0) * 5.0);
     return out;
 }
 

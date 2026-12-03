@@ -42,7 +42,7 @@ Stopping runs lock-free on a high-priority hook thread with a `Shift + Esc` hard
 ## Auto Clicker
 
 - **Interval & CPS:** Edit Hours, Minutes, Seconds, Milliseconds, or CPS interchangeably. Uncapped by default, or set your own CPS cap.
-- **CPU-tuned speed cap:** Click **Recommended** to benchmark your physical cores, logical threads, clock GHz, L1/L2/L3 cache, live CPU load, and Windows timer jitter for a smooth cap (`40–400 CPS`).
+- **CPU-tuned speed cap:** Click **Recommended** to benchmark your physical cores, logical threads, clock GHz, L1/L2/L3 cache, live CPU load, and Windows timer jitter — computes a smooth cap purely from your hardware with no hardcoded ceiling.
 - **Buttons & actions:** Left, Right, Middle, X1, and X2; Single, Double, Triple, and Press-and-Hold (`Triple > Double > Single`).
 - **Triggers & repeat:** Toggle, Hold-to-Click, or Burst; repeat until stopped, N times, or timed duration with optional start delay.
 - **Targeting:** Follow cursor, fixed screen coordinates (with a full-desktop crosshair picker), or multi-point sequences.
