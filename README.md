@@ -2,12 +2,13 @@
 
 [![Build](https://github.com/17kShotsss/Relay/actions/workflows/build.yml/badge.svg)](https://github.com/17kShotsss/Relay/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/17kShotsss/Relay?label=latest&color=1A85D6)](https://github.com/17kShotsss/Relay/releases/latest)
+[![VirusTotal](https://img.shields.io/badge/VirusTotal-68%2F69%20clean-16a34a)](https://www.virustotal.com/gui/file/c92e06180a6abd5957c80d904b1cec1dbeef875b1b1e8b9b3d8c9b2adbb5f8e7)
 [![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-4b5563)](LICENSE)
 
-Fast, lightweight auto clicker and macro recorder for Windows 10 & 11.  
-A clean, modern alternative to OP Auto Clicker and TinyTask — no ads, no lag, single 1.4 MB file.
+**Hyper-fast, 100% local auto clicker and macro recorder for Windows 10 & 11.**  
+Download one tiny **1.4 MB** file, double-click, and start clicking in 2 seconds — no installer, no ads, no account, no lag.
 
-[Why Relay](#why-relay) · [Download](#download) · [Hotkeys](#hotkeys) · [Auto Clicker](#auto-clicker) · [Macro Studio](#macro-studio) · [Build](#build-from-source)
+[Why Relay](#why-relay) · [Verified Safe](#verified-safe--100-local) · [Download](#download) · [Hotkeys](#hotkeys) · [Auto Clicker](#auto-clicker) · [Macro Studio](#macro-studio) · [Build](#build-from-source)
 
 ---
 
@@ -17,58 +18,61 @@ A clean, modern alternative to OP Auto Clicker and TinyTask — no ads, no lag, 
 
 ## Why Relay?
 
-Most Windows auto clickers and macro tools are either stuck in 2008 WinForms UI, packed with ads/installers, or freeze your PC the moment you push high CPS. Relay fixes those exact problems:
+Most Windows auto clickers and macro tools are either stuck in 2008 UI, bundled with ads/installers, or freeze your PC the second you turn the speed up. Relay is built to feel effortless on day one and unstoppable when you need power:
 
-- **One tool instead of two:** Full auto clicker and editable macro recorder in a single **1.4 MB** executable.
-- **Doesn't freeze your PC:** Uses Windows 1 ms multimedia timers, `SendInput` batching, P-core scheduling, and a lock-free stop on a high-priority hotkey thread (plus `Shift + Esc` hardware fallback) so stopping is always instant.
-- **Tuned to your actual CPU:** Click **Recommended** to benchmark your cores, clock speed, cache, live load, and timer jitter instead of guessing a CPS cap.
-- **No stuck keys in macros:** Tracks every held key and mouse button during playback and releases all of them cleanly if you stop mid-macro.
-- **Stays out of your way:** Trims down to ~3–5 MB active working set in the background, with a compact translucent **Mini-HUD** pill and zero ads or telemetry.
-- **Verifiable builds:** Every release is compiled publicly from this source tree via GitHub Actions.
+- **Hyper-fast, zero PC freeze:** Runs on native 1 ms Windows timers with batched input, P-core priority, and a lock-free stop on a high-priority hotkey thread (plus `Shift + Esc` emergency stop) — stopping is always instant even at extreme speeds.
+- **Simple by default, advanced on 1 click:** Pick Slow / Normal / Fast / Turbo or type any speed and hit `F6`. Exact `h/m/s/ms` timing, CPU auto-test, human-like pacing, and multi-point clicks sit neatly tucked one click away.
+- **Keep using your PC:** Lock clicks or macros to a specific background window and enable Keep-Active so your target stays running while you browse, chat, or work in other apps.
+- **One tiny 1.4 MB portable app:** No setup wizard, no loose DLLs, no background services — just a single standalone `Relay.exe` that uses only ~3–5 MB of RAM while idle.
+- **Auto Clicker + Macro Recorder in one:** Record mouse clicks, scroll, movement, and keyboard shortcuts, edit any step with a visual key picker, and run clicker + macro together.
+
+## Verified Safe & 100% Local
+
+You should never have to guess what an `.exe` does on your PC:
+
+- **100% local and offline:** Relay never connects to the internet, never phones home, and never collects telemetry. Settings and macros stay strictly in your local `%APPDATA%` folder.
+- **Independently scanned on VirusTotal:** [View live VirusTotal report](https://www.virustotal.com/gui/file/c92e06180a6abd5957c80d904b1cec1dbeef875b1b1e8b9b3d8c9b2adbb5f8e7) — **clean on Microsoft Defender, Malwarebytes, Bitdefender, Kaspersky, ESET, Avast, Norton, CrowdStrike, and 60+ other engines** (`68/69`; the single generic flag is from Bkav Pro because the free `.exe` is unsigned).
+- **Full source code & public CI builds:** Every line of C++ source code is readable in this repository, and every GitHub Release is compiled automatically on Microsoft-hosted [GitHub Actions](https://github.com/17kShotsss/Relay/actions/workflows/build.yml) runners.
+- **Verify SHA-256 (`Relay.exe`):** `c92e06180a6abd5957c80d904b1cec1dbeef875b1b1e8b9b3d8c9b2adbb5f8e7`
 
 ## Download
 
-Get the single-file **`Relay.exe`** (1.4 MB) from [Releases](https://github.com/17kShotsss/Relay/releases/latest) and run it directly. No installer, loose DLLs, or VC++ Redistributable required.
+Grab the single portable **`Relay.exe`** (just 1.4 MB) from [GitHub Releases](https://github.com/17kShotsss/Relay/releases/latest) or [SourceForge](https://sourceforge.net/projects/relay/) and run it immediately.
 
 - **OS:** Windows 10 (1809+) or Windows 11, x64
-- **Runtime:** Windows App Runtime 1.8 (Relay opens Microsoft's one-click install prompt automatically if missing)
-- **Memory:** ~3–5 MB active working set when running in the background
+- **Runtime:** Windows App Runtime 1.8 (Relay opens Microsoft's one-click prompt automatically if needed)
+- **Footprint:** 1.4 MB download · ~3–5 MB active RAM in the background
 
 > [!NOTE]
-> Because `Relay.exe` is currently unsigned, Windows SmartScreen may ask for confirmation on first run (*More info -> Run anyway*). Every commit is also compiled publicly in [GitHub Actions](https://github.com/17kShotsss/Relay/actions/workflows/build.yml).
+> Because `Relay.exe` is an independent unsigned build, Windows SmartScreen may ask on first launch (*More info -> Run anyway*). You can check the live [VirusTotal report](https://www.virustotal.com/gui/file/c92e06180a6abd5957c80d904b1cec1dbeef875b1b1e8b9b3d8c9b2adbb5f8e7) or compile it yourself with `build.bat`.
 
 ## Hotkeys
 
-Every binding can be changed inside Relay to any keyboard combo or mouse button (`Middle`, `X1`, `X2`).
+Every hotkey can be rebound inside Relay to any keyboard combo or mouse button (`Middle`, `Side Back`, `Side Forward`).
 
 | Action | Default |
 | :--- | :--- |
 | Start / Stop auto clicker | `F6` |
 | Start / Stop macro recording | `F7` |
 | Play / Stop macro | `F8` |
-| Emergency stop | `Shift + Esc` |
-
-Stopping runs lock-free on a high-priority hook thread with a `Shift + Esc` hardware fallback so high CPS never blocks stopping.
+| Emergency stop (halts everything) | `Shift + Esc` |
 
 ## Auto Clicker
 
-- **Interval & CPS:** Edit Hours, Minutes, Seconds, Milliseconds, or CPS interchangeably. Uncapped by default, or set your own CPS cap.
-- **CPU-tuned speed cap:** Click **Recommended** to benchmark your physical cores, logical threads, clock GHz, L1/L2/L3 cache, live CPU load, and Windows timer jitter — computes a smooth cap purely from your hardware with no hardcoded ceiling.
-- **Buttons & actions:** Left, Right, Middle, X1, and X2; Single, Double, Triple, and Press-and-Hold (`Triple > Double > Single`).
-- **Triggers & repeat:** Toggle, Hold-to-Click, or Burst; repeat until stopped, N times, or timed duration with optional start delay.
-- **Targeting:** Follow cursor, fixed screen coordinates (with a full-desktop crosshair picker), or multi-point sequences.
-- **Human-like timing:** Optional toggle for Gaussian interval variance, press-to-release hold duration, and 1–3 px drift.
+- **Instant speed presets + precision mode:** Choose `Slow (1)`, `Normal (10)`, `Fast (30)`, `Turbo (100)`, or any custom clicks/sec — or expand **Precision interval & speed cap** for exact `h/m/s/ms` timing and the built-in **Auto-test PC** CPU benchmark.
+- **Buttons & actions:** Left, Right, Middle, Side Back, and Side Forward; Single, Double, Triple, and Press-and-Hold.
+- **Targeting:** Current cursor, fixed screen coordinates (with a full-screen crosshair picker), or multi-point sequences.
+- **Human-like timing:** Optional toggle for natural click pacing with subtle interval variance, hold duration, and 1–3 px drift.
 
 ## Macro Studio
 
-- **Filtered capture:** Record clicks, scroll wheel, keyboard keys/combos, optional mouse paths, and delays while ignoring Relay's own windows.
-- **Step editor:** Add, edit, duplicate, reorder, delete, or re-pick coordinates for any step.
-- **Playback & library:** Speed multiplier (`0.25x–4x` or custom), loop count / duration / infinite loop, and JSON persistence in `%APPDATA%`.
-- **Profiles & HUD:** Save Auto Clicker and Macro presets separately, and toggle the always-on-top **Mini-HUD** pill to see live state, CPS, and your active Start/Stop keybind.
+- **One-click recording:** Press `F7` to record clicks, scroll wheel, keyboard shortcuts, optional mouse paths, and delays (automatically ignoring Relay's own window).
+- **Clean step editor:** Expand **Edit steps & capture filters** to insert, duplicate, reorder, delete, pick coordinates, or rebind keys with a single keypress.
+- **Smart playback:** Speed multiplier (`0.5x–4x` or custom), loop count / timed / infinite repeat, automatic stuck-key release on stop, and a compact always-on-top **Floating bar**.
 
 ## Build from Source
 
-Requires Windows 10/11 (x64) and Visual Studio / Build Tools with the **Desktop development with C++** workload (MSVC, Windows SDK, CMake, Ninja). Having the .NET SDK installed lets `build.bat` auto-restore the Windows App SDK 1.8 NuGet packages on a fresh machine.
+Requires Windows 10/11 (x64) and Visual Studio / Build Tools with **Desktop development with C++** (MSVC, Windows SDK, CMake, Ninja). With the .NET SDK installed, `build.bat` auto-restores Windows App SDK 1.8 packages automatically.
 
 ```bat
 :: Release build (/O2 /LTCG + static CRT), unit tests, and standalone Relay.exe
