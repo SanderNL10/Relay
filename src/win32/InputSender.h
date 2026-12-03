@@ -21,10 +21,8 @@ public:
     static void KeyComboPress(uint32_t vkCode, uint32_t modifiers, double holdMs = 0.0);
     static void TypeUnicodeText(const std::wstring& text);
 
-    // Background window input (does not move physical cursor or steal focus)
     static bool PostMouseClick(void* hwnd, MouseButton btn, int32_t screenX, int32_t screenY, bool useScreenPos);
     static bool PostKeyPress(void* hwnd, uint32_t vkCode);
-    // Anti-AFK pulse: briefly focuses target, sends a real key tap (for RawInput games like Roblox), then restores previous window
     static bool SendAntiAfkPulse(void* targetHwnd, uint32_t vkCode, bool briefFocus);
 };
 

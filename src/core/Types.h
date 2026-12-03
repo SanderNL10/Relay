@@ -161,8 +161,8 @@ struct SafetyConfig {
     bool backgroundWindowMode = false; // Send via PostMessageW to target HWND without stealing mouse/focus
     uint64_t targetHwnd = 0;
     bool antiAfkEnabled = false;
-    int32_t antiAfkIntervalSec = 600;  // Default 10 min (under Roblox 20 min AFK kick)
-    bool antiAfkBriefFocus = true;     // Briefly focus target (~120ms), tap Space, restore previous window
+    int32_t antiAfkIntervalSec = 600;
+    bool antiAfkBriefFocus = true;     // Briefly focus target (~120ms), send key tap, restore previous window
     bool cornerFlickFailsafe = false;
     int32_t cornerFlickSizePx = 12;
     bool minimizeToTray = false;

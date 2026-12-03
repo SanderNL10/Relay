@@ -711,9 +711,9 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     profExp.Content(profBody);
     parent.Children().Append(profExp);
 
-    // 3. Background Window & Anti-AFK (Games / Roblox)
+    // 3. Background Window & Keep-Active
     muxc::Expander afkExp;
-    afkExp.Header(makeExpHeader(L"\uE7FC", L"Background Window & Anti-AFK (Roblox / Games)"));
+    afkExp.Header(makeExpHeader(L"\uE7FC", L"Background Window & Keep-Active"));
     afkExp.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
     afkExp.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
     afkExp.CornerRadius({ 10, 10, 10, 10 });
@@ -727,7 +727,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     winRow.Spacing(8);
 
     m_targetWinCombo = muxc::ComboBox();
-    m_targetWinCombo.PlaceholderText(L"Pick target window (e.g. Roblox)...");
+    m_targetWinCombo.PlaceholderText(L"Select target window...");
     m_targetWinCombo.Width(310);
     m_targetWinCombo.SelectionChanged([this](auto&&, auto&&) {
         int idx = m_targetWinCombo.SelectedIndex();
@@ -755,7 +755,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     togglesRow.Spacing(18);
 
     m_bgModeToggle = muxc::ToggleSwitch();
-    m_bgModeToggle.Header(winrt::box_value(L"Background input (no mouse steal)"));
+    m_bgModeToggle.Header(winrt::box_value(L"Background input"));
     m_bgModeToggle.IsOn(m_config.safety.backgroundWindowMode);
     m_bgModeToggle.Toggled([this](auto&&, auto&&) {
         m_config.safety.backgroundWindowMode = m_bgModeToggle.IsOn();
@@ -764,7 +764,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     });
 
     m_antiAfkToggle = muxc::ToggleSwitch();
-    m_antiAfkToggle.Header(winrt::box_value(L"Anti-AFK jump (Space)"));
+    m_antiAfkToggle.Header(winrt::box_value(L"Keep window active"));
     m_antiAfkToggle.IsOn(m_config.safety.antiAfkEnabled);
     m_antiAfkToggle.Toggled([this](auto&&, auto&&) {
         m_config.safety.antiAfkEnabled = m_antiAfkToggle.IsOn();
@@ -781,7 +781,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     afkTimingRow.Spacing(14);
 
     m_antiAfkMinBox = muxc::NumberBox();
-    m_antiAfkMinBox.Header(winrt::box_value(L"AFK interval (min)"));
+    m_antiAfkMinBox.Header(winrt::box_value(L"Interval (min)"));
     m_antiAfkMinBox.Minimum(1);
     m_antiAfkMinBox.Maximum(60);
     m_antiAfkMinBox.Width(135);
@@ -794,7 +794,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     });
 
     m_antiAfkFocusToggle = muxc::ToggleSwitch();
-    m_antiAfkFocusToggle.Header(winrt::box_value(L"Brief focus pulse for Roblox (~120ms)"));
+    m_antiAfkFocusToggle.Header(winrt::box_value(L"Brief focus restore"));
     m_antiAfkFocusToggle.IsOn(m_config.safety.antiAfkBriefFocus);
     m_antiAfkFocusToggle.Toggled([this](auto&&, auto&&) {
         m_config.safety.antiAfkBriefFocus = m_antiAfkFocusToggle.IsOn();
@@ -806,7 +806,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     afkBody.Children().Append(afkTimingRow);
 
     muxc::TextBlock afkNote;
-    afkNote.Text(L"Note: Background input works in apps/browser games that accept WM messages. Roblox ignores unfocused input, so Anti-AFK briefly focuses Roblox for ~120ms, taps Space, and switches right back to your window.");
+    afkNote.Text(L"Background input sends standard window messages without moving your cursor. Brief focus restore switches to the target for ~120 ms, sends one normal key tap, and returns to your active window.");
     afkNote.FontSize(11);
     afkNote.Opacity(0.65);
     afkNote.TextWrapping(mux::TextWrapping::Wrap);
