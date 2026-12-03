@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" fill="none">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="42%" r="58%">
+      <stop offset="0%" stop-color="#154080" stop-opacity="0.85"/>
+      <stop offset="60%" stop-color="#0B1F40" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#071122" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#74D1FF"/>
+      <stop offset="100%" stop-color="#1A85D6"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#glow)"/>
+  <rect x="280" y="155" width="720" height="330" rx="22" fill="#FFFFFF" fill-opacity="0.045" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1.5"/>
+  <g transform="translate(360, 256)">
+    <rect x="0" y="0" width="128" height="128" rx="30" fill="#0B2246" stroke="#4CC2FF" stroke-opacity="0.3" stroke-width="2"/>
+    <circle cx="64" cy="64" r="34" stroke="url(#ring)" stroke-width="7"/>
+    <circle cx="64" cy="64" r="11" fill="#9BE0FF"/>
+  </g>
+  <text x="530" y="314" fill="#F2F7FF" font-family="Segoe UI, -apple-system, sans-serif" font-size="64" font-weight="600" letter-spacing="-1">Relay</text>
+  <text x="532" y="358" fill="#A8C4E0" font-family="Segoe UI, -apple-system, sans-serif" font-size="24" font-weight="400">Native C++20 auto clicker &amp; macro utility for Windows</text>
+  <text x="532" y="396" fill="#68B8FF" font-family="Segoe UI, -apple-system, sans-serif" font-size="18" font-weight="500" opacity="0.85">WinUI 3  ·  1.4 MB standalone  ·  Per-CPU speed profiler</text>
+</svg>

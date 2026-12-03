@@ -1,0 +1,59 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore Windows App SDK 1.8 packages
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "wasdk-restore"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          @'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.*" />
+              <PackageReference Include="Microsoft.Windows.CppWinRT" Version="2.0.*" />
+              <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
+            </ItemGroup>
+          </Project>
+          '@ | Set-Content (Join-Path $dir "restore.csproj")
+          dotnet restore (Join-Path $dir "restore.csproj")
+
+      - name: Configure, Build & Test
+        shell: cmd
+        run: |
+          call build.bat
+
+      - name: Upload Relay.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Relay-win64
+          path: Relay.exe
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $sha = (Get-FileHash ".\Relay.exe" -Algorithm SHA256).Hash
+          $notes = "Built automatically from commit ``$($env:GITHUB_SHA.Substring(0,7))`` on ``windows-latest``.`n`n**SHA-256 (``Relay.exe``):** ``$sha``"
+          gh release create $tag ".\Relay.exe" --title "Relay $tag" --notes $notes --latest
