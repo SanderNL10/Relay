@@ -4,8 +4,8 @@
 [![Release](https://img.shields.io/github/v/release/17kShotsss/Relay?label=latest&color=1A85D6)](https://github.com/17kShotsss/Relay/releases/latest)
 [![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-4b5563)](LICENSE)
 
-Native Windows 10/11 auto clicker and macro utility written in C++20 and WinUI 3.  
-Built as a fast, modern replacement for older clickers like OP Auto Clicker and TinyTask without Electron bloat, ads, or 100% CPU spin loops.
+Fast, lightweight auto clicker and macro recorder for Windows 10 & 11.  
+A clean, modern alternative to OP Auto Clicker and TinyTask — no ads, no lag, single 1.4 MB file.
 
 [Why Relay](#why-relay) · [Download](#download) · [Hotkeys](#hotkeys) · [Auto Clicker](#auto-clicker) · [Macro Studio](#macro-studio) · [Build](#build-from-source)
 
