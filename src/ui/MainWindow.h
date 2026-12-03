@@ -38,6 +38,7 @@ private:
     void EnsureSettingsPanel();
     void RefreshAfkWindowList();
     void SyncAntiAfkTimer();
+    void UpdateBgStatusBadge();
     void TrimMemory();
 
     winrt::Microsoft::UI::Xaml::Window m_window{ nullptr };
@@ -76,8 +77,10 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::Grid m_root{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Border m_statusPill{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::TextBlock m_statusText{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Button m_bgStatusBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton m_miniHudToggle{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NavigationView m_navView{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::NavigationViewItem m_settingsNavItem{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ContentPresenter m_tabHost{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::StackPanel m_settingsPanel{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::InfoBar m_elevationWarning{ nullptr };
@@ -87,13 +90,13 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::Button m_hkRecordBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Button m_hkPlayBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Button m_hkStopBtn{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::ComboBox m_profileScopeCombo{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::TextBox m_profileNameBox{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ComboBox m_profileCombo{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::TextBlock m_profileStatus{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ComboBox m_targetWinCombo{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch m_bgModeToggle{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch m_antiAfkToggle{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::StackPanel m_afkTimingRow{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch m_antiAfkFocusToggle{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_antiAfkMinBox{ nullptr };
 };

@@ -106,7 +106,7 @@ void MiniHudWindow::BuildUi() {
     });
 
     muxc::Button mainBtn;
-    mainBtn.Content(winrt::box_value(L"UI"));
+    mainBtn.Content(winrt::box_value(L"Open"));
     mainBtn.Padding({ 8, 4, 8, 4 });
     mainBtn.FontSize(12);
     mainBtn.CornerRadius({ 6, 6, 6, 6 });

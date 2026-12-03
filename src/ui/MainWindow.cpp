@@ -197,8 +197,8 @@ void MainWindow::BuildUi() {
     // Elevation warning bar (hidden unless target window runs elevated while app is unelevated)
     m_elevationWarning = muxc::InfoBar();
     m_elevationWarning.Severity(muxc::InfoBarSeverity::Warning);
-    m_elevationWarning.Title(L"Target Window Runs Elevated");
-    m_elevationWarning.Message(L"The locked target window is running as Administrator while Relay is unelevated. Windows UIPI blocks synthetic input to elevated windows; relaunch Relay as Administrator if needed.");
+    m_elevationWarning.Title(L"Run as Administrator");
+    m_elevationWarning.Message(L"Target app runs as Admin. Relaunch Relay as Admin so clicks work.");
     m_elevationWarning.IsClosable(false);
     m_elevationWarning.IsOpen(false);
     m_elevationWarning.Margin({ 16, 4, 16, 0 });
@@ -223,14 +223,14 @@ void MainWindow::BuildUi() {
     macroNav.Icon(MakeFluentIcon(L"\uE7C8", 15));
     macroNav.Tag(winrt::box_value(L"macro"));
 
-    muxc::NavigationViewItem settingsNav;
-    settingsNav.Content(winrt::box_value(L"Settings"));
-    settingsNav.Icon(MakeFluentIcon(L"\uE713", 15));
-    settingsNav.Tag(winrt::box_value(L"settings"));
+    m_settingsNavItem = muxc::NavigationViewItem();
+    m_settingsNavItem.Content(winrt::box_value(L"Settings"));
+    m_settingsNavItem.Icon(MakeFluentIcon(L"\uE713", 15));
+    m_settingsNavItem.Tag(winrt::box_value(L"settings"));
 
     m_navView.MenuItems().Append(clickerNav);
     m_navView.MenuItems().Append(macroNav);
-    m_navView.MenuItems().Append(settingsNav);
+    m_navView.MenuItems().Append(m_settingsNavItem);
     m_navView.SelectedItem(clickerNav);
 
     // Main scrollable body inside NavigationView (Fluent 2 20px page margins)
@@ -454,6 +454,22 @@ void MainWindow::BuildTitleBar(muxc::Grid& parent) {
     m_statusText.Opacity(0.8);
     m_statusPill.Child(m_statusText);
     left.Children().Append(m_statusPill);
+
+    // Clickable badge when Background Window or Keep-Active is armed
+    m_bgStatusBtn = muxc::Button();
+    m_bgStatusBtn.FontSize(11);
+    m_bgStatusBtn.Padding({ 8, 2, 8, 2 });
+    m_bgStatusBtn.CornerRadius({ 10, 10, 10, 10 });
+    m_bgStatusBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(55, 56, 189, 248)));
+    m_bgStatusBtn.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(90, 56, 189, 248)));
+    m_bgStatusBtn.Visibility(mux::Visibility::Collapsed);
+    m_bgStatusBtn.Click([this](auto&&, auto&&) {
+        if (m_navView && m_settingsNavItem) {
+            m_navView.SelectedItem(m_settingsNavItem);
+        }
+    });
+    left.Children().Append(m_bgStatusBtn);
+    UpdateBgStatusBadge();
     muxc::Grid::SetColumn(left, 0);
 
     muxc::Grid dragArea;
@@ -461,7 +477,7 @@ void MainWindow::BuildTitleBar(muxc::Grid& parent) {
     dragArea.VerticalAlignment(mux::VerticalAlignment::Stretch);
     muxc::Grid::SetColumn(dragArea, 1);
 
-    // Right controls: Mini-HUD pill toggle + Theme selector
+    // Right controls: Floating bar pill toggle
     muxc::StackPanel right;
     right.Orientation(muxc::Orientation::Horizontal);
     right.Spacing(8);
@@ -473,7 +489,7 @@ void MainWindow::BuildTitleBar(muxc::Grid& parent) {
     hudContent.Spacing(6);
     hudContent.Children().Append(MakeFluentIcon(L"\uE718", 12));
     muxc::TextBlock hudLbl;
-    hudLbl.Text(L"Mini-HUD");
+    hudLbl.Text(L"Floating bar");
     hudLbl.FontSize(12);
     hudContent.Children().Append(hudLbl);
     m_miniHudToggle.Content(hudContent);
@@ -521,7 +537,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
 
     // 1. Global Hotkeys (expanded by default in Settings tab)
     muxc::Expander hkExp;
-    hkExp.Header(makeExpHeader(L"\uE765", L"Global Hotkeys (Keyboard or Mouse X1/X2/Middle)"));
+    hkExp.Header(makeExpHeader(L"\uE765", L"Global Hotkeys"));
     hkExp.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
     hkExp.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
     hkExp.CornerRadius({ 10, 10, 10, 10 });
@@ -586,54 +602,38 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     hkExp.Content(hkGrid);
     parent.Children().Append(hkExp);
 
-    // 2. Named Profiles (Auto Clicker or Macro)
+    // 2. Auto Clicker Profiles (collapsed by default; Macro has its own library)
     muxc::Expander profExp;
-    profExp.Header(makeExpHeader(L"\uE74E", L"Profiles (Auto Clicker or Macro)"));
+    profExp.Header(makeExpHeader(L"\uE74E", L"Auto Clicker Profiles"));
     profExp.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
     profExp.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
     profExp.CornerRadius({ 10, 10, 10, 10 });
-    profExp.IsExpanded(true);
+    profExp.IsExpanded(false);
 
     muxc::StackPanel profBody;
     profBody.Spacing(10);
 
-    // Row 1: Scope selector + Name + Save
+    // Row 1: Name + Save
     muxc::StackPanel saveRow;
     saveRow.Orientation(muxc::Orientation::Horizontal);
     saveRow.Spacing(8);
 
-    m_profileScopeCombo = muxc::ComboBox();
-    m_profileScopeCombo.Width(138);
-    m_profileScopeCombo.Items().Append(winrt::box_value(L"Auto Clicker"));
-    m_profileScopeCombo.Items().Append(winrt::box_value(L"Macro"));
-    m_profileScopeCombo.SelectedIndex(0);
-    m_profileScopeCombo.SelectionChanged([this](auto&&, auto&&) { RefreshProfileList(); });
-
     m_profileNameBox = muxc::TextBox();
     m_profileNameBox.PlaceholderText(L"Profile name...");
-    m_profileNameBox.Width(210);
+    m_profileNameBox.Width(270);
 
     muxc::Button saveProfBtn;
     saveProfBtn.Content(winrt::box_value(L"Save"));
     saveProfBtn.Click([this](auto&&, auto&&) {
         std::wstring name = m_profileNameBox.Text().c_str();
         if (name.empty()) return;
-        int scope = m_profileScopeCombo.SelectedIndex(); // 0=Clicker, 1=Macro
-        bool ok = false;
-        if (scope == 0) {
-            ok = JsonStorage::SaveProfile(name, m_config);
-        } else {
-            MacroDocument doc = m_macroDoc;
-            doc.name = name;
-            ok = JsonStorage::SaveMacro(doc);
-        }
+        bool ok = JsonStorage::SaveProfile(name, m_config);
         RefreshProfileList();
         if (m_profileStatus) {
             m_profileStatus.Text(ok ? (L"Saved \"" + name + L"\".") : L"Save failed.");
         }
     });
 
-    saveRow.Children().Append(m_profileScopeCombo);
     saveRow.Children().Append(m_profileNameBox);
     saveRow.Children().Append(saveProfBtn);
     profBody.Children().Append(saveRow);
@@ -653,31 +653,14 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
         auto sel = m_profileCombo.SelectedItem().try_as<winrt::hstring>();
         if (!sel) return;
         std::wstring name = sel->c_str();
-        int scope = m_profileScopeCombo.SelectedIndex(); // 0=Clicker, 1=Macro
-        bool loadedAny = false;
-
-        if (scope == 0) {
-            AppConfig loaded;
-            if (JsonStorage::LoadProfile(name, loaded)) {
-                m_config.clicker = loaded.clicker;
-                m_config.hotkeys = loaded.hotkeys;
-                m_clickerView->SyncFromConfig();
-                m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
-                m_hotkeys.UpdateConfig(m_config.hotkeys, m_config.safety, m_config.clicker.triggerMode);
-                UpdateHotkeyBadges();
-                loadedAny = true;
-            }
-        } else {
-            MacroDocument loadedMacro;
-            if (JsonStorage::LoadMacro(name, loadedMacro)) {
-                m_macroDoc = std::move(loadedMacro);
-                m_config.lastMacroName = m_macroDoc.name;
-                m_config.macroPlayback = m_macroDoc.playback;
-                if (m_macroView) m_macroView->SyncFromDocument();
-                loadedAny = true;
-            }
-        }
-        if (loadedAny) {
+        AppConfig loaded;
+        if (JsonStorage::LoadProfile(name, loaded)) {
+            m_config.clicker = loaded.clicker;
+            m_config.hotkeys = loaded.hotkeys;
+            m_clickerView->SyncFromConfig();
+            m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
+            m_hotkeys.UpdateConfig(m_config.hotkeys, m_config.safety, m_config.clicker.triggerMode);
+            UpdateHotkeyBadges();
             SaveSession();
             if (m_profileStatus) m_profileStatus.Text(L"Loaded \"" + name + L"\".");
         } else if (m_profileStatus) {
@@ -691,9 +674,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
         auto sel = m_profileCombo.SelectedItem().try_as<winrt::hstring>();
         if (!sel) return;
         std::wstring name = sel->c_str();
-        int scope = m_profileScopeCombo.SelectedIndex();
-        if (scope == 0) JsonStorage::DeleteProfile(name);
-        else JsonStorage::DeleteMacro(name);
+        JsonStorage::DeleteProfile(name);
         RefreshProfileList();
         if (m_profileStatus) m_profileStatus.Text(L"Deleted \"" + name + L"\".");
     });
@@ -717,7 +698,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     afkExp.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
     afkExp.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
     afkExp.CornerRadius({ 10, 10, 10, 10 });
-    afkExp.IsExpanded(true);
+    afkExp.IsExpanded(m_config.safety.backgroundWindowMode || m_config.safety.antiAfkEnabled);
 
     muxc::StackPanel afkBody;
     afkBody.Spacing(10);
@@ -727,7 +708,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     winRow.Spacing(8);
 
     m_targetWinCombo = muxc::ComboBox();
-    m_targetWinCombo.PlaceholderText(L"Select target window...");
+    m_targetWinCombo.PlaceholderText(L"Choose a window...");
     m_targetWinCombo.Width(310);
     m_targetWinCombo.SelectionChanged([this](auto&&, auto&&) {
         int idx = m_targetWinCombo.SelectedIndex();
@@ -738,6 +719,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
             m_config.safety.lockedProcessName = w.processName;
             m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
             SyncAntiAfkTimer();
+            UpdateBgStatusBadge();
             SaveSession();
         }
     });
@@ -755,11 +737,12 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     togglesRow.Spacing(18);
 
     m_bgModeToggle = muxc::ToggleSwitch();
-    m_bgModeToggle.Header(winrt::box_value(L"Background input"));
+    m_bgModeToggle.Header(winrt::box_value(L"Click in background"));
     m_bgModeToggle.IsOn(m_config.safety.backgroundWindowMode);
     m_bgModeToggle.Toggled([this](auto&&, auto&&) {
         m_config.safety.backgroundWindowMode = m_bgModeToggle.IsOn();
         m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
+        UpdateBgStatusBadge();
         SaveSession();
     });
 
@@ -767,8 +750,13 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     m_antiAfkToggle.Header(winrt::box_value(L"Keep window active"));
     m_antiAfkToggle.IsOn(m_config.safety.antiAfkEnabled);
     m_antiAfkToggle.Toggled([this](auto&&, auto&&) {
-        m_config.safety.antiAfkEnabled = m_antiAfkToggle.IsOn();
+        bool on = m_antiAfkToggle.IsOn();
+        m_config.safety.antiAfkEnabled = on;
+        if (m_afkTimingRow) {
+            m_afkTimingRow.Visibility(on ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        }
         SyncAntiAfkTimer();
+        UpdateBgStatusBadge();
         SaveSession();
     });
 
@@ -776,12 +764,13 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     togglesRow.Children().Append(m_antiAfkToggle);
     afkBody.Children().Append(togglesRow);
 
-    muxc::StackPanel afkTimingRow;
-    afkTimingRow.Orientation(muxc::Orientation::Horizontal);
-    afkTimingRow.Spacing(14);
+    m_afkTimingRow = muxc::StackPanel();
+    m_afkTimingRow.Orientation(muxc::Orientation::Horizontal);
+    m_afkTimingRow.Spacing(14);
+    m_afkTimingRow.Visibility(m_config.safety.antiAfkEnabled ? mux::Visibility::Visible : mux::Visibility::Collapsed);
 
     m_antiAfkMinBox = muxc::NumberBox();
-    m_antiAfkMinBox.Header(winrt::box_value(L"Interval (min)"));
+    m_antiAfkMinBox.Header(winrt::box_value(L"Every (minutes)"));
     m_antiAfkMinBox.Minimum(1);
     m_antiAfkMinBox.Maximum(60);
     m_antiAfkMinBox.Width(135);
@@ -794,19 +783,19 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     });
 
     m_antiAfkFocusToggle = muxc::ToggleSwitch();
-    m_antiAfkFocusToggle.Header(winrt::box_value(L"Brief focus restore"));
+    m_antiAfkFocusToggle.Header(winrt::box_value(L"Briefly focus window if needed"));
     m_antiAfkFocusToggle.IsOn(m_config.safety.antiAfkBriefFocus);
     m_antiAfkFocusToggle.Toggled([this](auto&&, auto&&) {
         m_config.safety.antiAfkBriefFocus = m_antiAfkFocusToggle.IsOn();
         SaveSession();
     });
 
-    afkTimingRow.Children().Append(m_antiAfkMinBox);
-    afkTimingRow.Children().Append(m_antiAfkFocusToggle);
-    afkBody.Children().Append(afkTimingRow);
+    m_afkTimingRow.Children().Append(m_antiAfkMinBox);
+    m_afkTimingRow.Children().Append(m_antiAfkFocusToggle);
+    afkBody.Children().Append(m_afkTimingRow);
 
     muxc::TextBlock afkNote;
-    afkNote.Text(L"Background input sends standard window messages without moving your cursor. Brief focus restore switches to the target for ~120 ms, sends one normal key tap, and returns to your active window.");
+    afkNote.Text(L"Click in background sends clicks directly to the chosen window so you can keep using your PC. Keep window active prevents idle timeouts.");
     afkNote.FontSize(11);
     afkNote.Opacity(0.65);
     afkNote.TextWrapping(mux::TextWrapping::Wrap);
@@ -956,7 +945,6 @@ void MainWindow::WireEnginesAndHotkeys() {
             m_dispatcher.TryEnqueue([this]() {
                 if (m_macro.IsPlaying()) m_macro.StopPlayback();
                 else {
-                    m_clicker.Stop();
                     m_macro.StartPlayback(m_macroDoc, m_config.safety);
                 }
             });
@@ -1028,12 +1016,31 @@ void MainWindow::ApplyTheme(int32_t) {
 void MainWindow::RefreshProfileList() {
     if (!m_profileCombo) return;
     m_profileCombo.Items().Clear();
-
-    int scope = m_profileScopeCombo ? m_profileScopeCombo.SelectedIndex() : 0;
-    const auto names = (scope == 0) ? JsonStorage::ListProfiles() : JsonStorage::ListMacros();
-    for (const auto& name : names) {
+    for (const auto& name : JsonStorage::ListProfiles()) {
         m_profileCombo.Items().Append(winrt::box_value(name));
     }
+}
+
+void MainWindow::UpdateBgStatusBadge() {
+    if (!m_bgStatusBtn) return;
+    const bool bg = m_config.safety.backgroundWindowMode;
+    const bool ka = m_config.safety.antiAfkEnabled;
+    if (!bg && !ka) {
+        m_bgStatusBtn.Visibility(mux::Visibility::Collapsed);
+        return;
+    }
+    std::wstring label;
+    if (bg && ka) label = L"Bg + Active";
+    else if (bg) label = L"Background";
+    else label = L"Keep-Active";
+
+    if (!m_config.safety.lockedProcessName.empty()) {
+        std::wstring proc = m_config.safety.lockedProcessName;
+        if (proc.size() > 14) proc = proc.substr(0, 13) + L"\u2026";
+        label += L": " + proc;
+    }
+    m_bgStatusBtn.Content(winrt::box_value(label));
+    m_bgStatusBtn.Visibility(mux::Visibility::Visible);
 }
 
 void MainWindow::UpdateTopStatus(const LiveStats& stats) {

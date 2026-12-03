@@ -45,6 +45,8 @@ private:
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 
     bool m_syncing = false;
+    bool m_capturingStepKey = false;
+    uint32_t m_editVkCode = 'A';
     EngineState m_state = EngineState::Idle;
     std::wstring m_recKeyLabel = L"F7";
     std::wstring m_playKeyLabel = L"F8";
@@ -64,13 +66,18 @@ private:
 
     // Timeline + context-aware inline editor
     winrt::Microsoft::UI::Xaml::Controls::ListView m_stepList{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock m_emptyHint{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Button m_copyBtn{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Button m_upBtn{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Button m_downBtn{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Button m_delBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Border m_editorCard{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_editDelayBox{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ComboBox m_editBtnCombo{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_editXBox{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_editYBox{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Button m_editPickBtn{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_editVkBox{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Button m_editKeyBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::TextBox m_editTextBox{ nullptr };
 
     // Playback options

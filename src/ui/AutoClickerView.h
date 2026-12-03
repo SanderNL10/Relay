@@ -28,6 +28,7 @@ private:
     void SyncIntervalFieldsFromMs();
     void ApplyHmsToConfig();
     void UpdateVisibility();
+    void UpdateSummary();
     void RefreshMultiPointList();
     void NotifyConfigChanged();
 
@@ -46,6 +47,7 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::StackPanel m_root{ nullptr };
 
     // Interval
+    winrt::Microsoft::UI::Xaml::Controls::Expander m_precisionExp{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_hoursBox{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_minutesBox{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_secondsBox{ nullptr };
@@ -54,6 +56,9 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_maxCapBox{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Button m_recommendCapBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::TextBlock m_recommendHint{ nullptr };
+
+    // Action summary + buttons
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock m_summaryText{ nullptr };
 
     // Options + Repeat
     winrt::Microsoft::UI::Xaml::Controls::ComboBox m_buttonCombo{ nullptr };

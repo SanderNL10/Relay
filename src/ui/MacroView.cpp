@@ -171,22 +171,20 @@ void MacroView::BuildUi() {
     m_root = muxc::StackPanel();
     m_root.Spacing(10);
 
-    // 1. Primary Record / Play / Clear bar + Capture filters
+    // 1. Primary Record / Play / Clear bar
     {
         muxc::StackPanel body;
-        body.Spacing(8);
+        body.Spacing(6);
 
         muxc::Grid bar;
         bar.ColumnSpacing(8);
-        muxc::ColumnDefinition c0, c1, c2, c3;
+        muxc::ColumnDefinition c0, c1, c2;
         c0.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
         c1.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
         c2.Width(mux::GridLengthHelper::Auto());
-        c3.Width(mux::GridLengthHelper::Auto());
         bar.ColumnDefinitions().Append(c0);
         bar.ColumnDefinitions().Append(c1);
         bar.ColumnDefinitions().Append(c2);
-        bar.ColumnDefinitions().Append(c3);
 
         m_recordBtn = muxc::Button();
         m_recordBtn.Content(winrt::box_value(L"Record (" + m_recKeyLabel + L")"));
@@ -225,21 +223,64 @@ void MacroView::BuildUi() {
         });
         muxc::Grid::SetColumn(m_clearBtn, 2);
 
-        m_statusText = muxc::TextBlock();
-        m_statusText.Text(L"0 steps");
-        m_statusText.FontSize(12);
-        m_statusText.Opacity(0.7);
-        m_statusText.VerticalAlignment(mux::VerticalAlignment::Center);
-        m_statusText.Margin({ 4, 0, 0, 0 });
-        muxc::Grid::SetColumn(m_statusText, 3);
-
         bar.Children().Append(m_recordBtn);
         bar.Children().Append(m_playBtn);
         bar.Children().Append(m_clearBtn);
-        bar.Children().Append(m_statusText);
         body.Children().Append(bar);
 
-        // Compact capture filters
+        m_statusText = muxc::TextBlock();
+        m_statusText.Text(L"0 steps");
+        m_statusText.FontSize(12);
+        m_statusText.Opacity(0.68);
+        m_statusText.HorizontalAlignment(mux::HorizontalAlignment::Center);
+        body.Children().Append(m_statusText);
+
+        m_root.Children().Append(MakeSurfaceCard(body));
+    }
+
+    // 2. Step timeline + collapsed Edit steps & capture filters + context-aware inline editor
+    {
+        muxc::StackPanel body;
+        body.Spacing(8);
+
+        muxc::Border listBox;
+        listBox.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(14, 255, 255, 255)));
+        listBox.BorderBrush(SurfaceStroke());
+        listBox.BorderThickness({ 1, 1, 1, 1 });
+        listBox.CornerRadius({ 6, 6, 6, 6 });
+
+        muxc::Grid listOverlay;
+        m_stepList = muxc::ListView();
+        m_stepList.Height(168);
+        m_stepList.SelectionMode(muxc::ListViewSelectionMode::Single);
+        m_stepList.SelectionChanged([this](auto&&, auto&&) {
+            if (!m_syncing) LoadSelectedStepIntoEditor();
+        });
+
+        m_emptyHint = muxc::TextBlock();
+        m_emptyHint.Text(L"No steps yet. Press " + m_recKeyLabel + L" to record, or expand Edit steps below.");
+        m_emptyHint.FontSize(12);
+        m_emptyHint.Opacity(0.55);
+        m_emptyHint.HorizontalAlignment(mux::HorizontalAlignment::Center);
+        m_emptyHint.VerticalAlignment(mux::VerticalAlignment::Center);
+        m_emptyHint.IsHitTestVisible(false);
+
+        listOverlay.Children().Append(m_stepList);
+        listOverlay.Children().Append(m_emptyHint);
+        listBox.Child(listOverlay);
+        body.Children().Append(listBox);
+
+        // Collapsible Edit steps & capture filters (keeps default view dead simple)
+        muxc::Expander editExp;
+        editExp.Header(winrt::box_value(L"Edit steps & capture filters"));
+        editExp.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+        editExp.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
+        editExp.CornerRadius({ 8, 8, 8, 8 });
+        editExp.IsExpanded(false);
+
+        muxc::StackPanel editExpBody;
+        editExpBody.Spacing(8);
+
         muxc::StackPanel filterRow;
         filterRow.Orientation(muxc::Orientation::Horizontal);
         filterRow.Spacing(8);
@@ -272,30 +313,7 @@ void MacroView::BuildUi() {
         filterRow.Children().Append(addFilter(L"Keys", m_filters.recordKeys, m_filterKeys));
         filterRow.Children().Append(addFilter(L"Moves", m_filters.recordMoves, m_filterMoves));
         filterRow.Children().Append(addFilter(L"Delays", m_filters.recordDelays, m_filterDelays));
-        body.Children().Append(filterRow);
-
-        m_root.Children().Append(MakeSurfaceCard(body));
-    }
-
-    // 2. Step timeline + toolbar + context-aware inline editor
-    {
-        muxc::StackPanel body;
-        body.Spacing(8);
-
-        muxc::Border listBox;
-        listBox.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(14, 255, 255, 255)));
-        listBox.BorderBrush(SurfaceStroke());
-        listBox.BorderThickness({ 1, 1, 1, 1 });
-        listBox.CornerRadius({ 6, 6, 6, 6 });
-
-        m_stepList = muxc::ListView();
-        m_stepList.Height(175);
-        m_stepList.SelectionMode(muxc::ListViewSelectionMode::Single);
-        m_stepList.SelectionChanged([this](auto&&, auto&&) {
-            if (!m_syncing) LoadSelectedStepIntoEditor();
-        });
-        listBox.Child(m_stepList);
-        body.Children().Append(listBox);
+        editExpBody.Children().Append(filterRow);
 
         muxc::StackPanel tools;
         tools.Orientation(muxc::Orientation::Horizontal);
@@ -330,15 +348,15 @@ void MacroView::BuildUi() {
             MacroStep s; s.type = MacroStepType::Delay; s.delayMs = 100; s.usePosition = false;
             InsertStepAfterSelection(std::move(s));
         });
-        auto copyBtn = mkBtn(L"Copy");
-        copyBtn.Click([this](auto&&, auto&&) {
+        m_copyBtn = mkBtn(L"Copy");
+        m_copyBtn.Click([this](auto&&, auto&&) {
             int32_t sel = m_stepList.SelectedIndex();
             if (sel >= 0 && static_cast<size_t>(sel) < m_doc.steps.size()) {
                 InsertStepAfterSelection(m_doc.steps[static_cast<size_t>(sel)]);
             }
         });
-        auto upBtn = mkBtn(L"Up");
-        upBtn.Click([this](auto&&, auto&&) {
+        m_upBtn = mkBtn(L"Up");
+        m_upBtn.Click([this](auto&&, auto&&) {
             int32_t sel = m_stepList.SelectedIndex();
             if (sel > 0 && static_cast<size_t>(sel) < m_doc.steps.size()) {
                 std::swap(m_doc.steps[static_cast<size_t>(sel)], m_doc.steps[static_cast<size_t>(sel - 1)]);
@@ -346,8 +364,8 @@ void MacroView::BuildUi() {
                 NotifyConfigChanged();
             }
         });
-        auto downBtn = mkBtn(L"Down");
-        downBtn.Click([this](auto&&, auto&&) {
+        m_downBtn = mkBtn(L"Down");
+        m_downBtn.Click([this](auto&&, auto&&) {
             int32_t sel = m_stepList.SelectedIndex();
             if (sel >= 0 && static_cast<size_t>(sel + 1) < m_doc.steps.size()) {
                 std::swap(m_doc.steps[static_cast<size_t>(sel)], m_doc.steps[static_cast<size_t>(sel + 1)]);
@@ -355,8 +373,8 @@ void MacroView::BuildUi() {
                 NotifyConfigChanged();
             }
         });
-        auto delBtn = mkBtn(L"Del");
-        delBtn.Click([this](auto&&, auto&&) {
+        m_delBtn = mkBtn(L"Del");
+        m_delBtn.Click([this](auto&&, auto&&) {
             int32_t sel = m_stepList.SelectedIndex();
             if (sel >= 0 && static_cast<size_t>(sel) < m_doc.steps.size()) {
                 m_doc.steps.erase(m_doc.steps.begin() + sel);
@@ -366,10 +384,12 @@ void MacroView::BuildUi() {
             }
         });
 
-        for (auto& b : { addClick, addKey, addText, addWait, copyBtn, upBtn, downBtn, delBtn }) {
+        for (auto& b : { addClick, addKey, addText, addWait, m_copyBtn, m_upBtn, m_downBtn, m_delBtn }) {
             tools.Children().Append(b);
         }
-        body.Children().Append(tools);
+        editExpBody.Children().Append(tools);
+        editExp.Content(editExpBody);
+        body.Children().Append(editExp);
 
         // Context-aware inline editor (collapsed until a step is clicked)
         muxc::StackPanel editRow;
@@ -378,8 +398,8 @@ void MacroView::BuildUi() {
 
         m_editDelayBox = MakeCompactNum(L"ms", 0, 600000, 10, 76);
         m_editBtnCombo = muxc::ComboBox();
-        m_editBtnCombo.Width(94);
-        for (auto s : { L"Left", L"Right", L"Middle", L"X1", L"X2" }) m_editBtnCombo.Items().Append(winrt::box_value(s));
+        m_editBtnCombo.Width(110);
+        for (auto s : { L"Left", L"Right", L"Middle", L"Side Back", L"Side Forward" }) m_editBtnCombo.Items().Append(winrt::box_value(s));
 
         m_editXBox = MakeCompactNum(L"X", -32768, 32767, 1, 68);
         m_editYBox = MakeCompactNum(L"Y", -32768, 32767, 1, 68);
@@ -397,7 +417,26 @@ void MacroView::BuildUi() {
             });
         });
 
-        m_editVkBox = MakeCompactNum(L"VK", 0, 255, 1, 68);
+        m_editKeyBtn = mkBtn(L"Key: A");
+        m_editKeyBtn.Click([this](auto&&, auto&&) {
+            m_capturingStepKey = true;
+            m_editKeyBtn.Content(winrt::box_value(L"Press key..."));
+        });
+        m_editKeyBtn.KeyDown([this](auto&&, mux::Input::KeyRoutedEventArgs const& args) {
+            if (!m_capturingStepKey) return;
+            args.Handled(true);
+            uint32_t vk = static_cast<uint32_t>(args.Key());
+            if (vk == VK_ESCAPE) {
+                m_capturingStepKey = false;
+                m_editKeyBtn.Content(winrt::box_value(L"Key: " + FormatHotkey(HotkeyBinding{ m_editVkCode, 0, false })));
+                return;
+            }
+            m_capturingStepKey = false;
+            m_editVkCode = vk;
+            m_editKeyBtn.Content(winrt::box_value(L"Key: " + FormatHotkey(HotkeyBinding{ m_editVkCode, 0, false })));
+            ApplyEditorToSelectedStep();
+        });
+
         m_editTextBox = muxc::TextBox();
         m_editTextBox.PlaceholderText(L"Text to type...");
         m_editTextBox.Width(200);
@@ -410,7 +449,7 @@ void MacroView::BuildUi() {
         editRow.Children().Append(m_editXBox);
         editRow.Children().Append(m_editYBox);
         editRow.Children().Append(m_editPickBtn);
-        editRow.Children().Append(m_editVkBox);
+        editRow.Children().Append(m_editKeyBtn);
         editRow.Children().Append(m_editTextBox);
         editRow.Children().Append(applyBtn);
 
@@ -610,6 +649,10 @@ void MacroView::SetHotkeyTexts(const std::wstring& recKey, const std::wstring& p
     if (m_playBtn) {
         m_playBtn.Content(winrt::box_value((m_state == EngineState::PlayingMacro ? L"Stop (" : L"Play (") + m_playKeyLabel + L")"));
     }
+    if (m_emptyHint) {
+        m_emptyHint.Text(L"No steps yet. Press " + m_recKeyLabel + L" to record, or expand Edit steps below.");
+    }
+    UpdateStatusSummary();
 }
 
 void MacroView::UpdateLiveStats(const LiveStats& stats) {
@@ -649,7 +692,14 @@ void MacroView::RefreshStepList(int32_t selectIndex) {
 
 void MacroView::LoadSelectedStepIntoEditor() {
     int32_t sel = m_stepList.SelectedIndex();
-    if (sel < 0 || static_cast<size_t>(sel) >= m_doc.steps.size()) {
+    const bool hasSel = (sel >= 0 && static_cast<size_t>(sel) < m_doc.steps.size());
+    if (m_copyBtn) m_copyBtn.IsEnabled(hasSel);
+    if (m_upBtn) m_upBtn.IsEnabled(hasSel && sel > 0);
+    if (m_downBtn) m_downBtn.IsEnabled(hasSel && static_cast<size_t>(sel + 1) < m_doc.steps.size());
+    if (m_delBtn) m_delBtn.IsEnabled(hasSel);
+
+    if (!hasSel) {
+        m_capturingStepKey = false;
         m_editorCard.Visibility(mux::Visibility::Collapsed);
         return;
     }
@@ -669,14 +719,16 @@ void MacroView::LoadSelectedStepIntoEditor() {
     m_editXBox.Visibility(isMousePos ? mux::Visibility::Visible : mux::Visibility::Collapsed);
     m_editYBox.Visibility(isMousePos ? mux::Visibility::Visible : mux::Visibility::Collapsed);
     m_editPickBtn.Visibility(isMousePos ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-    m_editVkBox.Visibility(isKey ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+    m_editKeyBtn.Visibility(isKey ? mux::Visibility::Visible : mux::Visibility::Collapsed);
     m_editTextBox.Visibility(isText ? mux::Visibility::Visible : mux::Visibility::Collapsed);
 
     m_editDelayBox.Value(s.delayMs);
     m_editBtnCombo.SelectedIndex(std::clamp(static_cast<int>(s.button), 0, 4));
     m_editXBox.Value(s.x);
     m_editYBox.Value(s.y);
-    m_editVkBox.Value(s.vkCode);
+    m_capturingStepKey = false;
+    m_editVkCode = s.vkCode;
+    m_editKeyBtn.Content(winrt::box_value(L"Key: " + FormatHotkey(HotkeyBinding{ m_editVkCode, 0, false })));
     m_editTextBox.Text(s.text);
 }
 
@@ -689,7 +741,7 @@ void MacroView::ApplyEditorToSelectedStep() {
     if (m_editBtnCombo.SelectedIndex() >= 0) s.button = static_cast<MouseButton>(m_editBtnCombo.SelectedIndex());
     if (!std::isnan(m_editXBox.Value())) s.x = static_cast<int32_t>(std::llround(m_editXBox.Value()));
     if (!std::isnan(m_editYBox.Value())) s.y = static_cast<int32_t>(std::llround(m_editYBox.Value()));
-    if (!std::isnan(m_editVkBox.Value())) s.vkCode = static_cast<uint32_t>(std::clamp(static_cast<int>(std::llround(m_editVkBox.Value())), 0, 255));
+    s.vkCode = m_editVkCode;
     s.text = m_editTextBox.Text().c_str();
 
     RefreshStepList(sel);
@@ -721,21 +773,38 @@ void MacroView::UpdateVisibility() {
 }
 
 void MacroView::UpdateStatusSummary() {
+    const bool empty = m_doc.steps.empty();
+    const bool busy = (m_state == EngineState::Recording || m_state == EngineState::PlayingMacro);
+    if (m_emptyHint) m_emptyHint.Visibility(empty ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+    if (m_playBtn) m_playBtn.IsEnabled(!empty || m_state == EngineState::PlayingMacro);
+    if (m_clearBtn) m_clearBtn.IsEnabled(!empty && !busy);
     if (!m_statusText) return;
+
     int64_t totalMs = 0;
     for (const auto& s : m_doc.steps) {
         if (s.type == MacroStepType::Delay) totalMs += std::max(0, s.delayMs);
     }
-    wchar_t buf[64]{};
-    if (totalMs >= 1000) {
-        swprintf_s(buf, L"%zu steps (%.1fs)", m_doc.steps.size(), static_cast<double>(totalMs) / 1000.0);
+    std::wstring rep;
+    if (m_doc.playback.repeatMode == RepeatMode::UntilStopped) rep = L"Until stopped";
+    else if (m_doc.playback.repeatMode == RepeatMode::Count) rep = L"Loop " + std::to_wstring(m_doc.playback.loopCount) + L"x";
+    else rep = std::to_wstring(static_cast<int>(std::llround(m_doc.playback.repeatDurationSec))) + L"s";
+
+    wchar_t buf[128]{};
+    if (empty) {
+        swprintf_s(buf, L"0 steps  \u00B7  Press %s to record", m_recKeyLabel.c_str());
+    } else if (totalMs >= 1000) {
+        swprintf_s(buf, L"%s: %zu steps (%.1fs)  \u00B7  %.1fx  \u00B7  %s",
+            m_playKeyLabel.c_str(), m_doc.steps.size(), static_cast<double>(totalMs) / 1000.0,
+            m_doc.playback.speedMultiplier, rep.c_str());
     } else {
-        swprintf_s(buf, L"%zu steps", m_doc.steps.size());
+        swprintf_s(buf, L"%s: %zu steps  \u00B7  %.1fx  \u00B7  %s",
+            m_playKeyLabel.c_str(), m_doc.steps.size(), m_doc.playback.speedMultiplier, rep.c_str());
     }
     m_statusText.Text(buf);
 }
 
 void MacroView::NotifyConfigChanged() {
+    UpdateStatusSummary();
     if (m_onConfigChanged) m_onConfigChanged();
 }
 
