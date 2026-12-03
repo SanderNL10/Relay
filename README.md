@@ -1,61 +1,71 @@
-# <img src="assets/logo.svg" width="28" height="28" valign="middle" alt="" /> Relay
+# <img src="assets/logo.svg" width="30" height="30" valign="middle" alt="" /> Relay
 
 [![Build](https://github.com/17kShotsss/Relay/actions/workflows/build.yml/badge.svg)](https://github.com/17kShotsss/Relay/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/17kShotsss/Relay?label=download&color=1A85D6)](https://github.com/17kShotsss/Relay/releases/latest)
+[![Release](https://img.shields.io/github/v/release/17kShotsss/Relay?label=latest&color=1A85D6)](https://github.com/17kShotsss/Relay/releases/latest)
+[![License](https://img.shields.io/badge/license-MIT-4b5563)](LICENSE)
 
-A native Windows 10/11 auto clicker and macro recorder written in C++20 and WinUI 3.
+Native Windows 10/11 auto clicker and macro utility written in C++20 and WinUI 3.  
+Built as a fast, modern replacement for older clickers like OP Auto Clicker without Electron bloat or 100% CPU spin loops.
 
-Built as a cleaner, faster replacement for older clickers like OP Auto Clicker, without Electron overhead or 100% CPU spin loops. Ships as a single 1.4 MB executable and trims down to ~3-5 MB active working set when running in the background.
+[Download](#download) · [Hotkeys](#hotkeys) · [Auto Clicker](#auto-clicker) · [Macro Studio](#macro-studio) · [Build from Source](#build-from-source)
 
-<img src="assets/preview.png" width="560" alt="Relay main window" />
+---
+
+<p align="center">
+  <img src="assets/preview.png" width="580" alt="Relay window" />
+</p>
 
 ## Download
 
-Get the standalone `Relay.exe` from [Releases](https://github.com/17kShotsss/Relay/releases/latest). No installer, loose DLLs, or VC++ Redistributable needed.
+Get the single-file **`Relay.exe`** (1.4 MB) from [Releases](https://github.com/17kShotsss/Relay/releases/latest) and run it directly. No installer, loose DLLs, or VC++ Redistributable required.
 
-If your PC does not have Microsoft's Windows App Runtime 1.8 installed yet, Relay prompts you to install it on first launch. Because the binary is unsigned, Windows SmartScreen may ask you to confirm (*More info -> Run anyway*).
+- **OS:** Windows 10 (1809+) or Windows 11, x64
+- **Runtime:** Windows App Runtime 1.8 (Relay opens Microsoft's one-click install prompt automatically if missing)
+- **Memory:** ~3–5 MB active working set when running in the background
 
-## What it does
+> [!NOTE]
+> Because `Relay.exe` is currently unsigned, Windows SmartScreen may ask for confirmation on first run (*More info -> Run anyway*). Every commit is also compiled publicly in [GitHub Actions](https://github.com/17kShotsss/Relay/actions/workflows/build.yml).
 
-**Auto Clicker**
-- Synced Hours / Minutes / Seconds / Milliseconds / CPS inputs. Uncapped by default, or set a custom CPS limit.
-- **Recommended** CPU benchmark: measures your physical cores, threads, clock speed, L1/L2/L3 cache, live CPU load, and Windows timer jitter, then picks a smooth cap (40-400 CPS) so clicks don't drop or lag your PC.
-- Left, Right, Middle, X1, and X2 mouse buttons.
-- Single, Double, Triple, and Press-and-Hold actions (Triple runs faster than Double, Double faster than Single).
-- Toggle, Hold-to-Click, and Burst triggers; repeat until stopped, N times, or for a set duration.
-- Follow cursor, fixed screen coordinates (with a full-desktop crosshair picker), or multi-point sequences.
-- Optional **Human-like timing** toggle (slight timing variance, hold duration, and 1-3 px drift).
+## Hotkeys
 
-**Macro Recorder & Editor**
-- Records clicks, scroll wheel, keyboard keys/combos, optional mouse movement paths, and delays while ignoring Relay's own windows.
-- Editable step list: add, edit, duplicate, reorder, delete, or re-pick coordinates.
-- Speed multiplier (0.25x-4x or custom), loop count / duration / infinite repeat, and saved macros in `%APPDATA%`.
+Every binding can be changed inside Relay to any keyboard combo or mouse button (`Middle`, `X1`, `X2`).
 
-**UI & Controls**
-- Dark translucent blue Acrylic window with a toggleable always-on-top **Mini-HUD** showing live state, CPS, and your Start/Stop keybind.
-- Separate **Auto Clicker** and **Macro** profiles saved in `%APPDATA%`.
-- Lock-free stop directly on the high-priority hotkey thread plus a hardware `Shift+Esc` kill-switch so high CPS never locks out stopping.
+| Action | Default |
+| :--- | :--- |
+| Start / Stop auto clicker | `F6` |
+| Start / Stop macro recording | `F7` |
+| Play / Stop macro | `F8` |
+| Emergency stop | `Shift + Esc` |
 
-## Default hotkeys
+Stopping runs lock-free on a high-priority hook thread with a `Shift + Esc` hardware fallback so high CPS never blocks stopping.
 
-All bindings can be changed in Relay to any keyboard combo or mouse button (`Middle`, `X1`, `X2`).
+## Auto Clicker
 
-- `F6` : Start / Stop auto clicker
-- `F7` : Start / Stop macro recording
-- `F8` : Play / Stop macro
-- `Shift + Esc` : Emergency stop
+- **Interval & CPS:** Edit Hours, Minutes, Seconds, Milliseconds, or CPS interchangeably. Uncapped by default, or set your own CPS cap.
+- **CPU-tuned speed cap:** Click **Recommended** to benchmark your physical cores, logical threads, clock GHz, L1/L2/L3 cache, live CPU load, and Windows timer jitter for a smooth cap (`40–400 CPS`).
+- **Buttons & actions:** Left, Right, Middle, X1, and X2; Single, Double, Triple, and Press-and-Hold (`Triple > Double > Single`).
+- **Triggers & repeat:** Toggle, Hold-to-Click, or Burst; repeat until stopped, N times, or timed duration with optional start delay.
+- **Targeting:** Follow cursor, fixed screen coordinates (with a full-desktop crosshair picker), or multi-point sequences.
+- **Human-like timing:** Optional toggle for Gaussian interval variance, press-to-release hold duration, and 1–3 px drift.
 
-## Building from source
+## Macro Studio
 
-Needs Windows 10/11 (x64) and Visual Studio / Build Tools with the **Desktop development with C++** workload (MSVC, Windows SDK, CMake, Ninja). On a fresh machine, having the .NET SDK installed lets `build.bat` auto-restore the Windows App SDK 1.8 NuGet packages.
+- **Filtered capture:** Record clicks, scroll wheel, keyboard keys/combos, optional mouse paths, and delays while ignoring Relay's own windows.
+- **Step editor:** Add, edit, duplicate, reorder, delete, or re-pick coordinates for any step.
+- **Playback & library:** Speed multiplier (`0.25x–4x` or custom), loop count / duration / infinite loop, and JSON persistence in `%APPDATA%`.
+- **Profiles & HUD:** Save Auto Clicker and Macro presets separately, and toggle the always-on-top **Mini-HUD** pill to see live state, CPS, and your active Start/Stop keybind.
+
+## Build from Source
+
+Requires Windows 10/11 (x64) and Visual Studio / Build Tools with the **Desktop development with C++** workload (MSVC, Windows SDK, CMake, Ninja). Having the .NET SDK installed lets `build.bat` auto-restore the Windows App SDK 1.8 NuGet packages on a fresh machine.
 
 ```bat
+:: Release build (/O2 /LTCG + static CRT), unit tests, and standalone Relay.exe
 build.bat
+
+:: Incremental build & launch (falls back to prebuilt Relay.exe if MSVC is absent)
+start.bat
 ```
-
-`build.bat` configures CMake with Ninja, compiles Release with `/O2 /LTCG` and static CRT (`/MT`), runs the unit tests (`tests/EngineTests.cpp`), and outputs `Relay.exe`.
-
-`start.bat` does an incremental build and launches directly (or falls back to the prebuilt `Relay.exe` if Visual Studio isn't installed).
 
 ## License
 
