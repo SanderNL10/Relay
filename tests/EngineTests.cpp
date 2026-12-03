@@ -62,7 +62,7 @@ int main() {
         // Full hardware + runtime CPU benchmark test
         {
             auto bench = HighResTimer::BenchmarkRecommendedCps();
-            CHECK(bench.recommendedCps >= 60.0 && bench.recommendedCps <= 260.0 && bench.physicalCores >= 1,
+            CHECK(bench.recommendedCps >= 40.0 && bench.recommendedCps <= 400.0 && bench.physicalCores >= 1,
                 "CPU Benchmark: " + std::to_string(static_cast<int>(bench.recommendedCps)) + " CPS | " +
                 std::to_string(bench.physicalCores) + "C/" + std::to_string(bench.logicalCores) + "T | " +
                 std::to_string(bench.maxGhz) + " GHz | L1:" + std::to_string(bench.l1CacheKb) + "KB L2:" +

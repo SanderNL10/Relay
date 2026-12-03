@@ -323,23 +323,23 @@ CpuBenchmarkResult HighResTimer::BenchmarkRecommendedCps() {
         }
     }
 
-    // Weighted hardware + live-runtime score -> smooth, zero-drop recommended base CPS (60..260)
+    // Weighted hardware + live-runtime score -> smooth, zero-drop recommended CPS (40..400)
+    // Weak/busy CPUs get a conservative cap; high-core/high-clock CPUs with low jitter get higher caps.
     double score = 0.0;
-    score += std::clamp(static_cast<double>(out.physicalCores) / 8.0, 0.25, 1.5) * 30.0;
-    score += std::clamp(static_cast<double>(out.logicalCores) / 16.0, 0.25, 1.5) * 15.0;
-    score += std::clamp((out.maxGhz > 0.0 ? out.maxGhz : 3.2) / 4.5, 0.4, 1.3) * 25.0;
-    score += std::clamp((out.l3CacheMb + (out.l2CacheKb / 1024.0)) / 32.0, 0.2, 1.4) * 15.0;
-    score += std::clamp(2.5 / (std::max)(0.4, computeMs), 0.3, 1.3) * 15.0;
+    score += std::clamp(static_cast<double>(out.physicalCores) / 8.0, 0.20, 2.0) * 35.0;
+    score += std::clamp(static_cast<double>(out.logicalCores) / 16.0, 0.20, 2.0) * 20.0;
+    score += std::clamp((out.maxGhz > 0.0 ? out.maxGhz : 3.2) / 4.5, 0.35, 1.4) * 25.0;
+    score += std::clamp((out.l3CacheMb + (out.l2CacheKb / 1024.0)) / 32.0, 0.15, 1.8) * 15.0;
+    score += std::clamp(2.5 / (std::max)(0.35, computeMs), 0.25, 1.5) * 20.0;
 
-    // Penalize high OS scheduling jitter and heavy live CPU load
     const double jitterFactor = (out.avgJitterMs < 0.15) ? 1.0
-        : (out.avgJitterMs < 0.35) ? 0.88
-        : (out.avgJitterMs < 0.70) ? 0.72 : 0.55;
+        : (out.avgJitterMs < 0.35) ? 0.85
+        : (out.avgJitterMs < 0.70) ? 0.68 : 0.50;
     const double loadFactor = (out.cpuLoadPercent < 45.0) ? 1.0
-        : (out.cpuLoadPercent < 75.0) ? 0.80 : 0.55;
+        : (out.cpuLoadPercent < 75.0) ? 0.78 : 0.50;
 
-    double rawCps = 50.0 + score * 1.45 * jitterFactor * loadFactor;
-    out.recommendedCps = std::clamp(std::round(rawCps / 10.0) * 10.0, 60.0, 260.0);
+    double rawCps = 30.0 + score * 1.9 * jitterFactor * loadFactor;
+    out.recommendedCps = std::clamp(std::round(rawCps / 10.0) * 10.0, 40.0, 400.0);
     return out;
 }
 

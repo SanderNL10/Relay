@@ -1,108 +1,109 @@
 <div align="center">
 
-# Relay
+<br />
 
-**Native C++20 auto clicker and macro utility for Windows 10 & 11.**
+# ◎ Relay
 
-[![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0F6CBD?style=flat-square)](https://github.com/17kShotsss/Relay/releases/latest)
-[![C++20](https://img.shields.io/badge/C%2B%2B-20%20%2F%20WinUI%203-1A85D6?style=flat-square)](#building-from-source)
-[![License: MIT](https://img.shields.io/badge/License-MIT-2B2D31?style=flat-square)](LICENSE)
+**Native C++20 auto clicker & macro utility for Windows 10 / 11.**
 
-[Download Latest Release (`Relay.exe`)](https://github.com/17kShotsss/Relay/releases/latest)
+<p>
+  <a href="https://github.com/17kShotsss/Relay/releases/latest">
+    <img src="https://img.shields.io/github/v/release/17kShotsss/Relay?style=for-the-badge&color=1A85D6&labelColor=0D1B2A&label=Download" alt="Latest Release" />
+  </a>
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0F6CBD?style=for-the-badge&logo=windows11&logoColor=white&labelColor=0D1B2A" alt="Windows 10/11 x64" />
+  <img src="https://img.shields.io/badge/C%2B%2B20-WinUI%203-4CC2FF?style=for-the-badge&logo=cplusplus&logoColor=white&labelColor=0D1B2A" alt="C++20 WinUI 3" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-38BDF8?style=for-the-badge&labelColor=0D1B2A" alt="MIT License" />
+  </a>
+</p>
+
+<p>
+  <a href="https://github.com/17kShotsss/Relay/releases/latest"><strong>⬇ Download Relay.exe (1.4 MB Standalone)</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#-features">Features</a>
+  &nbsp;·&nbsp;
+  <a href="#-hotkeys">Hotkeys</a>
+  &nbsp;·&nbsp;
+  <a href="#-build-from-source">Build from Source</a>
+</p>
 
 </div>
 
 ---
 
-## Overview
+## ✨ Features
 
-Relay combines a precision auto clicker and a full macro recorder/editor inside a single lightweight WinUI 3 desktop application with a translucent dark-blue Acrylic interface.
-
-It is written in modern C++20 with zero third-party dependencies, statically linked against the C++ runtime, and ships as a single **1.4 MB** executable.
-
-## Features
-
-### Auto Clicker
-- **Synchronized timing**: edit Hours, Minutes, Seconds, Milliseconds, or CPS interchangeably, or pick from quick presets (`1` to `120 CPS`).
-- **Custom speed cap & CPU profiler**: set your own CPS cap or click **Recommended** to benchmark your CPU (cores/threads, clock GHz, L1/L2/L3 cache, live load, and OS timer jitter) for a smooth, zero-drop cap.
-- **Click modes**: Left, Right, Middle, X1, and X2 buttons; Single, Double, Triple, and Press-and-Hold actions (`Triple > Double > Single` throughput).
-- **Trigger & repeat modes**: Toggle, Hold-to-Click, or Burst of N clicks; repeat until stopped, N times, or for a timed duration, with optional start delay.
-- **Cursor targeting**: Follow current cursor, pick a fixed physical screen coordinate with the full-desktop crosshair overlay, or run a multi-point sequence.
-- **Human-like timing**: optional toggle that varies click cadence (Gaussian jitter), press-to-release hold duration, and 1–3 px position drift.
-
-### Macro Recorder & Editor
-- **Filtered capture**: record clicks, scroll wheel, keyboard keys/combos, optional mouse paths, and delays while automatically ignoring Relay's own windows.
-- **Step timeline editor**: insert, duplicate, reorder, delete, or inline-edit any step (including re-picking screen coordinates).
-- **Playback**: adjustable speed multiplier (`0.25x`–`4x` or custom), loop count / duration / infinite repeat, and JSON macro library persistence in `%APPDATA%\BluePulseAutoClicker`.
-
-### Interface & Safety
-- **Fluent 2 translucent Acrylic UI** with a toggleable always-on-top **Mini-HUD** pill displaying live state, CPS, and active Start/Stop keybind.
-- **Customizable global hotkeys**: bind any keyboard combo or mouse button (Middle, X1, X2) for Start/Stop, Macro Record, Macro Play/Stop, and Emergency Stop.
-- **Scoped profiles**: save and load **Auto Clicker** or **Macro** presets independently in `%APPDATA%`.
-- **Responsive under load**: lock-free `RequestStopFast()` on a high-priority hotkey thread, `Shift+Esc` hardware kill-switch, Windows `timeBeginPeriod(1)` + `steady_clock` drift-free scheduling, `SendInput` batching, and automatic working-set memory trimming (~3–5 MB active working set when idle).
+| Module | What you get |
+| :--- | :--- |
+| **🖱️ Auto Clicker** | Synchronized `h / m / s / ms / CPS` inputs, **uncapped by default**, optional custom speed cap, Single / Double / Triple / Hold (`Triple > Double > Single`), Toggle / Hold / Burst modes, screen coordinate picker, and multi-point sequences. |
+| **⚡ CPU Profiler** | Click **Recommended** to benchmark your exact CPU (cores, threads, GHz, L1/L2/L3 cache, live load, and OS timer jitter). Lower-end CPUs get a conservative smooth cap; stronger CPUs get a higher cap — zero lag or dropped clicks. |
+| **🎬 Macro Studio** | Record clicks, scroll, keys, mouse paths, and delays (auto-ignoring Relay's own windows). Edit, duplicate, reorder, re-pick coordinates, adjust speed (`0.25x`–`4x`), loop, and save/load in `%APPDATA%`. |
+| **🎨 Fluent 2 UI** | Translucent dark-blue WinUI 3 Acrylic window, compact always-on-top **Mini-HUD** with live keybind readout, scoped **Auto Clicker / Macro** profiles, and automatic working-set trimming (~3–5 MB idle RAM). |
+| **🛡️ Safe & Instant** | Lock-free `RequestStopFast()` on a `HIGHEST`-priority hotkey thread, `Shift+Esc` hardware kill-switch, optional **Human-like timing** (jitter + hold + drift), and zero third-party dependencies. |
 
 ---
 
-## Download
+## ⬇ Quick Start
 
-Grab the standalone executable from [Releases](https://github.com/17kShotsss/Relay/releases/latest):
+1. Download **`Relay.exe`** from the [**Latest Release**](https://github.com/17kShotsss/Relay/releases/latest).
+2. Double-click `Relay.exe` — no installer, no extra DLLs, no VC++ Redistributable.
 
-1. Download **`Relay.exe`**.
-2. Run it directly — no installation, no extra DLLs, and no VC++ Redistributable required.
+> [!TIP]
+> Leave **Speed cap** blank for uncapped speed, type your own CPS limit, or click **Recommended** to auto-tune the cap to your CPU.
 
-> **Note:** Relay uses the Windows App SDK 1.8 runtime. If it is not already installed on your PC, Relay will automatically show Microsoft's one-click install prompt on first launch. Because the binary is currently unsigned, Windows SmartScreen may ask for confirmation (*More info → Run anyway*).
-
----
-
-## Default Hotkeys
-
-| Action | Default | Customizable |
-| :--- | :--- | :--- |
-| Start / Stop Auto Clicker | `F6` | Yes (keyboard or mouse X1/X2/Middle) |
-| Macro Record / Stop | `F7` | Yes |
-| Macro Play / Stop | `F8` | Yes |
-| Emergency Stop | `Shift + Esc` | Yes (plus hardware fallback) |
+> [!NOTE]
+> Relay uses Microsoft's **Windows App Runtime 1.8**. If your PC doesn't have it yet, Relay automatically opens Microsoft's one-click install prompt on first run. Because the binary is unsigned, Windows SmartScreen may ask for confirmation (*More info → Run anyway*).
 
 ---
 
-## Building from Source
+## ⌨️ Hotkeys
 
-### Prerequisites
-- Windows 10 (1809+) or Windows 11 (x64)
-- Visual Studio 2022 / Build Tools with the **Desktop development with C++** workload (MSVC + Windows 10/11 SDK + CMake + Ninja)
-- .NET SDK (only needed once on a fresh machine so `build.bat` can restore Windows App SDK 1.8 NuGet packages automatically)
+Every hotkey can be rebound to any keyboard combo or mouse button (`Middle`, `X1`, `X2`) directly inside Relay.
 
-### Build & Run
+| Action | Default |
+| :--- | :---: |
+| Start / Stop Auto Clicker | `F6` |
+| Macro Record / Stop | `F7` |
+| Macro Play / Stop | `F8` |
+| Emergency Stop | `Shift + Esc` |
+
+---
+
+## 🛠️ Build from Source
+
+Requires **Windows 10/11 (x64)** and **Visual Studio / Build Tools** (Desktop C++ workload). On fresh machines, `.NET SDK` lets `build.bat` auto-restore the Windows App SDK 1.8 NuGet packages.
+
 ```bat
-:: Configure, build Release (LTCG + static CRT), run unit tests, and output Relay.exe
+:: Full Release build (/O2 /LTCG + static CRT), unit tests, and standalone Relay.exe
 build.bat
 
-:: Incremental build & launch from source (falls back to prebuilt Relay.exe if MSVC is absent)
+:: Fast incremental build & launch (falls back to prebuilt Relay.exe if MSVC is absent)
 start.bat
 ```
 
----
-
-## Project Layout
+<details>
+<summary><strong>📁 Project Structure</strong></summary>
 
 ```text
-├── CMakeLists.txt           # CMake + C++/WinRT projection & LTCG release build
-├── app.manifest             # Per-Monitor V2 DPI awareness manifest
-├── app.rc.in                # Version metadata & embedded runtime bootstrapper
-├── build.bat                # Universal CLI build, test & package script
-├── start.bat                # Fast incremental source launcher
+├── CMakeLists.txt       # CMake + C++/WinRT projection & LTCG build
+├── app.manifest         # Per-Monitor V2 DPI awareness manifest
+├── app.rc.in            # Version metadata & embedded runtime bootstrapper
+├── build.bat            # Universal CLI build, test & release script
+├── start.bat            # Incremental source launcher
 ├── src/
-│   ├── main.cpp             # Entry point & Windows App Runtime initialization
-│   ├── core/                # Shared types, high-res timer/CPU profiler, pacing, JSON storage
-│   ├── engine/              # AutoClickerEngine & MacroEngine worker threads
-│   ├── win32/               # SendInput batching, DPI, LL hotkeys, tray, screen picker
-│   └── ui/                  # WinUI 3 Acrylic MainWindow, AutoClickerView, MacroView, MiniHud
+│   ├── main.cpp         # Entry point & Windows App Runtime bootstrap
+│   ├── core/            # Types, high-res timer/CPU profiler, pacing, JSON storage
+│   ├── engine/          # AutoClickerEngine & MacroEngine worker threads
+│   ├── win32/           # SendInput batching, DPI, LL hotkeys, tray, screen picker
+│   └── ui/              # WinUI 3 Acrylic MainWindow, AutoClickerView, MacroView, MiniHud
 └── tests/
-    └── EngineTests.cpp      # Timer precision, CPU benchmark, pacing, JSON & DPI verification
+    └── EngineTests.cpp  # Timer precision, CPU profiler, pacing, JSON & DPI tests
 ```
+
+</details>
 
 ---
 
-## License
-
-Released under the [MIT License](LICENSE).
+<div align="center">
+  <sub>MIT License · Built with C++20 & WinUI 3</sub>
+</div>

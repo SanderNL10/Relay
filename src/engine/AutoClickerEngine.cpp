@@ -471,12 +471,16 @@ void AutoClickerEngine::WorkerLoop() {
         }
 
         if (!cfg.pacing.enabled) {
-            // Cap applies to base cycle rate so Triple (3x) > Double (2x) > Single (1x)
-            const double safeMaxCps = std::clamp(cfg.maxCpsCap, 1.0, 2000.0);
-            const double minCycleMs = 1000.0 / safeMaxCps;
-            const double effectiveCycleMs = (cfg.intervalMs <= 0.0)
-                ? minCycleMs
-                : (std::max)(minCycleMs, cfg.intervalMs);
+            // maxCpsCap <= 0 means uncapped (uses user's exact interval; 0 ms falls back to 1000 cycles/s).
+            // Cap applies to base cycle rate so Triple (3x) > Double (2x) > Single (1x).
+            double effectiveCycleMs = cfg.intervalMs > 0.0 ? cfg.intervalMs : 1.0;
+            if (cfg.maxCpsCap > 0.0) {
+                const double safeMaxCps = std::clamp(cfg.maxCpsCap, 1.0, 5000.0);
+                const double minCycleMs = 1000.0 / safeMaxCps;
+                effectiveCycleMs = (cfg.intervalMs <= 0.0)
+                    ? minCycleMs
+                    : (std::max)(minCycleMs, cfg.intervalMs);
+            }
 
             // Keep wakeups >= 2.0 ms apart by batching multiple cycles into one SendInput call at high CPS.
             // This keeps CPU near 0% and prevents OS/UI lag even at 1000+ CPS for Single, Double, or Triple.

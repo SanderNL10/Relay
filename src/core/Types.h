@@ -72,7 +72,7 @@ struct NaturalPacingConfig {
 struct ClickerConfig {
     // Interval stored in total milliseconds (0.0 = run at maxCpsCap)
     double intervalMs = 100.0; // Default 10 CPS
-    double maxCpsCap = 120.0;  // Smooth safe default cap (120 CPS)
+    double maxCpsCap = 0.0;    // 0 = uncapped; set manually or via CPU Recommended test
     MouseButton button = MouseButton::Left;
     ClickAction action = ClickAction::Single;
     TriggerMode triggerMode = TriggerMode::Toggle;

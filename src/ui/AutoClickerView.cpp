@@ -250,10 +250,14 @@ void AutoClickerView::BuildUi() {
         capLbl.Opacity(0.7);
         capLbl.VerticalAlignment(mux::VerticalAlignment::Center);
 
-        m_maxCapBox = MakeCompactNum(L"120", 1, 2000, 10, 74);
+        m_maxCapBox = MakeCompactNum(L"Off", 0, 5000, 10, 74);
         m_maxCapBox.ValueChanged([this](auto&&, muxc::NumberBoxValueChangedEventArgs const& args) {
-            if (m_syncing || std::isnan(args.NewValue())) return;
-            m_config.maxCpsCap = std::clamp(args.NewValue(), 1.0, 2000.0);
+            if (m_syncing) return;
+            if (std::isnan(args.NewValue()) || args.NewValue() <= 0.0) {
+                m_config.maxCpsCap = 0.0;
+            } else {
+                m_config.maxCpsCap = std::clamp(args.NewValue(), 1.0, 5000.0);
+            }
             NotifyConfigChanged();
         });
 
@@ -631,7 +635,13 @@ void AutoClickerView::BuildUi() {
 void AutoClickerView::SyncFromConfig() {
     m_syncing = true;
     SyncIntervalFieldsFromMs();
-    if (m_maxCapBox) m_maxCapBox.Value(std::clamp(m_config.maxCpsCap, 1.0, 2000.0));
+    if (m_maxCapBox) {
+        if (m_config.maxCpsCap <= 0.0) {
+            m_maxCapBox.Value(std::numeric_limits<double>::quiet_NaN());
+        } else {
+            m_maxCapBox.Value(std::clamp(m_config.maxCpsCap, 1.0, 5000.0));
+        }
+    }
     m_buttonCombo.SelectedIndex(std::clamp(static_cast<int>(m_config.button), 0, 4));
     m_actionCombo.SelectedIndex(std::clamp(static_cast<int>(m_config.action), 0, 3));
     m_repeatCombo.SelectedIndex(std::clamp(static_cast<int>(m_config.repeatMode), 0, 2));
