@@ -7,6 +7,8 @@ A native Windows 10/11 auto clicker and macro recorder written in C++20 and WinU
 
 Built as a cleaner, faster replacement for older clickers like OP Auto Clicker, without Electron overhead or 100% CPU spin loops. Ships as a single 1.4 MB executable and trims down to ~3-5 MB active working set when running in the background.
 
+<img src="assets/preview.png" width="560" alt="Relay main window" />
+
 ## Download
 
 Get the standalone `Relay.exe` from [Releases](https://github.com/17kShotsss/Relay/releases/latest). No installer, loose DLLs, or VC++ Redistributable needed.

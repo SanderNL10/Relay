@@ -64,9 +64,11 @@ private:
 
     // Cursor position
     winrt::Microsoft::UI::Xaml::Controls::ComboBox m_targetCombo{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Border m_fixedCard{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::StackPanel m_fixedPanel{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_fixedXBox{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_fixedYBox{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Border m_multiCard{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::StackPanel m_multiPanel{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ListView m_multiList{ nullptr };
 

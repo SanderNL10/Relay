@@ -445,7 +445,8 @@ void AutoClickerView::BuildUi() {
         m_fixedPanel.Children().Append(pickBtn);
         m_fixedPanel.Children().Append(m_fixedXBox);
         m_fixedPanel.Children().Append(m_fixedYBox);
-        section.Children().Append(MakeSurfaceCard(m_fixedPanel));
+        m_fixedCard = MakeSurfaceCard(m_fixedPanel);
+        section.Children().Append(m_fixedCard);
 
         // Multi-point drawer (only visible when Multi-point selected)
         m_multiPanel = muxc::StackPanel();
@@ -492,7 +493,8 @@ void AutoClickerView::BuildUi() {
 
         m_multiPanel.Children().Append(mpBtns);
         m_multiPanel.Children().Append(m_multiList);
-        section.Children().Append(MakeSurfaceCard(m_multiPanel));
+        m_multiCard = MakeSurfaceCard(m_multiPanel);
+        section.Children().Append(m_multiCard);
 
         // Row 4: Human-like timing (crystal-clear explanation right on the row)
         m_humanizeToggle = muxc::ToggleSwitch();
@@ -707,11 +709,11 @@ void AutoClickerView::ApplyHmsToConfig() {
 void AutoClickerView::UpdateVisibility() {
     m_repeatCountBox.Visibility(m_config.repeatMode == RepeatMode::Count ? mux::Visibility::Visible : mux::Visibility::Collapsed);
     m_repeatDurationBox.Visibility(m_config.repeatMode == RepeatMode::Duration ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-    if (auto p = m_fixedPanel.Parent().try_as<mux::FrameworkElement>()) {
-        p.Visibility(m_config.targetMode == TargetMode::FixedPoint ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+    if (m_fixedCard) {
+        m_fixedCard.Visibility(m_config.targetMode == TargetMode::FixedPoint ? mux::Visibility::Visible : mux::Visibility::Collapsed);
     }
-    if (auto p = m_multiPanel.Parent().try_as<mux::FrameworkElement>()) {
-        p.Visibility(m_config.targetMode == TargetMode::MultiPoint ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+    if (m_multiCard) {
+        m_multiCard.Visibility(m_config.targetMode == TargetMode::MultiPoint ? mux::Visibility::Visible : mux::Visibility::Collapsed);
     }
     m_burstCountBox.Visibility(m_config.triggerMode == TriggerMode::Burst ? mux::Visibility::Visible : mux::Visibility::Collapsed);
 }
