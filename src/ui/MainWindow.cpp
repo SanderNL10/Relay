@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "ui/MainWindow.h"
 #include "core/JsonStorage.h"
+#include "win32/InputSender.h"
 #include "win32/WindowManager.h"
 
 #include <psapi.h>
@@ -66,6 +67,7 @@ MainWindow::MainWindow() {
             return;
         }
         m_closing = true;
+        if (m_antiAfkTimer) { m_antiAfkTimer.Stop(); m_antiAfkTimer = nullptr; }
         EmergencyStopAll();
         m_hotkeys.Stop();
         m_tray.Destroy();
@@ -250,7 +252,6 @@ void MainWindow::BuildUi() {
             if (m_clicker.IsRunning()) {
                 m_clicker.Stop();
             } else {
-                m_macro.StopPlayback();
                 m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
                 m_clicker.Start();
             }
@@ -331,7 +332,6 @@ void MainWindow::EnsureMacroView() {
             if (m_macro.IsPlaying()) {
                 m_macro.StopPlayback();
             } else {
-                m_clicker.Stop();
                 m_macro.StartPlayback(m_macroDoc, m_config.safety);
             }
         });
@@ -345,6 +345,51 @@ void MainWindow::EnsureSettingsPanel() {
     BuildSharedSafetyExpanders(m_settingsPanel);
     UpdateHotkeyBadges();
     RefreshProfileList();
+    RefreshAfkWindowList();
+}
+
+void MainWindow::RefreshAfkWindowList() {
+    if (!m_targetWinCombo) return;
+    m_targetWindows = WindowManager::EnumerateVisibleWindows(m_hwnd);
+    m_targetWinCombo.Items().Clear();
+    int matchIdx = -1;
+    for (size_t i = 0; i < m_targetWindows.size(); ++i) {
+        const auto& w = m_targetWindows[i];
+        std::wstring label = w.title;
+        if (!w.processName.empty()) label += L" [" + w.processName + L"]";
+        m_targetWinCombo.Items().Append(winrt::box_value(label));
+        if (w.hwnd == m_config.safety.targetHwnd ||
+            (!m_config.safety.lockedWindowTitle.empty() && w.title == m_config.safety.lockedWindowTitle)) {
+            matchIdx = static_cast<int>(i);
+        }
+    }
+    if (matchIdx >= 0) m_targetWinCombo.SelectedIndex(matchIdx);
+}
+
+void MainWindow::SyncAntiAfkTimer() {
+    if (m_antiAfkTimer) {
+        m_antiAfkTimer.Stop();
+        m_antiAfkTimer = nullptr;
+    }
+    if (!m_config.safety.antiAfkEnabled || m_config.safety.targetHwnd == 0) return;
+
+    const int32_t sec = std::clamp(m_config.safety.antiAfkIntervalSec, 15, 3600);
+    m_antiAfkTimer = m_dispatcher.CreateTimer();
+    if (!m_antiAfkTimer) return;
+    m_antiAfkTimer.Interval(std::chrono::seconds(sec));
+    m_antiAfkTimer.IsRepeating(true);
+    m_antiAfkTimer.Tick([this](auto&&, auto&&) {
+        const uint64_t hwndVal = m_config.safety.targetHwnd;
+        const bool briefFocus = m_config.safety.antiAfkBriefFocus;
+        if (hwndVal == 0) return;
+        std::thread([hwndVal, briefFocus]() {
+            InputSender::SendAntiAfkPulse(
+                reinterpret_cast<void*>(static_cast<uintptr_t>(hwndVal)),
+                VK_SPACE,
+                briefFocus);
+        }).detach();
+    });
+    m_antiAfkTimer.Start();
 }
 
 void MainWindow::BuildTitleBar(muxc::Grid& parent) {
@@ -665,6 +710,110 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
 
     profExp.Content(profBody);
     parent.Children().Append(profExp);
+
+    // 3. Background Window & Anti-AFK (Games / Roblox)
+    muxc::Expander afkExp;
+    afkExp.Header(makeExpHeader(L"\uE7FC", L"Background Window & Anti-AFK (Roblox / Games)"));
+    afkExp.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+    afkExp.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
+    afkExp.CornerRadius({ 10, 10, 10, 10 });
+    afkExp.IsExpanded(true);
+
+    muxc::StackPanel afkBody;
+    afkBody.Spacing(10);
+
+    muxc::StackPanel winRow;
+    winRow.Orientation(muxc::Orientation::Horizontal);
+    winRow.Spacing(8);
+
+    m_targetWinCombo = muxc::ComboBox();
+    m_targetWinCombo.PlaceholderText(L"Pick target window (e.g. Roblox)...");
+    m_targetWinCombo.Width(310);
+    m_targetWinCombo.SelectionChanged([this](auto&&, auto&&) {
+        int idx = m_targetWinCombo.SelectedIndex();
+        if (idx >= 0 && idx < static_cast<int>(m_targetWindows.size())) {
+            const auto& w = m_targetWindows[static_cast<size_t>(idx)];
+            m_config.safety.targetHwnd = w.hwnd;
+            m_config.safety.lockedWindowTitle = w.title;
+            m_config.safety.lockedProcessName = w.processName;
+            m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
+            SyncAntiAfkTimer();
+            SaveSession();
+        }
+    });
+
+    muxc::Button refWinBtn;
+    refWinBtn.Content(winrt::box_value(L"Refresh"));
+    refWinBtn.Click([this](auto&&, auto&&) { RefreshAfkWindowList(); });
+
+    winRow.Children().Append(m_targetWinCombo);
+    winRow.Children().Append(refWinBtn);
+    afkBody.Children().Append(winRow);
+
+    muxc::StackPanel togglesRow;
+    togglesRow.Orientation(muxc::Orientation::Horizontal);
+    togglesRow.Spacing(18);
+
+    m_bgModeToggle = muxc::ToggleSwitch();
+    m_bgModeToggle.Header(winrt::box_value(L"Background input (no mouse steal)"));
+    m_bgModeToggle.IsOn(m_config.safety.backgroundWindowMode);
+    m_bgModeToggle.Toggled([this](auto&&, auto&&) {
+        m_config.safety.backgroundWindowMode = m_bgModeToggle.IsOn();
+        m_clicker.UpdateConfig(m_config.clicker, m_config.safety);
+        SaveSession();
+    });
+
+    m_antiAfkToggle = muxc::ToggleSwitch();
+    m_antiAfkToggle.Header(winrt::box_value(L"Anti-AFK jump (Space)"));
+    m_antiAfkToggle.IsOn(m_config.safety.antiAfkEnabled);
+    m_antiAfkToggle.Toggled([this](auto&&, auto&&) {
+        m_config.safety.antiAfkEnabled = m_antiAfkToggle.IsOn();
+        SyncAntiAfkTimer();
+        SaveSession();
+    });
+
+    togglesRow.Children().Append(m_bgModeToggle);
+    togglesRow.Children().Append(m_antiAfkToggle);
+    afkBody.Children().Append(togglesRow);
+
+    muxc::StackPanel afkTimingRow;
+    afkTimingRow.Orientation(muxc::Orientation::Horizontal);
+    afkTimingRow.Spacing(14);
+
+    m_antiAfkMinBox = muxc::NumberBox();
+    m_antiAfkMinBox.Header(winrt::box_value(L"AFK interval (min)"));
+    m_antiAfkMinBox.Minimum(1);
+    m_antiAfkMinBox.Maximum(60);
+    m_antiAfkMinBox.Width(135);
+    m_antiAfkMinBox.Value(std::clamp(m_config.safety.antiAfkIntervalSec / 60.0, 1.0, 60.0));
+    m_antiAfkMinBox.ValueChanged([this](auto&&, muxc::NumberBoxValueChangedEventArgs const& args) {
+        if (std::isnan(args.NewValue())) return;
+        m_config.safety.antiAfkIntervalSec = std::clamp(static_cast<int32_t>(std::llround(args.NewValue() * 60.0)), 60, 3600);
+        SyncAntiAfkTimer();
+        SaveSession();
+    });
+
+    m_antiAfkFocusToggle = muxc::ToggleSwitch();
+    m_antiAfkFocusToggle.Header(winrt::box_value(L"Brief focus pulse for Roblox (~120ms)"));
+    m_antiAfkFocusToggle.IsOn(m_config.safety.antiAfkBriefFocus);
+    m_antiAfkFocusToggle.Toggled([this](auto&&, auto&&) {
+        m_config.safety.antiAfkBriefFocus = m_antiAfkFocusToggle.IsOn();
+        SaveSession();
+    });
+
+    afkTimingRow.Children().Append(m_antiAfkMinBox);
+    afkTimingRow.Children().Append(m_antiAfkFocusToggle);
+    afkBody.Children().Append(afkTimingRow);
+
+    muxc::TextBlock afkNote;
+    afkNote.Text(L"Note: Background input works in apps/browser games that accept WM messages. Roblox ignores unfocused input, so Anti-AFK briefly focuses Roblox for ~120ms, taps Space, and switches right back to your window.");
+    afkNote.FontSize(11);
+    afkNote.Opacity(0.65);
+    afkNote.TextWrapping(mux::TextWrapping::Wrap);
+    afkBody.Children().Append(afkNote);
+
+    afkExp.Content(afkBody);
+    parent.Children().Append(afkExp);
 }
 
 void MainWindow::EnsureMiniHud() {

@@ -158,11 +158,16 @@ struct SafetyConfig {
     std::wstring lockedWindowTitle;
     std::wstring lockedWindowClass;
     std::wstring lockedProcessName;
+    bool backgroundWindowMode = false; // Send via PostMessageW to target HWND without stealing mouse/focus
+    uint64_t targetHwnd = 0;
+    bool antiAfkEnabled = false;
+    int32_t antiAfkIntervalSec = 600;  // Default 10 min (under Roblox 20 min AFK kick)
+    bool antiAfkBriefFocus = true;     // Briefly focus target (~120ms), tap Space, restore previous window
     bool cornerFlickFailsafe = false;
     int32_t cornerFlickSizePx = 12;
     bool minimizeToTray = false;
     bool miniHudEnabled = false;
-    int32_t themeMode = 0; // 0=System, 1=Dark, 2=Light
+    int32_t themeMode = 1;
 };
 
 struct AppConfig {

@@ -36,11 +36,14 @@ private:
     void EnsureMiniHud();
     void EnsureMacroView();
     void EnsureSettingsPanel();
+    void RefreshAfkWindowList();
+    void SyncAntiAfkTimer();
     void TrimMemory();
 
     winrt::Microsoft::UI::Xaml::Window m_window{ nullptr };
     winrt::Microsoft::UI::Dispatching::DispatcherQueue m_dispatcher{ nullptr };
     winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_trimTimer{ nullptr };
+    winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer m_antiAfkTimer{ nullptr };
     HWND m_hwnd = nullptr;
     bool m_closing = false;
 
@@ -59,6 +62,7 @@ private:
 
     AppConfig m_config;
     MacroDocument m_macroDoc;
+    std::vector<WindowInfo> m_targetWindows;
 
     AutoClickerEngine m_clicker;
     MacroEngine m_macro;
@@ -87,6 +91,11 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::TextBox m_profileNameBox{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ComboBox m_profileCombo{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::TextBlock m_profileStatus{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::ComboBox m_targetWinCombo{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch m_bgModeToggle{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch m_antiAfkToggle{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch m_antiAfkFocusToggle{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_antiAfkMinBox{ nullptr };
 };
 
 } // namespace bp::ui

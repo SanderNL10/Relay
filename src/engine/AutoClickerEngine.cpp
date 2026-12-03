@@ -504,9 +504,19 @@ void AutoClickerEngine::WorkerLoop() {
                 clicksToSend = static_cast<int32_t>((std::min)(static_cast<int64_t>(clicksToSend), rem));
             }
 
-            // Single kernel transition for all DOWN+UP pairs in this tick, timed for queue backpressure
+            // Single kernel transition (or PostMessageW in background window mode so mouse/focus stay free)
             const double sendStartMs = HighResTimer::NowMs();
-            InputSender::MouseClickBatch(cfg.button, clicksToSend, targetPos);
+            if (safety.backgroundWindowMode && safety.targetHwnd != 0) {
+                void* bgHwnd = reinterpret_cast<void*>(static_cast<uintptr_t>(safety.targetHwnd));
+                const bool usePos = targetPos.has_value();
+                const int32_t px = usePos ? targetPos->first : 0;
+                const int32_t py = usePos ? targetPos->second : 0;
+                for (int32_t k = 0; k < clicksToSend; ++k) {
+                    InputSender::PostMouseClick(bgHwnd, cfg.button, px, py, usePos);
+                }
+            } else {
+                InputSender::MouseClickBatch(cfg.button, clicksToSend, targetPos);
+            }
             const double sendCostMs = HighResTimer::NowMs() - sendStartMs;
             totalClicks += static_cast<uint64_t>(clicksToSend);
 

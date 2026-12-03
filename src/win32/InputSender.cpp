@@ -232,4 +232,76 @@ void InputSender::TypeUnicodeText(const std::wstring& text) {
     SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
 }
 
+bool InputSender::PostMouseClick(void* rawHwnd, MouseButton btn, int32_t screenX, int32_t screenY, bool useScreenPos) {
+    HWND hwnd = static_cast<HWND>(rawHwnd);
+    if (!hwnd || !IsWindow(hwnd)) return false;
+
+    POINT pt{};
+    if (useScreenPos) {
+        pt.x = screenX;
+        pt.y = screenY;
+        ScreenToClient(hwnd, &pt);
+    } else {
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        pt.x = (rc.right - rc.left) / 2;
+        pt.y = (rc.bottom - rc.top) / 2;
+    }
+
+    const LPARAM lp = MAKELPARAM(static_cast<WORD>(pt.x), static_cast<WORD>(pt.y));
+    UINT downMsg = WM_LBUTTONDOWN;
+    UINT upMsg = WM_LBUTTONUP;
+    WPARAM wDown = MK_LBUTTON;
+    switch (btn) {
+        case MouseButton::Right:  downMsg = WM_RBUTTONDOWN; upMsg = WM_RBUTTONUP; wDown = MK_RBUTTON; break;
+        case MouseButton::Middle: downMsg = WM_MBUTTONDOWN; upMsg = WM_MBUTTONUP; wDown = MK_MBUTTON; break;
+        case MouseButton::X1:     downMsg = WM_XBUTTONDOWN; upMsg = WM_XBUTTONUP; wDown = MAKEWPARAM(MK_XBUTTON1, XBUTTON1); break;
+        case MouseButton::X2:     downMsg = WM_XBUTTONDOWN; upMsg = WM_XBUTTONUP; wDown = MAKEWPARAM(MK_XBUTTON2, XBUTTON2); break;
+        default: break;
+    }
+    PostMessageW(hwnd, downMsg, wDown, lp);
+    PostMessageW(hwnd, upMsg, 0, lp);
+    return true;
+}
+
+bool InputSender::PostKeyPress(void* rawHwnd, uint32_t vkCode) {
+    HWND hwnd = static_cast<HWND>(rawHwnd);
+    if (!hwnd || !IsWindow(hwnd) || vkCode == 0) return false;
+    const UINT scan = MapVirtualKeyW(vkCode, MAPVK_VK_TO_VSC);
+    const LPARAM lDown = 1 | (static_cast<LPARAM>(scan) << 16);
+    const LPARAM lUp = 1 | (static_cast<LPARAM>(scan) << 16) | (1LL << 30) | (1LL << 31);
+    PostMessageW(hwnd, WM_KEYDOWN, static_cast<WPARAM>(vkCode), lDown);
+    PostMessageW(hwnd, WM_KEYUP, static_cast<WPARAM>(vkCode), lUp);
+    return true;
+}
+
+bool InputSender::SendAntiAfkPulse(void* rawTarget, uint32_t vkCode, bool briefFocus) {
+    HWND target = static_cast<HWND>(rawTarget);
+    if (!target || !IsWindow(target)) return false;
+
+    if (!briefFocus) {
+        return PostKeyPress(target, vkCode);
+    }
+
+    HWND prev = GetForegroundWindow();
+    const bool alreadyFocused = (prev == target);
+    if (!alreadyFocused) {
+        if (IsIconic(target)) {
+            ShowWindow(target, SW_RESTORE);
+        }
+        SetForegroundWindow(target);
+        Sleep(45);
+    }
+
+    KeyDown(vkCode);
+    Sleep(45);
+    KeyUp(vkCode);
+
+    if (!alreadyFocused && prev && IsWindow(prev)) {
+        Sleep(30);
+        SetForegroundWindow(prev);
+    }
+    return true;
+}
+
 } // namespace bp

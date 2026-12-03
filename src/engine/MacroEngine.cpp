@@ -722,13 +722,18 @@ void MacroEngine::PlaybackLoop() {
                 }
                 case MacroStepType::MouseClick: {
                     const auto pos = resolvePos(step);
-                    const double holdMs = pacing.SampleHoldDurationMs(doc.playback.pacing);
-                    if (holdMs <= 0.0) {
-                        InputSender::MouseClickBatch(step.button, 1, pos);
+                    if (safety.backgroundWindowMode && safety.targetHwnd != 0) {
+                        void* bg = reinterpret_cast<void*>(static_cast<uintptr_t>(safety.targetHwnd));
+                        InputSender::PostMouseClick(bg, step.button, pos ? pos->first : 0, pos ? pos->second : 0, pos.has_value());
                     } else {
-                        InputSender::MouseDown(step.button, pos);
-                        timer.WaitMilliseconds(holdMs, m_playbackStopRequested);
-                        InputSender::MouseUp(step.button, pos);
+                        const double holdMs = pacing.SampleHoldDurationMs(doc.playback.pacing);
+                        if (holdMs <= 0.0) {
+                            InputSender::MouseClickBatch(step.button, 1, pos);
+                        } else {
+                            InputSender::MouseDown(step.button, pos);
+                            timer.WaitMilliseconds(holdMs, m_playbackStopRequested);
+                            InputSender::MouseUp(step.button, pos);
+                        }
                     }
                     ++actionCount;
                     break;
@@ -753,8 +758,12 @@ void MacroEngine::PlaybackLoop() {
                     InputSender::MouseScroll(step.scrollDelta, resolvePos(step));
                     break;
                 case MacroStepType::KeyPress: {
-                    const double holdMs = pacing.SampleHoldDurationMs(doc.playback.pacing);
-                    ExecuteKeyPressStep(step.vkCode, step.modifiers, holdMs, timer, m_playbackStopRequested);
+                    if (safety.backgroundWindowMode && safety.targetHwnd != 0) {
+                        InputSender::PostKeyPress(reinterpret_cast<void*>(static_cast<uintptr_t>(safety.targetHwnd)), step.vkCode);
+                    } else {
+                        const double holdMs = pacing.SampleHoldDurationMs(doc.playback.pacing);
+                        ExecuteKeyPressStep(step.vkCode, step.modifiers, holdMs, timer, m_playbackStopRequested);
+                    }
                     ++actionCount;
                     break;
                 }
