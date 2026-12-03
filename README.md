@@ -2,18 +2,29 @@
 
 [![Build](https://github.com/17kShotsss/Relay/actions/workflows/build.yml/badge.svg)](https://github.com/17kShotsss/Relay/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/17kShotsss/Relay?label=latest&color=1A85D6)](https://github.com/17kShotsss/Relay/releases/latest)
-[![License](https://img.shields.io/badge/license-MIT-4b5563)](LICENSE)
+[![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-4b5563)](LICENSE)
 
 Native Windows 10/11 auto clicker and macro utility written in C++20 and WinUI 3.  
-Built as a fast, modern replacement for older clickers like OP Auto Clicker without Electron bloat or 100% CPU spin loops.
+Built as a fast, modern replacement for older clickers like OP Auto Clicker and TinyTask without Electron bloat, ads, or 100% CPU spin loops.
 
-[Download](#download) · [Hotkeys](#hotkeys) · [Auto Clicker](#auto-clicker) · [Macro Studio](#macro-studio) · [Build from Source](#build-from-source)
+[Why Relay](#why-relay) · [Download](#download) · [Hotkeys](#hotkeys) · [Auto Clicker](#auto-clicker) · [Macro Studio](#macro-studio) · [Build](#build-from-source)
 
 ---
 
 <p align="center">
   <img src="assets/preview.png" width="580" alt="Relay window" />
 </p>
+
+## Why Relay?
+
+Most Windows auto clickers and macro tools are either stuck in 2008 WinForms UI, packed with ads/installers, or freeze your PC the moment you push high CPS. Relay fixes those exact problems:
+
+- **One tool instead of two:** Full auto clicker and editable macro recorder in a single **1.4 MB** executable.
+- **Doesn't freeze your PC:** Uses Windows 1 ms multimedia timers, `SendInput` batching, P-core scheduling, and a lock-free stop on a high-priority hotkey thread (plus `Shift + Esc` hardware fallback) so stopping is always instant.
+- **Tuned to your actual CPU:** Click **Recommended** to benchmark your cores, clock speed, cache, live load, and timer jitter instead of guessing a CPS cap.
+- **No stuck keys in macros:** Tracks every held key and mouse button during playback and releases all of them cleanly if you stop mid-macro.
+- **Stays out of your way:** Trims down to ~3–5 MB active working set in the background, with a compact translucent **Mini-HUD** pill and zero ads or telemetry.
+- **Verifiable builds:** Every release is compiled publicly from this source tree via GitHub Actions.
 
 ## Download
 
@@ -69,4 +80,4 @@ start.bat
 
 ## License
 
-[MIT](LICENSE)
+Copyright (c) 2026 17kShotsss. All rights reserved. Free for personal use; redistribution, rebranding, or commercial use is prohibited without written permission. See [LICENSE](LICENSE).
