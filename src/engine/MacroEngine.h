@@ -31,6 +31,7 @@ public:
     MacroEngine& operator=(MacroEngine&&) = delete;
 
     void SetSelfWindows(HWND mainHwnd, HWND hudHwnd = nullptr);
+    void SetRecordHotkeyVk(uint32_t vkCode) noexcept;
     void SetStatsCallback(std::function<void(LiveStats)> cb);
     void SetStepRecordedCallback(std::function<void(const MacroStep&)> cb);
 
@@ -40,6 +41,7 @@ public:
 
     void StartPlayback(const MacroDocument& doc, const SafetyConfig& safety);
     void StopPlayback();
+    void RequestStopFast() noexcept;
     bool IsPlaying() const;
 
     LiveStats GetStats() const;
@@ -64,6 +66,7 @@ private:
 
     std::atomic<HWND> m_mainHwnd{ nullptr };
     std::atomic<HWND> m_hudHwnd{ nullptr };
+    std::atomic<uint32_t> m_ignoreRecordVk{ 0x76 }; // Default VK_F7
 
     std::function<void(LiveStats)> m_statsCallback;
     std::function<void(const MacroStep&)> m_stepRecordedCallback;

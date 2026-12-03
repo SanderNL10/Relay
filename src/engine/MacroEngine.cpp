@@ -102,6 +102,14 @@ void MacroEngine::SetSelfWindows(HWND mainHwnd, HWND hudHwnd) {
     m_hudHwnd.store(hudHwnd, std::memory_order_release);
 }
 
+void MacroEngine::SetRecordHotkeyVk(uint32_t vkCode) noexcept {
+    m_ignoreRecordVk.store(vkCode, std::memory_order_release);
+}
+
+void MacroEngine::RequestStopFast() noexcept {
+    m_playbackStopRequested.store(true, std::memory_order_release);
+}
+
 void MacroEngine::SetStatsCallback(std::function<void(LiveStats)> cb) {
     std::lock_guard<std::mutex> lock(m_callbackMutex);
     m_statsCallback = std::move(cb);
@@ -164,6 +172,11 @@ std::vector<MacroStep> MacroEngine::StopRecording() {
     std::lock_guard<std::mutex> lock(m_recordLifecycleMutex);
     std::vector<MacroStep> steps;
     StopRecordingLocked(&steps);
+
+    // Trim trailing Delay steps left over between the last real action and pressing Stop
+    while (!steps.empty() && steps.back().type == MacroStepType::Delay) {
+        steps.pop_back();
+    }
 
     LiveStats idleStats = GetStats();
     if (idleStats.state == EngineState::Recording) {
@@ -473,6 +486,10 @@ void MacroEngine::HandleKeyboardHook(WPARAM wParam, const KBDLLHOOKSTRUCT* kb) {
     if (kb == nullptr || kb->dwExtraInfo == static_cast<ULONG_PTR>(kInjectedExtraInfo)) {
         return;
     }
+    const uint32_t ignoreVk = m_ignoreRecordVk.load(std::memory_order_relaxed);
+    if (ignoreVk != 0 && static_cast<uint32_t>(kb->vkCode) == ignoreVk) {
+        return; // Don't pollute the recorded macro with the Record/Stop hotkey itself
+    }
 
     bool recordKeys = false;
     {
@@ -577,7 +594,14 @@ void MacroEngine::RecordLoop() {
 }
 
 void MacroEngine::PlaybackLoop() {
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+    THREAD_POWER_THROTTLING_STATE powerState{};
+    powerState.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
+    powerState.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
+    powerState.StateMask = 0;
+    SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &powerState, sizeof(powerState));
+
+    ScopedTimerResolution timerResolution(1);
 
     MacroDocument doc{};
     SafetyConfig safety{};
@@ -589,6 +613,29 @@ void MacroEngine::PlaybackLoop() {
 
     HighResTimer timer;
     NaturalPacing pacing;
+
+    // Track held keys & mouse buttons so early stop / emergency stop never leaves stuck inputs
+    std::vector<uint32_t> heldKeys;
+    std::vector<MouseButton> heldButtons;
+    auto releaseAllHeld = [&]() {
+        for (auto it = heldKeys.rbegin(); it != heldKeys.rend(); ++it) {
+            InputSender::KeyUp(*it);
+        }
+        heldKeys.clear();
+        for (auto it = heldButtons.rbegin(); it != heldButtons.rend(); ++it) {
+            InputSender::MouseUp(*it);
+        }
+        heldButtons.clear();
+    };
+
+    auto checkStop = [&]() -> bool {
+        if (m_playbackStopRequested.load(std::memory_order_acquire)) return true;
+        if (((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) && ((GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0)) {
+            m_playbackStopRequested.store(true, std::memory_order_release);
+            return true;
+        }
+        return false;
+    };
 
     const double speed = std::clamp(doc.playback.speedMultiplier, 0.1, 20.0);
     const int32_t totalSteps = static_cast<int32_t>(doc.steps.size());
@@ -624,7 +671,7 @@ void MacroEngine::PlaybackLoop() {
         ++currentLoop;
 
         for (int32_t stepIdx = 0; stepIdx < totalSteps; ++stepIdx) {
-            if (m_playbackStopRequested.load(std::memory_order_acquire) || durationExpired()) {
+            if (checkStop() || durationExpired()) {
                 break;
             }
 
@@ -676,20 +723,26 @@ void MacroEngine::PlaybackLoop() {
                 case MacroStepType::MouseClick: {
                     const auto pos = resolvePos(step);
                     const double holdMs = pacing.SampleHoldDurationMs(doc.playback.pacing);
-                    InputSender::MouseDown(step.button, pos);
-                    if (holdMs > 0.0) {
+                    if (holdMs <= 0.0) {
+                        InputSender::MouseClickBatch(step.button, 1, pos);
+                    } else {
+                        InputSender::MouseDown(step.button, pos);
                         timer.WaitMilliseconds(holdMs, m_playbackStopRequested);
+                        InputSender::MouseUp(step.button, pos);
                     }
-                    InputSender::MouseUp(step.button, pos);
                     ++actionCount;
                     break;
                 }
                 case MacroStepType::MouseDown:
                     InputSender::MouseDown(step.button, resolvePos(step));
+                    if (std::find(heldButtons.begin(), heldButtons.end(), step.button) == heldButtons.end()) {
+                        heldButtons.push_back(step.button);
+                    }
                     ++actionCount;
                     break;
                 case MacroStepType::MouseUp:
                     InputSender::MouseUp(step.button, resolvePos(step));
+                    heldButtons.erase(std::remove(heldButtons.begin(), heldButtons.end(), step.button), heldButtons.end());
                     break;
                 case MacroStepType::MouseMove: {
                     const auto pos = pacing.ApplyDrift(step.x, step.y, doc.playback.pacing);
@@ -707,10 +760,14 @@ void MacroEngine::PlaybackLoop() {
                 }
                 case MacroStepType::KeyDown:
                     InputSender::KeyDown(step.vkCode);
+                    if (std::find(heldKeys.begin(), heldKeys.end(), step.vkCode) == heldKeys.end()) {
+                        heldKeys.push_back(step.vkCode);
+                    }
                     ++actionCount;
                     break;
                 case MacroStepType::KeyUp:
                     InputSender::KeyUp(step.vkCode);
+                    heldKeys.erase(std::remove(heldKeys.begin(), heldKeys.end(), step.vkCode), heldKeys.end());
                     break;
                 case MacroStepType::TextType:
                     InputSender::TypeUnicodeText(step.text);
@@ -720,6 +777,7 @@ void MacroEngine::PlaybackLoop() {
         }
     }
 
+    releaseAllHeld();
     m_playing.store(false, std::memory_order_release);
 
     LiveStats finalStats{};

@@ -23,22 +23,17 @@ public:
     void SyncFromDocument();
     void AppendRecordedStep(const MacroStep& step);
     void UpdateLiveStats(const LiveStats& stats);
+    void SetHotkeyTexts(const std::wstring& recKey, const std::wstring& playKey);
 
 private:
     void BuildUi();
-    void BuildActionBarCard(winrt::Microsoft::UI::Xaml::Controls::StackPanel& parent);
-    void BuildTimelineCard(winrt::Microsoft::UI::Xaml::Controls::StackPanel& parent);
-    void BuildPlaybackCard(winrt::Microsoft::UI::Xaml::Controls::StackPanel& parent);
-    void BuildLibraryCard(winrt::Microsoft::UI::Xaml::Controls::StackPanel& parent);
-
-    void RefreshTimelineList(int32_t selectIndex);
+    void RefreshStepList(int32_t selectIndex = -1);
     void LoadSelectedStepIntoEditor();
-    void UpdateEditorVisibilityForType(MacroStepType type);
     void ApplyEditorToSelectedStep();
     void InsertStepAfterSelection(MacroStep step);
-    void RefreshSavedMacrosList(const std::wstring& selectName = L"");
+    void RefreshMacroLibrary();
+    void UpdateVisibility();
     void UpdateStatusSummary();
-    void UpdateRepeatModeEnabledState();
     void NotifyConfigChanged();
 
     MacroDocument& m_doc;
@@ -47,15 +42,16 @@ private:
     std::function<void()> m_onConfigChanged;
     std::function<void()> m_onRecordToggle;
     std::function<void()> m_onPlayToggle;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 
-    std::shared_ptr<std::atomic<bool>> m_alive;
-    bool m_updatingUi = false;
-    EngineState m_currentState = EngineState::Idle;
-    LiveStats m_lastStats{};
+    bool m_syncing = false;
+    EngineState m_state = EngineState::Idle;
+    std::wstring m_recKeyLabel = L"F7";
+    std::wstring m_playKeyLabel = L"F8";
 
-    winrt::Microsoft::UI::Xaml::Controls::ScrollViewer m_root{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::StackPanel m_root{ nullptr };
 
-    // 1. Recorder & Playback Action Bar
+    // Top bar + filters
     winrt::Microsoft::UI::Xaml::Controls::Button m_recordBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Button m_playBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Button m_clearBtn{ nullptr };
@@ -66,52 +62,28 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::CheckBox m_filterMoves{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::CheckBox m_filterDelays{ nullptr };
 
-    // 2. Timeline & Inline Step Editor
+    // Timeline + context-aware inline editor
     winrt::Microsoft::UI::Xaml::Controls::ListView m_stepList{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::Button m_addClickBtn{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::Button m_addKeyBtn{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::Button m_addTextBtn{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::Button m_addDelayBtn{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::Button m_dupBtn{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::Button m_upBtn{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::Button m_downBtn{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::Button m_delBtn{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Border m_editorCard{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_editDelayBox{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::ComboBox m_editBtnCombo{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_editXBox{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_editYBox{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Button m_editPickBtn{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_editVkBox{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::TextBox m_editTextBox{ nullptr };
 
-    winrt::Microsoft::UI::Xaml::Controls::Border m_editorPanel{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::TextBlock m_editorHeader{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::ComboBox m_stepTypeCombo{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_stepDelayBox{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::StackPanel m_xyRow{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_stepXBox{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_stepYBox{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::Button m_repickBtn{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::ComboBox m_stepButtonCombo{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_stepScrollBox{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::StackPanel m_keyRow{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::ComboBox m_stepCommonKeyCombo{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_stepVkBox{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::CheckBox m_modCtrl{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::CheckBox m_modAlt{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::CheckBox m_modShift{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::TextBox m_stepTextBox{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::Button m_applyStepBtn{ nullptr };
-
-    // 3. Playback Controls & Natural Pacing
+    // Playback options
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_speedBox{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::ComboBox m_repeatModeCombo{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::ComboBox m_repeatCombo{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_loopCountBox{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_durationBox{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch m_pacingEnable{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_pacingJitterBox{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_pacingHoldMinBox{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_pacingHoldMaxBox{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch m_pacingDriftEnable{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_pacingDriftRadiusBox{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch m_humanizeToggle{ nullptr };
 
-    // 4. Macro Library (%APPDATA%)
-    winrt::Microsoft::UI::Xaml::Controls::TextBox m_macroNameBox{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::ComboBox m_savedMacrosCombo{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::TextBlock m_libraryStatusText{ nullptr };
+    // Saved macro library
+    winrt::Microsoft::UI::Xaml::Controls::TextBox m_nameBox{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::ComboBox m_savedCombo{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock m_libraryStatus{ nullptr };
 };
 
 } // namespace bp::ui

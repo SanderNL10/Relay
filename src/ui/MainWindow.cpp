@@ -335,6 +335,7 @@ void MainWindow::EnsureMacroView() {
                 m_macro.StartPlayback(m_macroDoc, m_config.safety);
             }
         });
+    m_macroView->SetHotkeyTexts(FormatHotkey(m_config.hotkeys.macroRecord), FormatHotkey(m_config.hotkeys.macroPlay));
 }
 
 void MainWindow::EnsureSettingsPanel() {
@@ -798,6 +799,11 @@ void MainWindow::WireEnginesAndHotkeys() {
             });
         },
         [this]() {
+            if (m_macro.IsPlaying()) {
+                m_macro.RequestStopFast();
+                m_dispatcher.TryEnqueue([this]() { m_macro.StopPlayback(); });
+                return;
+            }
             m_dispatcher.TryEnqueue([this]() {
                 if (m_macro.IsPlaying()) m_macro.StopPlayback();
                 else {
@@ -808,10 +814,12 @@ void MainWindow::WireEnginesAndHotkeys() {
         },
         [this]() {
             m_clicker.RequestStopFast();
+            m_macro.RequestStopFast();
             m_dispatcher.TryEnqueue([this]() { EmergencyStopAll(); });
         },
         [this]() {
             m_clicker.RequestStopFast();
+            m_macro.RequestStopFast();
             m_dispatcher.TryEnqueue([this]() { EmergencyStopAll(); });
         }
     });
@@ -915,7 +923,11 @@ void MainWindow::UpdateTopStatus(const LiveStats& stats) {
 
 void MainWindow::UpdateHotkeyBadges() {
     const std::wstring clickerKey = FormatHotkey(m_config.hotkeys.clickerToggle);
+    m_macro.SetRecordHotkeyVk(m_config.hotkeys.macroRecord.isMouseButton ? 0u : m_config.hotkeys.macroRecord.vkCode);
     if (m_clickerView) m_clickerView->SetStartStopHotkeyText(clickerKey);
+    if (m_macroView) {
+        m_macroView->SetHotkeyTexts(FormatHotkey(m_config.hotkeys.macroRecord), FormatHotkey(m_config.hotkeys.macroPlay));
+    }
     if (m_miniHud) m_miniHud->SetHotkeyText(clickerKey);
     if (m_hkClickerBtn) m_hkClickerBtn.Content(winrt::box_value(clickerKey));
     if (m_hkRecordBtn) m_hkRecordBtn.Content(winrt::box_value(FormatHotkey(m_config.hotkeys.macroRecord)));
