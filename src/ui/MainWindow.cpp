@@ -156,12 +156,6 @@ void MainWindow::SetupBlueAcrylicBackdrop() {
         }
     });
 
-    if (m_root) {
-        m_root.ActualThemeChanged([this](auto&&, auto&&) {
-            UpdateBackdropAndChromeForTheme();
-        });
-    }
-
     UpdateBackdropAndChromeForTheme();
 }
 
@@ -277,11 +271,6 @@ void MainWindow::UpdateBackdropAndChromeForTheme() {
     if (m_miniHud) m_miniHud->ApplyConfig(m_config.safety);
     UpdatePresetSwatchHighlights();
 
-    // Force live WinUI 3 controls (ToggleSwitch, CheckBox, NavigationView, etc.) to rebind updated ThemeResources
-    if (m_root) {
-        m_root.RequestedTheme(mux::ElementTheme::Light);
-        m_root.RequestedTheme(mux::ElementTheme::Dark);
-    }
     // Refresh status pill with new theme color
     const EngineState curState = m_lastUiState;
     m_lastUiState = static_cast<EngineState>(-1);
@@ -291,8 +280,15 @@ void MainWindow::UpdateBackdropAndChromeForTheme() {
 }
 
 void MainWindow::ApplyAccentPreset(int32_t presetIdx) {
-    m_config.safety.accentPreset = std::clamp(presetIdx, 0, kThemePresetCount - 1);
+    const int32_t clamped = std::clamp(presetIdx, 0, kThemePresetCount - 1);
+    if (clamped == m_config.safety.accentPreset) return;
+    m_config.safety.accentPreset = clamped;
     UpdateBackdropAndChromeForTheme();
+    // One-shot theme rebind only when the user explicitly clicks a new preset (never in ActualThemeChanged)
+    if (m_root) {
+        m_root.RequestedTheme(mux::ElementTheme::Light);
+        m_root.RequestedTheme(mux::ElementTheme::Dark);
+    }
     SaveSession();
 }
 

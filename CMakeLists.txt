@@ -172,7 +172,7 @@ target_compile_options(BluePulse PRIVATE
 )
 
 # Disable MSVC auto-manifest since generated_app.rc embeds app.manifest with PerMonitorV2
-target_link_options(BluePulse PRIVATE /MANIFEST:NO /STACK:262144 $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>)
+target_link_options(BluePulse PRIVATE /MANIFEST:NO /STACK:1048576 $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>)
 
 target_link_libraries(BluePulse PRIVATE
     BluePulseCore
