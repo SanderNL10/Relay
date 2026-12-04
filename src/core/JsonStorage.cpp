@@ -1236,13 +1236,15 @@ std::wstring JsonStorage::GetDataRoot() {
     }
 
     fs::path root;
+    fs::path legacyRoot;
     if (!overridePath.empty()) {
         root = fs::path(overridePath);
     } else {
         PWSTR rawAppData = nullptr;
         const HRESULT hr = SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_CREATE, nullptr, &rawAppData);
         if (SUCCEEDED(hr) && rawAppData != nullptr) {
-            root = fs::path(rawAppData) / L"BluePulseAutoClicker";
+            root = fs::path(rawAppData) / L"Relay";
+            legacyRoot = fs::path(rawAppData) / L"BluePulseAutoClicker";
             CoTaskMemFree(rawAppData);
         } else {
             if (rawAppData != nullptr) {
@@ -1254,17 +1256,23 @@ std::wstring JsonStorage::GetDataRoot() {
                 const DWORD written = GetEnvironmentVariableW(L"APPDATA", envBuf.data(), needed);
                 if (written > 0 && written < needed) {
                     envBuf.resize(written);
-                    root = fs::path(envBuf) / L"BluePulseAutoClicker";
+                    root = fs::path(envBuf) / L"Relay";
+                    legacyRoot = fs::path(envBuf) / L"BluePulseAutoClicker";
                 }
             }
             if (root.empty()) {
                 std::error_code ec;
-                root = fs::current_path(ec) / L"BluePulseAutoClicker";
+                root = fs::current_path(ec) / L"Relay";
             }
         }
     }
 
     std::error_code ec;
+    // One-time migration from legacy BluePulseAutoClicker folder so existing users keep settings/macros
+    if (!legacyRoot.empty() && !fs::exists(root / L"session.json", ec) && fs::exists(legacyRoot, ec)) {
+        fs::create_directories(root, ec);
+        fs::copy(legacyRoot, root, fs::copy_options::recursive | fs::copy_options::skip_existing, ec);
+    }
     fs::create_directories(root, ec);
     fs::create_directories(root / L"profiles", ec);
     fs::create_directories(root / L"macros", ec);

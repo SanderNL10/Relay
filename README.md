@@ -132,7 +132,7 @@ Background mode uses targeted Win32 window messages (`PostMessageW`) delivered d
 <details>
 <summary><strong>Where are my settings, profiles, and macros stored?</strong></summary>
 
-Everything is saved locally as plain JSON inside `%APPDATA%\BluePulse\` (your machine only).
+Everything is saved locally as plain JSON inside `%APPDATA%\Relay\` (your machine only).
 </details>
 
 ---
