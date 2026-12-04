@@ -246,9 +246,10 @@ void MacroView::BuildUi() {
 
         auto stopSeqCapture = [this]() {
             m_capturingKeySequence = false;
+            const auto& p = GetThemePalette(m_accentPreset);
             if (m_captureSeqBtn) {
                 m_captureSeqBtn.Content(winrt::box_value(L"+ Capture Keys"));
-                m_captureSeqBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(42, 76, 194, 255)));
+                m_captureSeqBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(44, p.light.r, p.light.g, p.light.b)));
             }
             if (m_captureSeqHint) {
                 m_captureSeqHint.Visibility(mux::Visibility::Collapsed);
@@ -264,9 +265,10 @@ void MacroView::BuildUi() {
                 stopSeqCapture();
                 return;
             }
+            const auto& p = GetThemePalette(m_accentPreset);
             m_capturingKeySequence = true;
             m_captureSeqBtn.Content(winrt::box_value(L"Done Capturing (Esc)"));
-            m_captureSeqBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(140, 26, 133, 214)));
+            m_captureSeqBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(160, p.accent.r, p.accent.g, p.accent.b)));
             if (m_captureSeqHint) {
                 m_captureSeqHint.Visibility(mux::Visibility::Visible);
             }
@@ -295,10 +297,10 @@ void MacroView::BuildUi() {
             }
         });
 
-        auto addPickClick = mkBtn(L"+ Pick Position");
-        addPickClick.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(32, 76, 194, 255)));
-        addPickClick.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(65, 76, 194, 255)));
-        addPickClick.Click([this, stopSeqCapture](auto&&, auto&&) {
+        m_pickPosBtn = mkBtn(L"+ Pick Position");
+        m_pickPosBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(32, 76, 194, 255)));
+        m_pickPosBtn.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(65, 76, 194, 255)));
+        m_pickPosBtn.Click([this, stopSeqCapture](auto&&, auto&&) {
             if (m_state == EngineState::Recording || m_state == EngineState::PlayingMacro) return;
             stopSeqCapture();
             auto alive = m_alive;
@@ -365,7 +367,7 @@ void MacroView::BuildUi() {
             }
         });
 
-        for (auto& b : { m_captureSeqBtn, addPickClick, addWait, addText, m_copyBtn, m_upBtn, m_downBtn, m_delBtn }) {
+        for (auto& b : { m_captureSeqBtn, m_pickPosBtn, addWait, addText, m_copyBtn, m_upBtn, m_downBtn, m_delBtn }) {
             tools.Children().Append(b);
         }
         body.Children().Append(tools);
@@ -645,12 +647,12 @@ void MacroView::BuildUi() {
 
     // Pinned bottom Record / Play / Clear bar (always visible, matching Auto Clicker footer)
     {
-        muxc::Border footerCard;
-        footerCard.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(145, 9, 25, 51)));
-        footerCard.BorderBrush(SurfaceStroke());
-        footerCard.BorderThickness({ 0, 1, 0, 0 });
-        footerCard.Padding({ 20, 10, 20, 14 });
-        muxc::Grid::SetRow(footerCard, 1);
+        m_footerCard = muxc::Border();
+        m_footerCard.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(145, 9, 25, 51)));
+        m_footerCard.BorderBrush(SurfaceStroke());
+        m_footerCard.BorderThickness({ 0, 1, 0, 0 });
+        m_footerCard.Padding({ 20, 10, 20, 14 });
+        muxc::Grid::SetRow(m_footerCard, 1);
 
         muxc::StackPanel footerStack;
         footerStack.Spacing(8);
@@ -714,8 +716,8 @@ void MacroView::BuildUi() {
         bar.Children().Append(m_clearBtn);
         footerStack.Children().Append(bar);
 
-        footerCard.Child(footerStack);
-        m_root.Children().Append(footerCard);
+        m_footerCard.Child(footerStack);
+        m_root.Children().Append(m_footerCard);
     }
 }
 
@@ -765,6 +767,7 @@ void MacroView::SetHotkeyTexts(const std::wstring& recKey, const std::wstring& p
 }
 
 void MacroView::ApplyAccentPreset(int32_t presetIdx) {
+    m_accentPreset = presetIdx;
     const auto& p = GetThemePalette(presetIdx);
     if (m_playBtn) {
         m_playBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, p.accent.r, p.accent.g, p.accent.b)));
@@ -772,6 +775,16 @@ void MacroView::ApplyAccentPreset(int32_t presetIdx) {
     if (m_captureSeqBtn && !m_capturingKeySequence) {
         m_captureSeqBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(44, p.light.r, p.light.g, p.light.b)));
         m_captureSeqBtn.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(88, p.light.r, p.light.g, p.light.b)));
+    }
+    if (m_pickPosBtn) {
+        m_pickPosBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(32, p.light.r, p.light.g, p.light.b)));
+        m_pickPosBtn.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(68, p.light.r, p.light.g, p.light.b)));
+    }
+    if (m_captureSeqHint) {
+        m_captureSeqHint.Foreground(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, p.light.r, p.light.g, p.light.b)));
+    }
+    if (m_footerCard) {
+        m_footerCard.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(150, p.fallback.r, p.fallback.g, p.fallback.b)));
     }
 }
 

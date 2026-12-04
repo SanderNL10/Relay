@@ -166,11 +166,75 @@ void MainWindow::SetupBlueAcrylicBackdrop() {
 }
 
 void MainWindow::UpdateBackdropAndChromeForTheme() {
+    if (m_updatingTheme) return;
+    m_updatingTheme = true;
+    struct Guard { bool& f; ~Guard() { f = false; } } guard{ m_updatingTheme };
+
     if (m_backdropConfig) {
         m_backdropConfig.Theme(mucsb::SystemBackdropTheme::Dark);
     }
 
     const auto& p = GetThemePalette(m_config.safety.accentPreset);
+
+    // Push full theme palette into WinUI 3 Application Resources so ToggleSwitch, CheckBox,
+    // NavigationView indicator, focus borders, ToggleButton, and ListView all match the theme.
+    {
+        auto res = mux::Application::Current().Resources();
+        auto clampU8 = [](int v) -> uint8_t { return static_cast<uint8_t>(std::clamp(v, 0, 255)); };
+        auto mixColor = [&](ThemeRgb base, int delta) {
+            return winrt::Windows::UI::ColorHelper::FromArgb(
+                255,
+                clampU8(static_cast<int>(base.r) + delta),
+                clampU8(static_cast<int>(base.g) + delta),
+                clampU8(static_cast<int>(base.b) + delta));
+        };
+
+        const auto cLight  = winrt::Windows::UI::ColorHelper::FromArgb(255, p.light.r, p.light.g, p.light.b);
+        const auto cLight1 = mixColor(p.light, 22);
+        const auto cLight2 = mixColor(p.light, 44);
+        const auto cLight3 = mixColor(p.light, 70);
+        const auto cAccent = winrt::Windows::UI::ColorHelper::FromArgb(255, p.accent.r, p.accent.g, p.accent.b);
+        const auto cDark1  = mixColor(p.accent, -18);
+        const auto cDark2  = mixColor(p.accent, -36);
+
+        auto setColor = [&](const wchar_t* key, winrt::Windows::UI::Color c) {
+            res.Insert(winrt::box_value(key), winrt::box_value(c));
+        };
+        auto setBrush = [&](const wchar_t* key, winrt::Windows::UI::Color c) {
+            res.Insert(winrt::box_value(key), muxm::SolidColorBrush(c));
+        };
+
+        setColor(L"SystemAccentColor", cLight);
+        setColor(L"SystemAccentColorLight1", cLight1);
+        setColor(L"SystemAccentColorLight2", cLight2);
+        setColor(L"SystemAccentColorLight3", cLight3);
+        setColor(L"SystemAccentColorDark1", cAccent);
+        setColor(L"SystemAccentColorDark2", cDark1);
+        setColor(L"SystemAccentColorDark3", cDark2);
+
+        setBrush(L"AccentFillColorDefaultBrush", cLight);
+        setBrush(L"AccentFillColorSecondaryBrush", winrt::Windows::UI::ColorHelper::FromArgb(230, p.light.r, p.light.g, p.light.b));
+        setBrush(L"AccentFillColorTertiaryBrush", winrt::Windows::UI::ColorHelper::FromArgb(204, p.light.r, p.light.g, p.light.b));
+        setBrush(L"AccentTextFillColorPrimaryBrush", cLight1);
+        setBrush(L"AccentTextFillColorSecondaryBrush", cLight2);
+        setBrush(L"AccentTextFillColorTertiaryBrush", cLight);
+
+        setBrush(L"ToggleSwitchFillOn", cLight);
+        setBrush(L"ToggleSwitchFillOnPointerOver", cLight1);
+        setBrush(L"ToggleSwitchFillOnPressed", cAccent);
+        setBrush(L"CheckBoxCheckBackgroundFillChecked", cLight);
+        setBrush(L"CheckBoxCheckBackgroundFillCheckedPointerOver", cLight1);
+        setBrush(L"CheckBoxCheckBackgroundFillCheckedPressed", cAccent);
+        setBrush(L"CheckBoxCheckBackgroundStrokeChecked", cLight);
+        setBrush(L"CheckBoxCheckBackgroundStrokeCheckedPointerOver", cLight1);
+        setBrush(L"CheckBoxCheckBackgroundStrokeCheckedPressed", cAccent);
+        setBrush(L"NavigationViewSelectionIndicatorForeground", cLight);
+        setBrush(L"TextControlBorderBrushFocused", cLight);
+        setBrush(L"ToggleButtonBackgroundChecked", cAccent);
+        setBrush(L"ToggleButtonBackgroundCheckedPointerOver", cLight);
+        setBrush(L"ToggleButtonBackgroundCheckedPressed", cDark1);
+        setBrush(L"ToggleButtonBorderBrushChecked", cLight);
+    }
 
     if (m_acrylicController) {
         // Deep translucent frosted-glass Acrylic tinted with the active color preset
@@ -190,6 +254,11 @@ void MainWindow::UpdateBackdropAndChromeForTheme() {
         m_bgStatusBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(55, p.light.r, p.light.g, p.light.b)));
         m_bgStatusBtn.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(95, p.light.r, p.light.g, p.light.b)));
     }
+    for (auto& ic : m_themeIcons) {
+        if (ic) {
+            ic.Foreground(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, p.light.r, p.light.g, p.light.b)));
+        }
+    }
 
     // Transparent Win11 titlebar caption buttons over the frosted acrylic glass
     if (m_appWindow && muw::AppWindowTitleBar::IsCustomizationSupported()) {
@@ -207,6 +276,18 @@ void MainWindow::UpdateBackdropAndChromeForTheme() {
     if (m_macroView) m_macroView->ApplyAccentPreset(m_config.safety.accentPreset);
     if (m_miniHud) m_miniHud->ApplyConfig(m_config.safety);
     UpdatePresetSwatchHighlights();
+
+    // Force live WinUI 3 controls (ToggleSwitch, CheckBox, NavigationView, etc.) to rebind updated ThemeResources
+    if (m_root) {
+        m_root.RequestedTheme(mux::ElementTheme::Light);
+        m_root.RequestedTheme(mux::ElementTheme::Dark);
+    }
+    // Refresh status pill with new theme color
+    const EngineState curState = m_lastUiState;
+    m_lastUiState = static_cast<EngineState>(-1);
+    LiveStats dummy{};
+    dummy.state = curState;
+    UpdateTopStatus(dummy);
 }
 
 void MainWindow::ApplyAccentPreset(int32_t presetIdx) {
@@ -640,12 +721,15 @@ void MainWindow::BuildTitleBar(muxc::Grid& parent) {
 }
 
 void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
-    auto makeExpHeader = [](const wchar_t* glyph, const wchar_t* title) {
+    m_themeIcons.clear();
+    const auto& curPal = GetThemePalette(m_config.safety.accentPreset);
+    auto makeExpHeader = [this, curPal](const wchar_t* glyph, const wchar_t* title) {
         muxc::StackPanel sp;
         sp.Orientation(muxc::Orientation::Horizontal);
         sp.Spacing(10);
         auto ic = MakeFluentIcon(glyph, 16);
-        ic.Foreground(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, 92, 184, 255)));
+        ic.Foreground(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, curPal.light.r, curPal.light.g, curPal.light.b)));
+        m_themeIcons.push_back(ic);
         muxc::TextBlock tb;
         tb.Text(title);
         tb.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
@@ -1501,10 +1585,11 @@ void MainWindow::UpdateTopStatus(const LiveStats& stats) {
     }
     m_lastUiState = stats.state;
     m_statusText.Text(ToString(stats.state));
+    const auto& p = GetThemePalette(m_config.safety.accentPreset);
     switch (stats.state) {
         case EngineState::Clicking:
         case EngineState::PlayingMacro:
-            m_statusPill.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(115, 30, 124, 232)));
+            m_statusPill.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(145, p.accent.r, p.accent.g, p.accent.b)));
             m_statusText.Foreground(muxm::SolidColorBrush(winrt::Microsoft::UI::Colors::White()));
             break;
         case EngineState::Recording:
@@ -1517,7 +1602,7 @@ void MainWindow::UpdateTopStatus(const LiveStats& stats) {
             m_statusText.Foreground(muxm::SolidColorBrush(winrt::Microsoft::UI::Colors::White()));
             break;
         default:
-            m_statusPill.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(64, 59, 130, 246)));
+            m_statusPill.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(52, p.light.r, p.light.g, p.light.b)));
             m_statusText.ClearValue(muxc::TextBlock::ForegroundProperty());
             break;
     }

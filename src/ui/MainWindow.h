@@ -111,9 +111,11 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::Button m_antiAfkCenterBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ComboBox m_antiAfkMacroCombo{ nullptr };
     std::vector<winrt::Microsoft::UI::Xaml::Controls::Button> m_presetButtons;
+    std::vector<winrt::Microsoft::UI::Xaml::Controls::FontIcon> m_themeIcons;
     winrt::Microsoft::UI::Xaml::Shapes::Ellipse m_brandOuterRing{ nullptr };
     winrt::Microsoft::UI::Xaml::Shapes::Ellipse m_brandInnerDot{ nullptr };
     bool m_capturingAfkKey = false;
+    bool m_updatingTheme = false;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 

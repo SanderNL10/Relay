@@ -55,6 +55,9 @@ private:
     std::wstring m_playKeyLabel = L"F8";
 
     winrt::Microsoft::UI::Xaml::Controls::Grid m_root{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Border m_footerCard{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Button m_pickPosBtn{ nullptr };
+    int32_t m_accentPreset = 0;
 
     // Top bar + filters
     winrt::Microsoft::UI::Xaml::Controls::Button m_recordBtn{ nullptr };

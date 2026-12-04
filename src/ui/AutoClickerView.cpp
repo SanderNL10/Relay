@@ -172,7 +172,9 @@ void AutoClickerView::BuildUi() {
     {
         muxc::StackPanel section;
         section.Spacing(6);
-        section.Children().Append(MakeSectionHeader(L"Click speed"));
+        auto hdr = MakeSectionHeader(L"Click speed");
+        m_sectionHeaders.push_back(hdr);
+        section.Children().Append(hdr);
 
         muxc::StackPanel cardBody;
         cardBody.Spacing(8);
@@ -391,7 +393,9 @@ void AutoClickerView::BuildUi() {
     {
         muxc::StackPanel section;
         section.Spacing(6);
-        section.Children().Append(MakeSectionHeader(L"Options"));
+        auto hdr = MakeSectionHeader(L"Options");
+        m_sectionHeaders.push_back(hdr);
+        section.Children().Append(hdr);
 
         muxc::StackPanel btnTypeRow;
         btnTypeRow.Orientation(muxc::Orientation::Horizontal);
@@ -644,12 +648,12 @@ void AutoClickerView::BuildUi() {
 
     // Pinned bottom action bar (never scrolls out of view)
     {
-        muxc::Border footerCard;
-        footerCard.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(145, 9, 25, 51)));
-        footerCard.BorderBrush(SurfaceStrokeBrush());
-        footerCard.BorderThickness({ 0, 1, 0, 0 });
-        footerCard.Padding({ 20, 10, 20, 14 });
-        muxc::Grid::SetRow(footerCard, 1);
+        m_footerCard = muxc::Border();
+        m_footerCard.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(145, 9, 25, 51)));
+        m_footerCard.BorderBrush(SurfaceStrokeBrush());
+        m_footerCard.BorderThickness({ 0, 1, 0, 0 });
+        m_footerCard.Padding({ 20, 10, 20, 14 });
+        muxc::Grid::SetRow(m_footerCard, 1);
 
         muxc::StackPanel footerStack;
         footerStack.Spacing(8);
@@ -710,8 +714,8 @@ void AutoClickerView::BuildUi() {
         m_liveStatsText.HorizontalAlignment(mux::HorizontalAlignment::Center);
         footerStack.Children().Append(m_liveStatsText);
 
-        footerCard.Child(footerStack);
-        m_root.Children().Append(footerCard);
+        m_footerCard.Child(footerStack);
+        m_root.Children().Append(m_footerCard);
     }
 }
 
@@ -903,6 +907,13 @@ void AutoClickerView::ApplyAccentPreset(int32_t presetIdx) {
     }
     if (m_startBtn && !m_lastActive) {
         m_startBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, p.accent.r, p.accent.g, p.accent.b)));
+    }
+    if (m_footerCard) {
+        m_footerCard.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(150, p.fallback.r, p.fallback.g, p.fallback.b)));
+    }
+    auto hdrBrush = muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(235, p.light.r, p.light.g, p.light.b));
+    for (auto& h : m_sectionHeaders) {
+        if (h) h.Foreground(hdrBrush);
     }
 }
 

@@ -48,6 +48,8 @@ private:
     int32_t m_lastDisplayedCountdown = -1;
 
     winrt::Microsoft::UI::Xaml::Controls::Grid m_root{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Border m_footerCard{ nullptr };
+    std::vector<winrt::Microsoft::UI::Xaml::Controls::TextBlock> m_sectionHeaders;
 
     // Interval
     winrt::Microsoft::UI::Xaml::Controls::Expander m_precisionExp{ nullptr };
