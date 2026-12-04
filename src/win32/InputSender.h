@@ -22,8 +22,9 @@ public:
     static void TypeUnicodeText(const std::wstring& text);
 
     static bool PostMouseClick(void* hwnd, MouseButton btn, int32_t screenX, int32_t screenY, bool useScreenPos);
+    static int32_t PostMouseClickBatch(void* hwnd, MouseButton btn, int32_t count, int32_t screenX, int32_t screenY, bool useScreenPos);
     static bool PostKeyPress(void* hwnd, uint32_t vkCode);
-    static bool SendAntiAfkPulse(void* targetHwnd, uint32_t vkCode, bool briefFocus);
+    static bool SendAntiAfkPulse(void* targetHwnd, uint32_t vkCode, bool briefFocus = false);
 };
 
 } // namespace bp

@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="220" viewBox="0 0 960 220" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="960" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#09172B"/>
+      <stop offset="50%" stop-color="#0E2546"/>
+      <stop offset="100%" stop-color="#071324"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(150 110) scale(280 160)">
+      <stop offset="0%" stop-color="#4CC2FF" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#4CC2FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#74D1FF"/>
+      <stop offset="100%" stop-color="#1A85D6"/>
+    </linearGradient>
+    <linearGradient id="iconBg" x1="0" y1="0" x2="88" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#133468"/>
+      <stop offset="100%" stop-color="#091933"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="960" height="220" rx="18" fill="url(#bg)"/>
+  <rect width="960" height="220" rx="18" fill="url(#glow)"/>
+  <rect x="0.75" y="0.75" width="958.5" height="218.5" rx="17.25" stroke="#4CC2FF" stroke-opacity="0.24" stroke-width="1.5"/>
+
+  <!-- Subtle background grid -->
+  <g stroke="#74D1FF" stroke-opacity="0.05" stroke-width="1">
+    <line x1="0" y1="55" x2="960" y2="55"/>
+    <line x1="0" y1="110" x2="960" y2="110"/>
+    <line x1="0" y1="165" x2="960" y2="165"/>
+    <line x1="720" y1="0" x2="720" y2="220"/>
+    <line x1="840" y1="0" x2="840" y2="220"/>
+  </g>
+
+  <!-- Relay App Icon -->
+  <g transform="translate(56, 66)">
+    <rect width="88" height="88" rx="22" fill="url(#iconBg)" stroke="#4CC2FF" stroke-opacity="0.38" stroke-width="1.8"/>
+    <circle cx="44" cy="44" r="24" stroke="url(#ring)" stroke-width="5.2"/>
+    <circle cx="44" cy="44" r="8" fill="#9BE0FF"/>
+  </g>
+
+  <!-- Product Title & Tagline -->
+  <text x="174" y="102" fill="#F2F8FF" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="44" font-weight="700" letter-spacing="-0.6">Relay</text>
+  <rect x="300" y="74" width="66" height="26" rx="13" fill="#1A85D6" fill-opacity="0.28" stroke="#4CC2FF" stroke-opacity="0.45"/>
+  <text x="333" y="91" text-anchor="middle" fill="#9BE0FF" font-family="Segoe UI, sans-serif" font-size="12.5" font-weight="600">v1.5.0</text>
+
+  <text x="174" y="135" fill="#A6CBEB" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="17.5">Hyper-fast, zero-focus, 100% local auto clicker &amp; macro studio for Windows 10 &amp; 11</text>
+
+  <!-- Feature Pills -->
+  <g transform="translate(174, 154)" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600">
+    <rect x="0" y="0" width="128" height="28" rx="7" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <text x="64" y="18" text-anchor="middle" fill="#D5EAFF">~1.5 MB Portable</text>
+
+    <rect x="138" y="0" width="144" height="28" rx="7" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <text x="210" y="18" text-anchor="middle" fill="#D5EAFF">Zero-Focus Mode</text>
+
+    <rect x="292" y="0" width="136" height="28" rx="7" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <text x="360" y="18" text-anchor="middle" fill="#D5EAFF">CPU Power Test</text>
+
+    <rect x="438" y="0" width="148" height="28" rx="7" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <text x="512" y="18" text-anchor="middle" fill="#D5EAFF">Manual Macro Builder</text>
+  </g>
+</svg>

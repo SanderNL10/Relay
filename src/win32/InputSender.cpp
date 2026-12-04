@@ -4,6 +4,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <chrono>
 #include <thread>
 #include <vector>
@@ -232,26 +233,58 @@ void InputSender::TypeUnicodeText(const std::wstring& text) {
     SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
 }
 
-bool InputSender::PostMouseClick(void* rawHwnd, MouseButton btn, int32_t screenX, int32_t screenY, bool useScreenPos) {
-    HWND hwnd = static_cast<HWND>(rawHwnd);
-    if (!hwnd || !IsWindow(hwnd)) return false;
+namespace {
 
-    POINT pt{};
+BOOL CALLBACK FindRenderChildProc(HWND child, LPARAM lParam) {
+    wchar_t cls[64]{};
+    if (GetClassNameW(child, cls, static_cast<int>(std::size(cls))) > 0) {
+        if (wcscmp(cls, L"Chrome_RenderWidgetHostHWND") == 0 && IsWindowVisible(child)) {
+            *reinterpret_cast<HWND*>(lParam) = child;
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+// Resolve the deepest visible child input surface (e.g. browser render host) without activating or focusing the window.
+HWND ResolveBackgroundTarget(HWND topHwnd, int32_t screenX, int32_t screenY, bool useScreenPos, POINT& outClientPt) {
+    HWND target = topHwnd;
     if (useScreenPos) {
-        pt.x = screenX;
-        pt.y = screenY;
-        ScreenToClient(hwnd, &pt);
-    } else {
-        RECT rc{};
-        GetClientRect(hwnd, &rc);
-        pt.x = (rc.right - rc.left) / 2;
-        pt.y = (rc.bottom - rc.top) / 2;
+        POINT screenPt{ screenX, screenY };
+        HWND cur = topHwnd;
+        for (int depth = 0; depth < 8; ++depth) {
+            POINT clientPt = screenPt;
+            ScreenToClient(cur, &clientPt);
+            HWND child = ChildWindowFromPointEx(
+                cur,
+                clientPt,
+                CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT);
+            if (!child || child == cur) break;
+            cur = child;
+        }
+        target = cur;
+        outClientPt = screenPt;
+        ScreenToClient(target, &outClientPt);
+        return target;
     }
 
-    const LPARAM lp = MAKELPARAM(static_cast<WORD>(pt.x), static_cast<WORD>(pt.y));
-    UINT downMsg = WM_LBUTTONDOWN;
-    UINT upMsg = WM_LBUTTONUP;
-    WPARAM wDown = MK_LBUTTON;
+    HWND renderChild = nullptr;
+    EnumChildWindows(topHwnd, &FindRenderChildProc, reinterpret_cast<LPARAM>(&renderChild));
+    if (renderChild && IsWindow(renderChild)) {
+        target = renderChild;
+    }
+
+    RECT rc{};
+    GetClientRect(target, &rc);
+    outClientPt.x = (rc.right - rc.left) / 2;
+    outClientPt.y = (rc.bottom - rc.top) / 2;
+    return target;
+}
+
+void GetMouseButtonMessages(MouseButton btn, UINT& downMsg, UINT& upMsg, WPARAM& wDown) {
+    downMsg = WM_LBUTTONDOWN;
+    upMsg = WM_LBUTTONUP;
+    wDown = MK_LBUTTON;
     switch (btn) {
         case MouseButton::Right:  downMsg = WM_RBUTTONDOWN; upMsg = WM_RBUTTONUP; wDown = MK_RBUTTON; break;
         case MouseButton::Middle: downMsg = WM_MBUTTONDOWN; upMsg = WM_MBUTTONUP; wDown = MK_MBUTTON; break;
@@ -259,49 +292,75 @@ bool InputSender::PostMouseClick(void* rawHwnd, MouseButton btn, int32_t screenX
         case MouseButton::X2:     downMsg = WM_XBUTTONDOWN; upMsg = WM_XBUTTONUP; wDown = MAKEWPARAM(MK_XBUTTON2, XBUTTON2); break;
         default: break;
     }
-    PostMessageW(hwnd, downMsg, wDown, lp);
-    PostMessageW(hwnd, upMsg, 0, lp);
-    return true;
+}
+
+} // namespace
+
+bool InputSender::PostMouseClick(void* rawHwnd, MouseButton btn, int32_t screenX, int32_t screenY, bool useScreenPos) {
+    return PostMouseClickBatch(rawHwnd, btn, 1, screenX, screenY, useScreenPos) > 0;
+}
+
+int32_t InputSender::PostMouseClickBatch(void* rawHwnd, MouseButton btn, int32_t count, int32_t screenX, int32_t screenY, bool useScreenPos) {
+    HWND topHwnd = static_cast<HWND>(rawHwnd);
+    if (!topHwnd || !IsWindow(topHwnd) || count <= 0) return 0;
+
+    POINT pt{};
+    HWND target = ResolveBackgroundTarget(topHwnd, screenX, screenY, useScreenPos, pt);
+    const LPARAM lp = MAKELPARAM(static_cast<WORD>(pt.x), static_cast<WORD>(pt.y));
+
+    UINT downMsg = 0, upMsg = 0;
+    WPARAM wDown = 0;
+    GetMouseButtonMessages(btn, downMsg, upMsg, wDown);
+
+    // Update hover coordinates inside the target surface without moving the user's real cursor.
+    PostMessageW(target, WM_MOUSEMOVE, 0, lp);
+
+    const int32_t clamped = count > 32 ? 32 : count;
+    int32_t sent = 0;
+    for (int32_t i = 0; i < clamped; ++i) {
+        if (!PostMessageW(target, downMsg, wDown, lp)) {
+            break; // Stop immediately if target message queue is saturated
+        }
+        if (!PostMessageW(target, upMsg, 0, lp)) {
+            break;
+        }
+        ++sent;
+    }
+    return sent;
 }
 
 bool InputSender::PostKeyPress(void* rawHwnd, uint32_t vkCode) {
-    HWND hwnd = static_cast<HWND>(rawHwnd);
-    if (!hwnd || !IsWindow(hwnd) || vkCode == 0) return false;
+    HWND topHwnd = static_cast<HWND>(rawHwnd);
+    if (!topHwnd || !IsWindow(topHwnd) || vkCode == 0) return false;
+
+    POINT unusedPt{};
+    HWND target = ResolveBackgroundTarget(topHwnd, 0, 0, false, unusedPt);
+
     const UINT scan = MapVirtualKeyW(vkCode, MAPVK_VK_TO_VSC);
-    const LPARAM lDown = 1 | (static_cast<LPARAM>(scan) << 16);
-    const LPARAM lUp = 1 | (static_cast<LPARAM>(scan) << 16) | (1LL << 30) | (1LL << 31);
-    PostMessageW(hwnd, WM_KEYDOWN, static_cast<WPARAM>(vkCode), lDown);
-    PostMessageW(hwnd, WM_KEYUP, static_cast<WPARAM>(vkCode), lUp);
-    return true;
+    const LPARAM extFlag = IsExtendedVirtualKey(vkCode) ? (1LL << 24) : 0LL;
+    const LPARAM lDown = 1LL | (static_cast<LPARAM>(scan) << 16) | extFlag;
+    const LPARAM lUp = 1LL | (static_cast<LPARAM>(scan) << 16) | extFlag | (1LL << 30) | (1LL << 31);
+    const BOOL d = PostMessageW(target, WM_KEYDOWN, static_cast<WPARAM>(vkCode), lDown);
+    const BOOL u = PostMessageW(target, WM_KEYUP, static_cast<WPARAM>(vkCode), lUp);
+    return (d != FALSE) && (u != FALSE);
 }
 
-bool InputSender::SendAntiAfkPulse(void* rawTarget, uint32_t vkCode, bool briefFocus) {
-    HWND target = static_cast<HWND>(rawTarget);
-    if (!target || !IsWindow(target)) return false;
+bool InputSender::SendAntiAfkPulse(void* rawTarget, uint32_t vkCode, bool /*briefFocus*/) {
+    HWND topHwnd = static_cast<HWND>(rawTarget);
+    if (!topHwnd || !IsWindow(topHwnd)) return false;
 
-    if (!briefFocus) {
-        return PostKeyPress(target, vkCode);
-    }
+    // Strictly zero-focus delivery: never calls SetForegroundWindow or ShowWindow so the user's
+    // active window (browser/video/game) is never interrupted or yanked out of focus.
+    POINT pt{};
+    HWND target = ResolveBackgroundTarget(topHwnd, 0, 0, false, pt);
 
-    HWND prev = GetForegroundWindow();
-    const bool alreadyFocused = (prev == target);
-    if (!alreadyFocused) {
-        if (IsIconic(target)) {
-            ShowWindow(target, SW_RESTORE);
-        }
-        SetForegroundWindow(target);
-        Sleep(45);
-    }
+    static std::atomic<uint32_t> s_nudgeToggle{ 0 };
+    const int32_t dx = (s_nudgeToggle.fetch_add(1, std::memory_order_relaxed) & 1u) ? 1 : 0;
+    const LPARAM lp = MAKELPARAM(static_cast<WORD>(pt.x + dx), static_cast<WORD>(pt.y));
 
-    KeyDown(vkCode);
-    Sleep(45);
-    KeyUp(vkCode);
-
-    if (!alreadyFocused && prev && IsWindow(prev)) {
-        Sleep(30);
-        SetForegroundWindow(prev);
-    }
-    return true;
+    const BOOL moved = PostMessageW(target, WM_MOUSEMOVE, 0, lp);
+    const bool keyed = (vkCode != 0) ? PostKeyPress(topHwnd, vkCode) : true;
+    return (moved != FALSE) && keyed;
 }
 
 } // namespace bp

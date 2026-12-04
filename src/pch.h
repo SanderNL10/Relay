@@ -12,6 +12,7 @@
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Globalization.NumberFormatting.h>
 #include <winrt/Windows.Graphics.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.h>
@@ -50,3 +51,15 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+namespace bp::ui {
+inline winrt::Windows::Globalization::NumberFormatting::DecimalFormatter MakeDotDecimalFormatter() {
+    using namespace winrt::Windows::Globalization::NumberFormatting;
+    auto langs = winrt::single_threaded_vector<winrt::hstring>({ L"en-US" });
+    DecimalFormatter fmt(langs, L"US");
+    fmt.IntegerDigits(1);
+    fmt.FractionDigits(0);
+    fmt.IsGrouped(false);
+    return fmt;
+}
+} // namespace bp::ui

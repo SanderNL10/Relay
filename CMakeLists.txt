@@ -128,7 +128,8 @@ target_link_libraries(BluePulseCore PUBLIC
     powrprof
 )
 
-# Generate app.rc with embedded PerMonitorV2 manifest + embedded Bootstrap DLL
+# Generate app.rc with embedded Icon + PerMonitorV2 manifest + embedded Bootstrap DLL
+set(APP_ICON_PATH "${CMAKE_SOURCE_DIR}/assets/relay.ico")
 set(APP_MANIFEST_PATH "${CMAKE_SOURCE_DIR}/app.manifest")
 set(WASDK_BOOTSTRAP_DLL_PATH "${PKG_WASDK_FOUNDATION}/runtimes/win-x64/native/Microsoft.WindowsAppRuntime.Bootstrap.dll")
 set(GENERATED_APP_RC "${CMAKE_BINARY_DIR}/generated_app.rc")

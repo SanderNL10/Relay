@@ -25,4 +25,10 @@
     <SolidColorBrush x:Key="NavigationViewTopPaneBackground" Color="Transparent"/>
     <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent"/>
 
+    <!-- Force 100% English On/Off labels on every ToggleSwitch regardless of Windows OS locale -->
+    <Style TargetType="ToggleSwitch">
+        <Setter Property="OnContent" Value="On"/>
+        <Setter Property="OffContent" Value="Off"/>
+    </Style>
+
 </ResourceDictionary>

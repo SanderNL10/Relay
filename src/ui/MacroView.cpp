@@ -109,6 +109,7 @@ muxc::NumberBox MakeCompactNum(const wchar_t* placeholder, double minV, double m
     nb.Maximum(maxV);
     nb.SmallChange(step);
     nb.Width(width);
+    nb.NumberFormatter(MakeDotDecimalFormatter());
     nb.SpinButtonPlacementMode(muxc::NumberBoxSpinButtonPlacementMode::Hidden);
     return nb;
 }
@@ -168,77 +169,21 @@ mux::UIElement MacroView::Root() const {
 }
 
 void MacroView::BuildUi() {
-    m_root = muxc::StackPanel();
-    m_root.Spacing(10);
+    m_root = muxc::Grid();
+    muxc::RowDefinition bodyRow, footerRow;
+    bodyRow.Height(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
+    footerRow.Height(mux::GridLengthHelper::Auto());
+    m_root.RowDefinitions().Append(bodyRow);
+    m_root.RowDefinitions().Append(footerRow);
 
-    // 1. Primary Record / Play / Clear bar
-    {
-        muxc::StackPanel body;
-        body.Spacing(6);
+    muxc::ScrollViewer scroll;
+    scroll.Padding({ 20, 6, 20, 12 });
+    muxc::Grid::SetRow(scroll, 0);
 
-        muxc::Grid bar;
-        bar.ColumnSpacing(8);
-        muxc::ColumnDefinition c0, c1, c2;
-        c0.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
-        c1.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
-        c2.Width(mux::GridLengthHelper::Auto());
-        bar.ColumnDefinitions().Append(c0);
-        bar.ColumnDefinitions().Append(c1);
-        bar.ColumnDefinitions().Append(c2);
+    muxc::StackPanel contentStack;
+    contentStack.Spacing(14);
 
-        m_recordBtn = muxc::Button();
-        m_recordBtn.Content(winrt::box_value(L"Record (" + m_recKeyLabel + L")"));
-        m_recordBtn.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-        m_recordBtn.Padding({ 0, 9, 0, 9 });
-        m_recordBtn.FontSize(13);
-        m_recordBtn.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
-        m_recordBtn.CornerRadius({ 8, 8, 8, 8 });
-        m_recordBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(180, 210, 45, 45)));
-        m_recordBtn.Foreground(muxm::SolidColorBrush(winrt::Microsoft::UI::Colors::White()));
-        m_recordBtn.Click([this](auto&&, auto&&) { if (m_onRecordToggle) m_onRecordToggle(); });
-        muxc::Grid::SetColumn(m_recordBtn, 0);
-
-        m_playBtn = muxc::Button();
-        m_playBtn.Content(winrt::box_value(L"Play (" + m_playKeyLabel + L")"));
-        m_playBtn.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-        m_playBtn.Padding({ 0, 9, 0, 9 });
-        m_playBtn.FontSize(13);
-        m_playBtn.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
-        m_playBtn.CornerRadius({ 8, 8, 8, 8 });
-        m_playBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, 26, 133, 214)));
-        m_playBtn.Foreground(muxm::SolidColorBrush(winrt::Microsoft::UI::Colors::White()));
-        m_playBtn.Click([this](auto&&, auto&&) { if (m_onPlayToggle) m_onPlayToggle(); });
-        muxc::Grid::SetColumn(m_playBtn, 1);
-
-        m_clearBtn = muxc::Button();
-        m_clearBtn.Content(winrt::box_value(L"Clear"));
-        m_clearBtn.Padding({ 12, 9, 12, 9 });
-        m_clearBtn.FontSize(13);
-        m_clearBtn.CornerRadius({ 8, 8, 8, 8 });
-        m_clearBtn.Click([this](auto&&, auto&&) {
-            if (m_state == EngineState::Recording || m_state == EngineState::PlayingMacro) return;
-            m_doc.steps.clear();
-            RefreshStepList();
-            NotifyConfigChanged();
-        });
-        muxc::Grid::SetColumn(m_clearBtn, 2);
-
-        bar.Children().Append(m_recordBtn);
-        bar.Children().Append(m_playBtn);
-        bar.Children().Append(m_clearBtn);
-        body.Children().Append(bar);
-
-        m_statusText = muxc::TextBlock();
-        m_statusText.Text(L"0 steps");
-        m_statusText.FontSize(12);
-        m_statusText.Opacity(0.68);
-        m_statusText.HorizontalAlignment(mux::HorizontalAlignment::Center);
-        body.Children().Append(m_statusText);
-
-        m_root.Children().Append(MakeSurfaceCard(body));
-    }
-
-    // 2. Step timeline + collapsed Edit steps & capture filters + context-aware inline editor
+    // 1. Step timeline + always-visible manual builder + context-aware inline editor
     {
         muxc::StackPanel body;
         body.Spacing(8);
@@ -251,14 +196,14 @@ void MacroView::BuildUi() {
 
         muxc::Grid listOverlay;
         m_stepList = muxc::ListView();
-        m_stepList.Height(168);
+        m_stepList.Height(150);
         m_stepList.SelectionMode(muxc::ListViewSelectionMode::Single);
         m_stepList.SelectionChanged([this](auto&&, auto&&) {
             if (!m_syncing) LoadSelectedStepIntoEditor();
         });
 
         m_emptyHint = muxc::TextBlock();
-        m_emptyHint.Text(L"No steps yet. Press " + m_recKeyLabel + L" to record, or expand Edit steps below.");
+        m_emptyHint.Text(L"No steps yet. Press " + m_recKeyLabel + L" to record, or use + Capture Keys / + Pick Position below.");
         m_emptyHint.FontSize(12);
         m_emptyHint.Opacity(0.55);
         m_emptyHint.HorizontalAlignment(mux::HorizontalAlignment::Center);
@@ -270,16 +215,175 @@ void MacroView::BuildUi() {
         listBox.Child(listOverlay);
         body.Children().Append(listBox);
 
-        // Collapsible Edit steps & capture filters (keeps default view dead simple)
+        // Always-visible manual step builder (no recording required)
+        muxc::StackPanel tools;
+        tools.Orientation(muxc::Orientation::Horizontal);
+        tools.Spacing(6);
+
+        auto mkBtn = [](const wchar_t* text) {
+            muxc::Button b;
+            b.Content(winrt::box_value(text));
+            b.FontSize(12);
+            b.Padding({ 9, 5, 9, 5 });
+            b.CornerRadius({ 6, 6, 6, 6 });
+            return b;
+        };
+
+        auto isModifierVk = [](uint32_t vk) {
+            return vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT ||
+                   vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL ||
+                   vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU ||
+                   vk == VK_LWIN || vk == VK_RWIN;
+        };
+        auto readModifiers = []() -> uint32_t {
+            uint32_t m = 0;
+            if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) m |= 1u;
+            if ((GetKeyState(VK_MENU) & 0x8000) != 0) m |= 2u;
+            if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) m |= 4u;
+            if (((GetKeyState(VK_LWIN) & 0x8000) != 0) || ((GetKeyState(VK_RWIN) & 0x8000) != 0)) m |= 8u;
+            return m;
+        };
+
+        auto stopSeqCapture = [this]() {
+            m_capturingKeySequence = false;
+            if (m_captureSeqBtn) {
+                m_captureSeqBtn.Content(winrt::box_value(L"+ Capture Keys"));
+                m_captureSeqBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(42, 76, 194, 255)));
+            }
+            if (m_captureSeqHint) {
+                m_captureSeqHint.Visibility(mux::Visibility::Collapsed);
+            }
+        };
+
+        m_captureSeqBtn = mkBtn(L"+ Capture Keys");
+        m_captureSeqBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(42, 76, 194, 255)));
+        m_captureSeqBtn.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(80, 76, 194, 255)));
+        m_captureSeqBtn.Click([this, stopSeqCapture](auto&&, auto&&) {
+            if (m_state == EngineState::Recording || m_state == EngineState::PlayingMacro) return;
+            if (m_capturingKeySequence) {
+                stopSeqCapture();
+                return;
+            }
+            m_capturingKeySequence = true;
+            m_captureSeqBtn.Content(winrt::box_value(L"Done Capturing (Esc)"));
+            m_captureSeqBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(140, 26, 133, 214)));
+            if (m_captureSeqHint) {
+                m_captureSeqHint.Visibility(mux::Visibility::Visible);
+            }
+            m_captureSeqBtn.Focus(mux::FocusState::Programmatic);
+        });
+        m_captureSeqBtn.PreviewKeyDown([this, isModifierVk, readModifiers, stopSeqCapture](auto&&, mux::Input::KeyRoutedEventArgs const& args) {
+            if (!m_capturingKeySequence) return;
+            args.Handled(true);
+            uint32_t vk = static_cast<uint32_t>(args.Key());
+            if (vk == VK_ESCAPE) {
+                stopSeqCapture();
+                return;
+            }
+            if (isModifierVk(vk)) return;
+            MacroStep s;
+            s.type = MacroStepType::KeyPress;
+            s.vkCode = vk;
+            s.modifiers = readModifiers();
+            s.usePosition = false;
+            InsertStepAfterSelection(std::move(s));
+            m_captureSeqBtn.Focus(mux::FocusState::Programmatic);
+        });
+        m_captureSeqBtn.LostFocus([this, stopSeqCapture](auto&&, auto&&) {
+            if (m_capturingKeySequence) {
+                stopSeqCapture();
+            }
+        });
+
+        auto addPickClick = mkBtn(L"+ Pick Position");
+        addPickClick.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(32, 76, 194, 255)));
+        addPickClick.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(65, 76, 194, 255)));
+        addPickClick.Click([this, stopSeqCapture](auto&&, auto&&) {
+            if (m_state == EngineState::Recording || m_state == EngineState::PlayingMacro) return;
+            stopSeqCapture();
+            auto alive = m_alive;
+            PointPickerOverlay::PickPointAsync([this, alive](std::optional<std::pair<int32_t, int32_t>> pt) {
+                if (!pt) return;
+                m_dispatcher.TryEnqueue([this, alive, pt]() {
+                    if (!*alive) return;
+                    MacroStep s;
+                    s.type = MacroStepType::MouseClick;
+                    s.button = MouseButton::Left;
+                    s.x = pt->first;
+                    s.y = pt->second;
+                    s.usePosition = true;
+                    InsertStepAfterSelection(std::move(s));
+                });
+            });
+        });
+
+        auto addWait = mkBtn(L"+ Wait");
+        addWait.Click([this, stopSeqCapture](auto&&, auto&&) {
+            stopSeqCapture();
+            MacroStep s; s.type = MacroStepType::Delay; s.delayMs = 100; s.usePosition = false;
+            InsertStepAfterSelection(std::move(s));
+        });
+        auto addText = mkBtn(L"+ Text");
+        addText.Click([this, stopSeqCapture](auto&&, auto&&) {
+            stopSeqCapture();
+            MacroStep s; s.type = MacroStepType::TextType; s.text = L"Hello"; s.usePosition = false;
+            InsertStepAfterSelection(std::move(s));
+        });
+        m_copyBtn = mkBtn(L"Copy");
+        m_copyBtn.Click([this](auto&&, auto&&) {
+            int32_t sel = m_stepList.SelectedIndex();
+            if (sel >= 0 && static_cast<size_t>(sel) < m_doc.steps.size()) {
+                InsertStepAfterSelection(m_doc.steps[static_cast<size_t>(sel)]);
+            }
+        });
+        m_upBtn = mkBtn(L"Up");
+        m_upBtn.Click([this](auto&&, auto&&) {
+            int32_t sel = m_stepList.SelectedIndex();
+            if (sel > 0 && static_cast<size_t>(sel) < m_doc.steps.size()) {
+                std::swap(m_doc.steps[static_cast<size_t>(sel)], m_doc.steps[static_cast<size_t>(sel - 1)]);
+                RefreshStepList(sel - 1);
+                NotifyConfigChanged();
+            }
+        });
+        m_downBtn = mkBtn(L"Down");
+        m_downBtn.Click([this](auto&&, auto&&) {
+            int32_t sel = m_stepList.SelectedIndex();
+            if (sel >= 0 && static_cast<size_t>(sel + 1) < m_doc.steps.size()) {
+                std::swap(m_doc.steps[static_cast<size_t>(sel)], m_doc.steps[static_cast<size_t>(sel + 1)]);
+                RefreshStepList(sel + 1);
+                NotifyConfigChanged();
+            }
+        });
+        m_delBtn = mkBtn(L"Delete");
+        m_delBtn.Click([this](auto&&, auto&&) {
+            int32_t sel = m_stepList.SelectedIndex();
+            if (sel >= 0 && static_cast<size_t>(sel) < m_doc.steps.size()) {
+                m_doc.steps.erase(m_doc.steps.begin() + sel);
+                int32_t next = m_doc.steps.empty() ? -1 : std::min<int32_t>(sel, static_cast<int32_t>(m_doc.steps.size()) - 1);
+                RefreshStepList(next);
+                NotifyConfigChanged();
+            }
+        });
+
+        for (auto& b : { m_captureSeqBtn, addPickClick, addWait, addText, m_copyBtn, m_upBtn, m_downBtn, m_delBtn }) {
+            tools.Children().Append(b);
+        }
+        body.Children().Append(tools);
+
+        m_captureSeqHint = muxc::TextBlock();
+        m_captureSeqHint.Text(L"Listening: press keys in sequence (Ctrl/Alt/Shift combos supported). Press Esc when done.");
+        m_captureSeqHint.FontSize(11.5);
+        m_captureSeqHint.Foreground(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, 116, 209, 255)));
+        m_captureSeqHint.Visibility(mux::Visibility::Collapsed);
+        body.Children().Append(m_captureSeqHint);
+
+        // Collapsible recording capture filters (only needed when live-recording)
         muxc::Expander editExp;
-        editExp.Header(winrt::box_value(L"Edit steps & capture filters"));
+        editExp.Header(winrt::box_value(L"Recording capture filters"));
         editExp.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
         editExp.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
         editExp.CornerRadius({ 8, 8, 8, 8 });
         editExp.IsExpanded(false);
-
-        muxc::StackPanel editExpBody;
-        editExpBody.Spacing(8);
 
         muxc::StackPanel filterRow;
         filterRow.Orientation(muxc::Orientation::Horizontal);
@@ -313,82 +417,7 @@ void MacroView::BuildUi() {
         filterRow.Children().Append(addFilter(L"Keys", m_filters.recordKeys, m_filterKeys));
         filterRow.Children().Append(addFilter(L"Moves", m_filters.recordMoves, m_filterMoves));
         filterRow.Children().Append(addFilter(L"Delays", m_filters.recordDelays, m_filterDelays));
-        editExpBody.Children().Append(filterRow);
-
-        muxc::StackPanel tools;
-        tools.Orientation(muxc::Orientation::Horizontal);
-        tools.Spacing(5);
-
-        auto mkBtn = [](const wchar_t* text) {
-            muxc::Button b;
-            b.Content(winrt::box_value(text));
-            b.FontSize(12);
-            b.Padding({ 8, 4, 8, 4 });
-            b.CornerRadius({ 6, 6, 6, 6 });
-            return b;
-        };
-
-        auto addClick = mkBtn(L"+ Click");
-        addClick.Click([this](auto&&, auto&&) {
-            MacroStep s; s.type = MacroStepType::MouseClick; s.x = 500; s.y = 500; s.usePosition = true;
-            InsertStepAfterSelection(std::move(s));
-        });
-        auto addKey = mkBtn(L"+ Key");
-        addKey.Click([this](auto&&, auto&&) {
-            MacroStep s; s.type = MacroStepType::KeyPress; s.vkCode = 'A'; s.usePosition = false;
-            InsertStepAfterSelection(std::move(s));
-        });
-        auto addText = mkBtn(L"+ Text");
-        addText.Click([this](auto&&, auto&&) {
-            MacroStep s; s.type = MacroStepType::TextType; s.text = L"Hello"; s.usePosition = false;
-            InsertStepAfterSelection(std::move(s));
-        });
-        auto addWait = mkBtn(L"+ Wait");
-        addWait.Click([this](auto&&, auto&&) {
-            MacroStep s; s.type = MacroStepType::Delay; s.delayMs = 100; s.usePosition = false;
-            InsertStepAfterSelection(std::move(s));
-        });
-        m_copyBtn = mkBtn(L"Copy");
-        m_copyBtn.Click([this](auto&&, auto&&) {
-            int32_t sel = m_stepList.SelectedIndex();
-            if (sel >= 0 && static_cast<size_t>(sel) < m_doc.steps.size()) {
-                InsertStepAfterSelection(m_doc.steps[static_cast<size_t>(sel)]);
-            }
-        });
-        m_upBtn = mkBtn(L"Up");
-        m_upBtn.Click([this](auto&&, auto&&) {
-            int32_t sel = m_stepList.SelectedIndex();
-            if (sel > 0 && static_cast<size_t>(sel) < m_doc.steps.size()) {
-                std::swap(m_doc.steps[static_cast<size_t>(sel)], m_doc.steps[static_cast<size_t>(sel - 1)]);
-                RefreshStepList(sel - 1);
-                NotifyConfigChanged();
-            }
-        });
-        m_downBtn = mkBtn(L"Down");
-        m_downBtn.Click([this](auto&&, auto&&) {
-            int32_t sel = m_stepList.SelectedIndex();
-            if (sel >= 0 && static_cast<size_t>(sel + 1) < m_doc.steps.size()) {
-                std::swap(m_doc.steps[static_cast<size_t>(sel)], m_doc.steps[static_cast<size_t>(sel + 1)]);
-                RefreshStepList(sel + 1);
-                NotifyConfigChanged();
-            }
-        });
-        m_delBtn = mkBtn(L"Del");
-        m_delBtn.Click([this](auto&&, auto&&) {
-            int32_t sel = m_stepList.SelectedIndex();
-            if (sel >= 0 && static_cast<size_t>(sel) < m_doc.steps.size()) {
-                m_doc.steps.erase(m_doc.steps.begin() + sel);
-                int32_t next = m_doc.steps.empty() ? -1 : std::min<int32_t>(sel, static_cast<int32_t>(m_doc.steps.size()) - 1);
-                RefreshStepList(next);
-                NotifyConfigChanged();
-            }
-        });
-
-        for (auto& b : { addClick, addKey, addText, addWait, m_copyBtn, m_upBtn, m_downBtn, m_delBtn }) {
-            tools.Children().Append(b);
-        }
-        editExpBody.Children().Append(tools);
-        editExp.Content(editExpBody);
+        editExp.Content(filterRow);
         body.Children().Append(editExp);
 
         // Context-aware inline editor (collapsed until a step is clicked)
@@ -422,18 +451,20 @@ void MacroView::BuildUi() {
             m_capturingStepKey = true;
             m_editKeyBtn.Content(winrt::box_value(L"Press key..."));
         });
-        m_editKeyBtn.KeyDown([this](auto&&, mux::Input::KeyRoutedEventArgs const& args) {
+        m_editKeyBtn.PreviewKeyDown([this, isModifierVk, readModifiers](auto&&, mux::Input::KeyRoutedEventArgs const& args) {
             if (!m_capturingStepKey) return;
             args.Handled(true);
             uint32_t vk = static_cast<uint32_t>(args.Key());
             if (vk == VK_ESCAPE) {
                 m_capturingStepKey = false;
-                m_editKeyBtn.Content(winrt::box_value(L"Key: " + FormatHotkey(HotkeyBinding{ m_editVkCode, 0, false })));
+                m_editKeyBtn.Content(winrt::box_value(L"Key: " + FormatHotkey(HotkeyBinding{ m_editVkCode, m_editModifiers, false })));
                 return;
             }
+            if (isModifierVk(vk)) return;
             m_capturingStepKey = false;
             m_editVkCode = vk;
-            m_editKeyBtn.Content(winrt::box_value(L"Key: " + FormatHotkey(HotkeyBinding{ m_editVkCode, 0, false })));
+            m_editModifiers = readModifiers();
+            m_editKeyBtn.Content(winrt::box_value(L"Key: " + FormatHotkey(HotkeyBinding{ m_editVkCode, m_editModifiers, false })));
             ApplyEditorToSelectedStep();
         });
 
@@ -457,13 +488,13 @@ void MacroView::BuildUi() {
         m_editorCard.Visibility(mux::Visibility::Collapsed);
         body.Children().Append(m_editorCard);
 
-        m_root.Children().Append(MakeSurfaceCard(body));
+        contentStack.Children().Append(MakeSurfaceCard(body));
     }
 
-    // 3. Fluent 2 Playback Options stack (4px rhythm, matching Auto Clicker)
+    // 2. Fluent 2 Playback Options stack (6px rhythm, matching Auto Clicker)
     {
         muxc::StackPanel opts;
-        opts.Spacing(4);
+        opts.Spacing(6);
 
         // Playback speed
         muxc::StackPanel speedRight;
@@ -550,7 +581,7 @@ void MacroView::BuildUi() {
 
         m_nameBox = muxc::TextBox();
         m_nameBox.PlaceholderText(L"Macro name...");
-        m_nameBox.Width(140);
+        m_nameBox.Width(210);
 
         muxc::Button saveBtn;
         saveBtn.Content(winrt::box_value(L"Save"));
@@ -566,7 +597,7 @@ void MacroView::BuildUi() {
 
         m_savedCombo = muxc::ComboBox();
         m_savedCombo.PlaceholderText(L"Saved macros");
-        m_savedCombo.Width(160);
+        m_savedCombo.Width(230);
 
         muxc::Button loadBtn;
         loadBtn.Content(winrt::box_value(L"Load"));
@@ -583,7 +614,7 @@ void MacroView::BuildUi() {
         });
 
         muxc::Button delBtn;
-        delBtn.Content(winrt::box_value(L"Del"));
+        delBtn.Content(winrt::box_value(L"Delete"));
         delBtn.Click([this](auto&&, auto&&) {
             auto sel = m_savedCombo.SelectedItem().try_as<winrt::hstring>();
             if (!sel) return;
@@ -606,7 +637,85 @@ void MacroView::BuildUi() {
         libBody.Children().Append(m_libraryStatus);
         opts.Children().Append(MakeSurfaceCard(libBody));
 
-        m_root.Children().Append(opts);
+        contentStack.Children().Append(opts);
+    }
+
+    scroll.Content(contentStack);
+    m_root.Children().Append(scroll);
+
+    // Pinned bottom Record / Play / Clear bar (always visible, matching Auto Clicker footer)
+    {
+        muxc::Border footerCard;
+        footerCard.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(145, 9, 25, 51)));
+        footerCard.BorderBrush(SurfaceStroke());
+        footerCard.BorderThickness({ 0, 1, 0, 0 });
+        footerCard.Padding({ 20, 10, 20, 14 });
+        muxc::Grid::SetRow(footerCard, 1);
+
+        muxc::StackPanel footerStack;
+        footerStack.Spacing(8);
+
+        m_statusText = muxc::TextBlock();
+        m_statusText.Text(L"0 steps");
+        m_statusText.FontSize(12);
+        m_statusText.Opacity(0.75);
+        m_statusText.HorizontalAlignment(mux::HorizontalAlignment::Center);
+        footerStack.Children().Append(m_statusText);
+
+        muxc::Grid bar;
+        bar.ColumnSpacing(8);
+        muxc::ColumnDefinition c0, c1, c2;
+        c0.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
+        c1.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
+        c2.Width(mux::GridLengthHelper::Auto());
+        bar.ColumnDefinitions().Append(c0);
+        bar.ColumnDefinitions().Append(c1);
+        bar.ColumnDefinitions().Append(c2);
+
+        m_recordBtn = muxc::Button();
+        m_recordBtn.Content(winrt::box_value(L"Record (" + m_recKeyLabel + L")"));
+        m_recordBtn.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+        m_recordBtn.Padding({ 0, 10, 0, 10 });
+        m_recordBtn.FontSize(13.5);
+        m_recordBtn.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+        m_recordBtn.CornerRadius({ 8, 8, 8, 8 });
+        m_recordBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(190, 210, 45, 45)));
+        m_recordBtn.Foreground(muxm::SolidColorBrush(winrt::Microsoft::UI::Colors::White()));
+        m_recordBtn.Click([this](auto&&, auto&&) { if (m_onRecordToggle) m_onRecordToggle(); });
+        muxc::Grid::SetColumn(m_recordBtn, 0);
+
+        m_playBtn = muxc::Button();
+        m_playBtn.Content(winrt::box_value(L"Play (" + m_playKeyLabel + L")"));
+        m_playBtn.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+        m_playBtn.Padding({ 0, 10, 0, 10 });
+        m_playBtn.FontSize(13.5);
+        m_playBtn.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+        m_playBtn.CornerRadius({ 8, 8, 8, 8 });
+        m_playBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, 26, 133, 214)));
+        m_playBtn.Foreground(muxm::SolidColorBrush(winrt::Microsoft::UI::Colors::White()));
+        m_playBtn.Click([this](auto&&, auto&&) { if (m_onPlayToggle) m_onPlayToggle(); });
+        muxc::Grid::SetColumn(m_playBtn, 1);
+
+        m_clearBtn = muxc::Button();
+        m_clearBtn.Content(winrt::box_value(L"Clear"));
+        m_clearBtn.Padding({ 16, 10, 16, 10 });
+        m_clearBtn.FontSize(13.5);
+        m_clearBtn.CornerRadius({ 8, 8, 8, 8 });
+        m_clearBtn.Click([this](auto&&, auto&&) {
+            if (m_state == EngineState::Recording || m_state == EngineState::PlayingMacro) return;
+            m_doc.steps.clear();
+            RefreshStepList();
+            NotifyConfigChanged();
+        });
+        muxc::Grid::SetColumn(m_clearBtn, 2);
+
+        bar.Children().Append(m_recordBtn);
+        bar.Children().Append(m_playBtn);
+        bar.Children().Append(m_clearBtn);
+        footerStack.Children().Append(bar);
+
+        footerCard.Child(footerStack);
+        m_root.Children().Append(footerCard);
     }
 }
 
@@ -650,7 +759,7 @@ void MacroView::SetHotkeyTexts(const std::wstring& recKey, const std::wstring& p
         m_playBtn.Content(winrt::box_value((m_state == EngineState::PlayingMacro ? L"Stop (" : L"Play (") + m_playKeyLabel + L")"));
     }
     if (m_emptyHint) {
-        m_emptyHint.Text(L"No steps yet. Press " + m_recKeyLabel + L" to record, or expand Edit steps below.");
+        m_emptyHint.Text(L"No steps yet. Press " + m_recKeyLabel + L" to record, or use + Capture Keys / + Pick Position below.");
     }
     UpdateStatusSummary();
 }
@@ -728,7 +837,8 @@ void MacroView::LoadSelectedStepIntoEditor() {
     m_editYBox.Value(s.y);
     m_capturingStepKey = false;
     m_editVkCode = s.vkCode;
-    m_editKeyBtn.Content(winrt::box_value(L"Key: " + FormatHotkey(HotkeyBinding{ m_editVkCode, 0, false })));
+    m_editModifiers = s.modifiers;
+    m_editKeyBtn.Content(winrt::box_value(L"Key: " + FormatHotkey(HotkeyBinding{ m_editVkCode, m_editModifiers, false })));
     m_editTextBox.Text(s.text);
 }
 
@@ -742,6 +852,7 @@ void MacroView::ApplyEditorToSelectedStep() {
     if (!std::isnan(m_editXBox.Value())) s.x = static_cast<int32_t>(std::llround(m_editXBox.Value()));
     if (!std::isnan(m_editYBox.Value())) s.y = static_cast<int32_t>(std::llround(m_editYBox.Value()));
     s.vkCode = m_editVkCode;
+    s.modifiers = m_editModifiers;
     s.text = m_editTextBox.Text().c_str();
 
     RefreshStepList(sel);

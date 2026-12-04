@@ -273,7 +273,9 @@ double QueryMaxCpuGhz(uint32_t logicalCores) {
 
 } // namespace
 
-CpuBenchmarkResult HighResTimer::BenchmarkRecommendedCps() {
+CpuBenchmarkResult HighResTimer::BenchmarkRecommendedCps(
+    BenchmarkProgressCallback onProgress,
+    const std::atomic<bool>* cancelFlag) {
     CpuBenchmarkResult out{};
     out.logicalCores = (std::max)(1u, std::thread::hardware_concurrency());
     out.physicalCores = out.logicalCores;
@@ -281,37 +283,136 @@ CpuBenchmarkResult HighResTimer::BenchmarkRecommendedCps() {
     QueryCpuTopologyAndCaches(out);
     out.maxGhz = QueryMaxCpuGhz(out.logicalCores);
 
+    constexpr double kTotalDurationSec = 2.5;
+    const double benchStartMs = NowMs();
+
+    auto isCancelled = [&]() -> bool {
+        return cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire);
+    };
+
+    auto reportProgress = [&](const wchar_t* stage) {
+        if (!onProgress) return;
+        const double elapsedSec = (NowMs() - benchStartMs) / 1000.0;
+        const double remaining = (std::max)(0.0, kTotalDurationSec - elapsedSec);
+        onProgress(remaining, stage);
+    };
+
     ScopedTimerResolution res(1);
     HighResTimer timer;
-    std::atomic<bool> neverCancel{ false };
+    std::atomic<bool> localCancel{ false };
+    const std::atomic<bool>& activeCancel = cancelFlag ? *cancelFlag : localCancel;
 
-    // Single-core integer mix to gauge raw per-core IPC/frequency
-    const int64_t compStart = NowQpc();
-    volatile uint64_t acc = 0x9E3779B97F4A7C15ULL;
-    for (uint32_t i = 0; i < 250000u; ++i) {
-        acc = (acc ^ (acc >> 30)) * 0xBF58476D1CE4E5B9ULL + i;
+    reportProgress(L"Measuring single-core CPU power");
+
+    // Phase 1 (~350ms): Single-core deterministic throughput kernel
+    constexpr uint32_t kChunkIters = 200000u;
+    uint64_t stIters = 0;
+    volatile uint64_t sink = 0;
+    const double stStartMs = NowMs();
+    double lastReportMs = stStartMs;
+    while (!isCancelled() && (NowMs() - stStartMs) < 350.0) {
+        uint64_t acc = 0x9E3779B97F4A7C15ULL ^ stIters;
+        for (uint32_t i = 0; i < kChunkIters; ++i) {
+            acc = (acc ^ (acc >> 30)) * 0xBF58476D1CE4E5B9ULL + i;
+        }
+        sink = acc;
+        stIters += kChunkIters;
+        const double now = NowMs();
+        if (now - lastReportMs >= 100.0) {
+            lastReportMs = now;
+            reportProgress(L"Measuring single-core CPU power");
+        }
     }
-    const double computeMs = QpcToMs(NowQpc() - compStart);
+    const double stElapsedMs = (std::max)(1.0, NowMs() - stStartMs);
+    out.singleThreadMops = (static_cast<double>(stIters) / stElapsedMs) / 1000.0;
 
-    // Sample live system CPU load + OS scheduling jitter across 60 x 2 ms ticks (~120 ms)
+    if (isCancelled()) {
+        out.cancelled = true;
+        return out;
+    }
+
+    // Phase 2 (~350ms): Multi-core throughput burst (capped at 8 threads to avoid system stutter)
+    reportProgress(L"Measuring multi-core headroom");
+    const uint32_t workers = std::clamp(out.physicalCores, 1u, 8u);
+    std::atomic<uint64_t> mtTotalIters{ 0 };
+    const double mtStartMs = NowMs();
+    {
+        std::vector<std::thread> pool;
+        pool.reserve(workers);
+        for (uint32_t w = 0; w < workers; ++w) {
+            pool.emplace_back([&, w]() {
+                uint64_t localIters = 0;
+                uint64_t acc = 0x517CC1B727220A95ULL ^ (static_cast<uint64_t>(w) << 32);
+                while (!isCancelled() && (NowMs() - mtStartMs) < 350.0) {
+                    for (uint32_t i = 0; i < kChunkIters; ++i) {
+                        acc = (acc ^ (acc >> 30)) * 0x94D049BB133111EBULL + i;
+                    }
+                    localIters += kChunkIters;
+                }
+                sink = acc;
+                mtTotalIters.fetch_add(localIters, std::memory_order_relaxed);
+            });
+        }
+        while (!isCancelled() && (NowMs() - mtStartMs) < 350.0) {
+            timer.WaitMilliseconds(100.0, activeCancel);
+            reportProgress(L"Measuring multi-core headroom");
+        }
+        for (auto& t : pool) {
+            if (t.joinable()) t.join();
+        }
+    }
+    const double mtElapsedMs = (std::max)(1.0, NowMs() - mtStartMs);
+    out.multiThreadMops = (static_cast<double>(mtTotalIters.load(std::memory_order_relaxed)) / mtElapsedMs) / 1000.0;
+
+    if (isCancelled()) {
+        out.cancelled = true;
+        return out;
+    }
+
+    // Phase 3 (~1800ms): High-resolution OS timer & scheduler stability test (2 ms ticks)
+    reportProgress(L"Testing timer stability");
     FILETIME idle0{}, kernel0{}, user0{};
     FILETIME idle1{}, kernel1{}, user1{};
     const bool hasTimes0 = GetSystemTimes(&idle0, &kernel0, &user0) != FALSE;
 
-    constexpr int kSamples = 60;
-    double jitterSumMs = 0.0;
+    std::vector<double> jitterSamples;
+    jitterSamples.reserve(900);
     auto deadline = std::chrono::steady_clock::now();
     const auto step = std::chrono::microseconds(2000);
+    const double timerStartMs = NowMs();
+    lastReportMs = timerStartMs;
 
-    for (int i = 0; i < kSamples; ++i) {
+    while (!isCancelled() && (NowMs() - timerStartMs) < 1750.0) {
         deadline += step;
-        timer.WaitUntil(deadline, neverCancel);
+        if (!timer.WaitUntil(deadline, activeCancel)) {
+            break;
+        }
         const auto actual = std::chrono::steady_clock::now();
-        jitterSumMs += std::abs(std::chrono::duration<double, std::milli>(actual - deadline).count());
+        const double jitterMs = std::abs(std::chrono::duration<double, std::milli>(actual - deadline).count());
+        jitterSamples.push_back(jitterMs);
+
+        const double now = NowMs();
+        if (now - lastReportMs >= 100.0) {
+            lastReportMs = now;
+            reportProgress(L"Testing timer stability");
+        }
+    }
+
+    if (isCancelled()) {
+        out.cancelled = true;
+        return out;
     }
 
     const bool hasTimes1 = GetSystemTimes(&idle1, &kernel1, &user1) != FALSE;
-    out.avgJitterMs = jitterSumMs / static_cast<double>(kSamples);
+
+    if (!jitterSamples.empty()) {
+        double sum = 0.0;
+        for (double j : jitterSamples) sum += j;
+        out.avgJitterMs = sum / static_cast<double>(jitterSamples.size());
+        std::sort(jitterSamples.begin(), jitterSamples.end());
+        const size_t p95Idx = (std::min)(jitterSamples.size() - 1, (jitterSamples.size() * 95) / 100);
+        out.p95JitterMs = jitterSamples[p95Idx];
+    }
 
     if (hasTimes0 && hasTimes1) {
         const uint64_t idleDelta = FileTimeToU64(idle1) - FileTimeToU64(idle0);
@@ -323,17 +424,24 @@ CpuBenchmarkResult HighResTimer::BenchmarkRecommendedCps() {
         }
     }
 
-    // Pure hardware + live-runtime derivation (no hardcoded upper CPS ceiling)
-    const double coreFactor = static_cast<double>(out.physicalCores) * 14.0
-        + static_cast<double>(out.logicalCores) * 5.0;
-    const double ghzFactor = (out.maxGhz > 0.0 ? out.maxGhz : 3.0) / 3.5;
-    const double cacheFactor = 1.0 + ((out.l3CacheMb + (static_cast<double>(out.l2CacheKb) / 1024.0)) / 128.0);
-    const double ipcFactor = 2.0 / (std::max)(0.25, computeMs);
-    const double jitterFactor = 1.0 / (1.0 + out.avgJitterMs * 2.5);
-    const double headroomFactor = (std::max)(0.20, 1.0 - (out.cpuLoadPercent / 120.0));
+    // Dynamic calibration from measured single-core throughput, multi-core capacity, timer stability, and CPU headroom.
+    // Normalized around a 6C/12T ~3.6-4.2 GHz mid-range desktop (~180 CPS) with 0.1 CPS decimal resolution.
+    const double stScore = std::pow(std::clamp(out.singleThreadMops / 670.0, 0.25, 3.0), 0.55);
+    const double effectiveCores = static_cast<double>(out.physicalCores)
+        + 0.35 * static_cast<double>(out.logicalCores > out.physicalCores ? (out.logicalCores - out.physicalCores) : 0u);
+    const double coreScore = std::pow(std::clamp(effectiveCores / 8.1, 0.35, 3.0), 0.45);
+    const double mtEfficiency = out.singleThreadMops > 1.0
+        ? std::clamp((out.multiThreadMops / (out.singleThreadMops * static_cast<double>(workers))), 0.45, 1.15)
+        : 0.85;
+    const double timerScore = 1.0 / (1.0 + out.avgJitterMs * 1.4 + out.p95JitterMs * 0.45);
+    const double loadScore = std::clamp(1.0 - (out.cpuLoadPercent / 140.0), 0.35, 1.0);
 
-    const double derivedCps = coreFactor * ghzFactor * cacheFactor * std::sqrt(ipcFactor) * jitterFactor * headroomFactor;
-    out.recommendedCps = (std::max)(10.0, std::round(derivedCps / 5.0) * 5.0);
+    const double derivedCps = 225.0 * stScore * coreScore * std::sqrt(mtEfficiency) * timerScore * loadScore;
+    out.recommendedCps = std::round(std::clamp(derivedCps, 15.0, 1000.0) * 10.0) / 10.0;
+
+    if (onProgress) {
+        onProgress(0.0, L"Complete");
+    }
     return out;
 }
 

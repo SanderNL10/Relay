@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace bp {
@@ -15,10 +16,16 @@ struct CpuBenchmarkResult {
     uint32_t l1CacheKb = 0;
     uint32_t l2CacheKb = 0;
     double l3CacheMb = 0.0;
+    double singleThreadMops = 0.0;
+    double multiThreadMops = 0.0;
     double avgJitterMs = 0.0;
+    double p95JitterMs = 0.0;
     double cpuLoadPercent = 0.0;
     double recommendedCps = 120.0;
+    bool cancelled = false;
 };
+
+using BenchmarkProgressCallback = std::function<void(double remainingSec, const wchar_t* stage)>;
 
 class ScopedTimerResolution {
 public:
@@ -47,7 +54,9 @@ public:
     static int64_t NowQpc();
     static double QpcToMs(int64_t delta);
     static double NowMs();
-    static CpuBenchmarkResult BenchmarkRecommendedCps();
+    static CpuBenchmarkResult BenchmarkRecommendedCps(
+        BenchmarkProgressCallback onProgress = nullptr,
+        const std::atomic<bool>* cancelFlag = nullptr);
 
     bool WaitMilliseconds(double ms, const std::atomic<bool>& cancelFlag);
     bool WaitUntil(std::chrono::steady_clock::time_point target, const std::atomic<bool>& cancelFlag);

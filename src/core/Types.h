@@ -161,8 +161,8 @@ struct SafetyConfig {
     bool backgroundWindowMode = false; // Send via PostMessageW to target HWND without stealing mouse/focus
     uint64_t targetHwnd = 0;
     bool antiAfkEnabled = false;
-    int32_t antiAfkIntervalSec = 600;
-    bool antiAfkBriefFocus = true;     // Briefly focus target (~120ms), send key tap, restore previous window
+    int32_t antiAfkIntervalSec = 60;
+    bool antiAfkBriefFocus = false;    // Always false: background keep-alive never steals focus
     bool cornerFlickFailsafe = false;
     int32_t cornerFlickSizePx = 12;
     bool minimizeToTray = false;

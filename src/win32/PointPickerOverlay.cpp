@@ -396,7 +396,7 @@ void PointPickerOverlay::PickPointAsync(
         HWND hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             kPickerClassName,
-            L"BluePulse Point Picker",
+            L"Relay Point Picker",
             WS_POPUP | WS_VISIBLE,
             vRect.left,
             vRect.top,

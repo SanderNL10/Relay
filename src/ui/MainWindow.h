@@ -82,6 +82,7 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::NavigationView m_navView{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NavigationViewItem m_settingsNavItem{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ContentPresenter m_tabHost{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::ScrollViewer m_settingsScroll{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::StackPanel m_settingsPanel{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::InfoBar m_elevationWarning{ nullptr };
 
@@ -97,8 +98,7 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch m_bgModeToggle{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch m_antiAfkToggle{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::StackPanel m_afkTimingRow{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch m_antiAfkFocusToggle{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_antiAfkMinBox{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::NumberBox m_antiAfkSecBox{ nullptr };
 };
 
 } // namespace bp::ui

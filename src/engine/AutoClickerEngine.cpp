@@ -504,26 +504,27 @@ void AutoClickerEngine::WorkerLoop() {
                 clicksToSend = static_cast<int32_t>((std::min)(static_cast<int64_t>(clicksToSend), rem));
             }
 
-            // Single kernel transition (or PostMessageW in background window mode so mouse/focus stay free)
+            // Single kernel transition (or zero-focus PostMouseClickBatch in background window mode)
             const double sendStartMs = HighResTimer::NowMs();
+            int32_t actualSent = clicksToSend;
+            bool queueSaturated = false;
             if (safety.backgroundWindowMode && safety.targetHwnd != 0) {
                 void* bgHwnd = reinterpret_cast<void*>(static_cast<uintptr_t>(safety.targetHwnd));
                 const bool usePos = targetPos.has_value();
                 const int32_t px = usePos ? targetPos->first : 0;
                 const int32_t py = usePos ? targetPos->second : 0;
-                for (int32_t k = 0; k < clicksToSend; ++k) {
-                    InputSender::PostMouseClick(bgHwnd, cfg.button, px, py, usePos);
-                }
+                actualSent = InputSender::PostMouseClickBatch(bgHwnd, cfg.button, clicksToSend, px, py, usePos);
+                queueSaturated = (actualSent < clicksToSend);
             } else {
                 InputSender::MouseClickBatch(cfg.button, clicksToSend, targetPos);
             }
             const double sendCostMs = HighResTimer::NowMs() - sendStartMs;
-            totalClicks += static_cast<uint64_t>(clicksToSend);
+            totalClicks += static_cast<uint64_t>(actualSent);
 
-            // Adaptive backpressure: only ease off on real Win32 queue stalls (SendInput > 4.0ms),
-            // never on normal 0.3-1.0ms syscalls, and recover quickly once clear.
-            if (sendCostMs > 4.0) {
-                adaptiveBackoffMs = (std::min)(5.0, adaptiveBackoffMs + 1.0);
+            // Adaptive backpressure: ease off on Win32 queue stalls or target message-queue saturation,
+            // preventing dropped inputs or target hangs while running at maximum sustainable speed.
+            if (queueSaturated || sendCostMs > 4.0) {
+                adaptiveBackoffMs = (std::min)(8.0, adaptiveBackoffMs + (queueSaturated ? 1.5 : 1.0));
             } else if (adaptiveBackoffMs > 0.0) {
                 adaptiveBackoffMs = (std::max)(0.0, adaptiveBackoffMs - 0.5);
             }
@@ -532,7 +533,7 @@ void AutoClickerEngine::WorkerLoop() {
             LiveStats s{};
             s.state = EngineState::Clicking;
             s.clickCount = totalClicks;
-            s.actualCps = updateRollingCps(static_cast<uint64_t>(clicksToSend), afterClickMs);
+            s.actualCps = updateRollingCps(static_cast<uint64_t>(actualSent), afterClickMs);
             s.targetElevatedWarning = elevatedWarning;
             PublishStats(s, false);
 

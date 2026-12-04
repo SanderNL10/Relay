@@ -3,6 +3,7 @@
 #include "core/NaturalPacing.h"
 #include "core/Types.h"
 #include "win32/DpiHelper.h"
+#include "win32/InputSender.h"
 #include "win32/WindowManager.h"
 
 #include <atomic>
@@ -59,16 +60,36 @@ int main() {
             CHECK(measuredCps >= 180.0 && measuredCps <= 220.0, "200 CPS drift-free pacing accurate (" + std::to_string(measuredCps) + " CPS)");
         }
 
-        // Full hardware + runtime CPU benchmark test
+        // Full hardware + runtime CPU power benchmark test (with progress callback + cancellation test)
         {
-            auto bench = HighResTimer::BenchmarkRecommendedCps();
-            CHECK(bench.recommendedCps >= 10.0 && bench.physicalCores >= 1,
-                "CPU Benchmark: " + std::to_string(static_cast<int>(bench.recommendedCps)) + " CPS | " +
-                std::to_string(bench.physicalCores) + "C/" + std::to_string(bench.logicalCores) + "T | " +
-                std::to_string(bench.maxGhz) + " GHz | L1:" + std::to_string(bench.l1CacheKb) + "KB L2:" +
-                std::to_string(bench.l2CacheKb) + "KB L3:" + std::to_string(static_cast<int>(bench.l3CacheMb)) +
-                "MB | load:" + std::to_string(static_cast<int>(bench.cpuLoadPercent)) + "% jitter:" +
-                std::to_string(bench.avgJitterMs) + "ms");
+            int progressCalls = 0;
+            double lastRemaining = 999.0;
+            auto bench = HighResTimer::BenchmarkRecommendedCps(
+                [&](double remSec, const wchar_t*) {
+                    ++progressCalls;
+                    lastRemaining = remSec;
+                },
+                nullptr);
+            CHECK(!bench.cancelled && bench.recommendedCps >= 15.0 && bench.recommendedCps <= 1000.0 &&
+                  bench.singleThreadMops > 0.0 && bench.multiThreadMops > 0.0 && progressCalls >= 5 && lastRemaining <= 0.05,
+                "CPU Power Benchmark: " + std::to_string(bench.recommendedCps) + " CPS | " +
+                std::to_string(bench.physicalCores) + "C/" + std::to_string(bench.logicalCores) + "T | ST:" +
+                std::to_string(static_cast<int>(bench.singleThreadMops)) + "Mops/s MT:" +
+                std::to_string(static_cast<int>(bench.multiThreadMops)) + "Mops/s | load:" +
+                std::to_string(static_cast<int>(bench.cpuLoadPercent)) + "% avgJitter:" +
+                std::to_string(bench.avgJitterMs) + "ms p95:" + std::to_string(bench.p95JitterMs) + "ms");
+
+            std::atomic<bool> preCancel{ true };
+            auto cancelledBench = HighResTimer::BenchmarkRecommendedCps(nullptr, &preCancel);
+            CHECK(cancelledBench.cancelled, "CPU Power Benchmark honors cancellation flag immediately");
+        }
+
+        // Zero-focus background input guard test (null HWND must fail safely)
+        {
+            CHECK(InputSender::PostMouseClickBatch(nullptr, MouseButton::Left, 4, 0, 0, false) == 0,
+                "PostMouseClickBatch rejects null HWND safely");
+            CHECK(!InputSender::SendAntiAfkPulse(nullptr, 0x20, false),
+                "SendAntiAfkPulse rejects null HWND safely");
         }
     }
 

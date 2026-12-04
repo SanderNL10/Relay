@@ -157,8 +157,18 @@ bool TrayIcon::Create(const std::wstring& tooltip, Callbacks cb) {
         return false;
     }
 
-    HICON idleIcon = CreateCircleIcon(false);
+    HICON idleIcon = static_cast<HICON>(LoadImageW(
+        hInst,
+        MAKEINTRESOURCEW(1),
+        IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON),
+        GetSystemMetrics(SM_CYSMICON),
+        LR_DEFAULTCOLOR));
     bool ownsIdle = (idleIcon != nullptr);
+    if (idleIcon == nullptr) {
+        idleIcon = CreateCircleIcon(false);
+        ownsIdle = (idleIcon != nullptr);
+    }
     if (idleIcon == nullptr) {
         idleIcon = LoadIconW(nullptr, IDI_APPLICATION);
     }
@@ -173,7 +183,7 @@ bool TrayIcon::Create(const std::wstring& tooltip, Callbacks cb) {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_hwnd = hwnd;
         m_callbacks = std::move(cb);
-        m_tooltip = tooltip.empty() ? L"BluePulse AutoClicker" : tooltip;
+        m_tooltip = tooltip.empty() ? L"Relay" : tooltip;
         m_idleIcon = idleIcon;
         m_runningIcon = runIcon;
         m_ownsIdleIcon = ownsIdle;
@@ -283,13 +293,13 @@ void TrayIcon::ShowContextMenu() {
         return;
     }
 
-    AppendMenuW(menu, MF_STRING, kCmdShowHide, L"Show / Hide BluePulse");
+    AppendMenuW(menu, MF_STRING, kCmdShowHide, L"Show / Hide Relay");
     AppendMenuW(menu, MF_STRING, kCmdToggleClicker, isRunning ? L"Stop Clicking" : L"Start Clicking");
     AppendMenuW(
         menu,
         MF_STRING | (miniHud ? MF_CHECKED : MF_UNCHECKED),
         kCmdToggleMiniHud,
-        L"Mini HUD");
+        L"Floating bar");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kCmdExit, L"Exit");
 

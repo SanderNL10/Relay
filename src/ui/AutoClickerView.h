@@ -39,12 +39,13 @@ private:
     std::function<void(std::function<void(std::wstring)>)> m_onRebindStartStop;
     std::wstring m_hotkeyLabel = L"F6";
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+    std::shared_ptr<std::atomic<bool>> m_benchCancel = std::make_shared<std::atomic<bool>>(false);
     bool m_syncing = false;
     bool m_lastActive = false;
     uint64_t m_lastDisplayedClicks = UINT64_MAX;
     int32_t m_lastDisplayedCountdown = -1;
 
-    winrt::Microsoft::UI::Xaml::Controls::StackPanel m_root{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Grid m_root{ nullptr };
 
     // Interval
     winrt::Microsoft::UI::Xaml::Controls::Expander m_precisionExp{ nullptr };
@@ -56,6 +57,7 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_maxCapBox{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Button m_recommendCapBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::TextBlock m_recommendHint{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock m_capWarningText{ nullptr };
 
     // Action summary + buttons
     winrt::Microsoft::UI::Xaml::Controls::TextBlock m_summaryText{ nullptr };
@@ -77,9 +79,8 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::StackPanel m_multiPanel{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ListView m_multiList{ nullptr };
 
-    // Action buttons
+    // Pinned footer action buttons (single toggling Start <-> Stop + Hotkey)
     winrt::Microsoft::UI::Xaml::Controls::Button m_startBtn{ nullptr };
-    winrt::Microsoft::UI::Xaml::Controls::Button m_stopBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Button m_hotkeyBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::TextBlock m_liveStatsText{ nullptr };
 

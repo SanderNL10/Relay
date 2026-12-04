@@ -26,6 +26,12 @@ void MiniHudWindow::BuildUi() {
 
     auto nativeWindow = m_window.as<IWindowNative>();
     nativeWindow->get_WindowHandle(&m_hwnd);
+    if (m_hwnd) {
+        HINSTANCE hInst = GetModuleHandleW(nullptr);
+        if (HICON hSmall = static_cast<HICON>(LoadImageW(hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR))) {
+            SendMessageW(m_hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hSmall));
+        }
+    }
 
     auto winId = winrt::Microsoft::UI::GetWindowIdFromWindow(m_hwnd);
     auto appWindow = muw::AppWindow::GetFromWindowId(winId);

@@ -42,10 +42,20 @@ MainWindow::MainWindow() {
     auto nativeWindow = m_window.as<IWindowNative>();
     nativeWindow->get_WindowHandle(&m_hwnd);
 
+    if (m_hwnd) {
+        HINSTANCE hInst = GetModuleHandleW(nullptr);
+        if (HICON hBig = static_cast<HICON>(LoadImageW(hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR))) {
+            SendMessageW(m_hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(hBig));
+        }
+        if (HICON hSmall = static_cast<HICON>(LoadImageW(hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR))) {
+            SendMessageW(m_hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(hSmall));
+        }
+    }
+
     auto winId = winrt::Microsoft::UI::GetWindowIdFromWindow(m_hwnd);
     m_appWindow = muw::AppWindow::GetFromWindowId(winId);
     if (m_appWindow) {
-        m_appWindow.Resize({ 680, 640 });
+        m_appWindow.Resize({ 820, 740 });
     }
 
     BuildUi();
@@ -159,10 +169,10 @@ void MainWindow::UpdateBackdropAndChromeForTheme() {
     }
 
     if (m_acrylicController) {
-        // Deep translucent ocean/cobalt frosted-glass Acrylic
+        // Deep translucent ocean/cobalt frosted-glass Acrylic (opaque enough to block background bleed)
         m_acrylicController.TintColor(winrt::Windows::UI::ColorHelper::FromArgb(255, 10, 44, 102));
-        m_acrylicController.TintOpacity(0.26f);
-        m_acrylicController.LuminosityOpacity(0.46f);
+        m_acrylicController.TintOpacity(0.38f);
+        m_acrylicController.LuminosityOpacity(0.62f);
         m_acrylicController.FallbackColor(winrt::Windows::UI::ColorHelper::FromArgb(255, 10, 28, 60));
     }
 
@@ -233,13 +243,6 @@ void MainWindow::BuildUi() {
     m_navView.MenuItems().Append(m_settingsNavItem);
     m_navView.SelectedItem(clickerNav);
 
-    // Main scrollable body inside NavigationView (Fluent 2 20px page margins)
-    muxc::ScrollViewer bodyScroll;
-    bodyScroll.Padding({ 20, 8, 20, 20 });
-
-    muxc::StackPanel bodyStack;
-    bodyStack.Spacing(10);
-
     m_clickerView = std::make_unique<AutoClickerView>(
         m_config.clicker,
         m_dispatcher,
@@ -270,18 +273,19 @@ void MainWindow::BuildUi() {
             });
         });
 
-    // Lazy-construct MacroView and Settings panel only when the user opens those tabs
+    // Lazy-construct MacroView and Settings panel only when the user opens those tabs.
+    // Each view owns its own ScrollViewer so pinned action bars stay anchored at the bottom.
     m_tabHost = muxc::ContentPresenter();
+    m_tabHost.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+    m_tabHost.VerticalAlignment(mux::VerticalAlignment::Stretch);
     winrt::Microsoft::UI::Xaml::Media::Animation::TransitionCollection transitions;
     winrt::Microsoft::UI::Xaml::Media::Animation::ContentThemeTransition contentTransition;
     contentTransition.VerticalOffset(10.0);
     transitions.Append(contentTransition);
     m_tabHost.ContentTransitions(transitions);
     m_tabHost.Content(m_clickerView->Root());
-    bodyStack.Children().Append(m_tabHost);
 
-    bodyScroll.Content(bodyStack);
-    m_navView.Content(bodyScroll);
+    m_navView.Content(m_tabHost);
 
     m_navView.SelectionChanged([this](auto&&, muxc::NavigationViewSelectionChangedEventArgs const& args) {
         if (auto item = args.SelectedItem().try_as<muxc::NavigationViewItem>()) {
@@ -291,7 +295,7 @@ void MainWindow::BuildUi() {
                 m_tabHost.Content(m_macroView->Root());
             } else if (tag == L"settings") {
                 EnsureSettingsPanel();
-                m_tabHost.Content(m_settingsPanel);
+                m_tabHost.Content(m_settingsScroll);
             } else {
                 m_tabHost.Content(m_clickerView->Root());
             }
@@ -339,10 +343,13 @@ void MainWindow::EnsureMacroView() {
 }
 
 void MainWindow::EnsureSettingsPanel() {
-    if (m_settingsPanel) return;
+    if (m_settingsScroll) return;
     m_settingsPanel = muxc::StackPanel();
-    m_settingsPanel.Spacing(10);
+    m_settingsPanel.Spacing(14);
     BuildSharedSafetyExpanders(m_settingsPanel);
+    m_settingsScroll = muxc::ScrollViewer();
+    m_settingsScroll.Padding({ 20, 8, 20, 20 });
+    m_settingsScroll.Content(m_settingsPanel);
     UpdateHotkeyBadges();
     RefreshProfileList();
     RefreshAfkWindowList();
@@ -373,20 +380,19 @@ void MainWindow::SyncAntiAfkTimer() {
     }
     if (!m_config.safety.antiAfkEnabled || m_config.safety.targetHwnd == 0) return;
 
-    const int32_t sec = std::clamp(m_config.safety.antiAfkIntervalSec, 15, 3600);
+    const int32_t sec = std::clamp(m_config.safety.antiAfkIntervalSec, 1, 3600);
     m_antiAfkTimer = m_dispatcher.CreateTimer();
     if (!m_antiAfkTimer) return;
     m_antiAfkTimer.Interval(std::chrono::seconds(sec));
     m_antiAfkTimer.IsRepeating(true);
     m_antiAfkTimer.Tick([this](auto&&, auto&&) {
         const uint64_t hwndVal = m_config.safety.targetHwnd;
-        const bool briefFocus = m_config.safety.antiAfkBriefFocus;
         if (hwndVal == 0) return;
-        std::thread([hwndVal, briefFocus]() {
+        std::thread([hwndVal]() {
             InputSender::SendAntiAfkPulse(
                 reinterpret_cast<void*>(static_cast<uintptr_t>(hwndVal)),
                 VK_SPACE,
-                briefFocus);
+                false);
         }).detach();
     });
     m_antiAfkTimer.Start();
@@ -613,6 +619,13 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     muxc::StackPanel profBody;
     profBody.Spacing(10);
 
+    muxc::TextBlock profScope;
+    profScope.Text(L"Saves Auto Clicker speed, button, repeat, target & hotkeys. Macros are saved separately in the Macro tab.");
+    profScope.FontSize(11.5);
+    profScope.Opacity(0.65);
+    profScope.TextWrapping(mux::TextWrapping::Wrap);
+    profBody.Children().Append(profScope);
+
     // Row 1: Name + Save
     muxc::StackPanel saveRow;
     saveRow.Orientation(muxc::Orientation::Horizontal);
@@ -620,7 +633,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
 
     m_profileNameBox = muxc::TextBox();
     m_profileNameBox.PlaceholderText(L"Profile name...");
-    m_profileNameBox.Width(270);
+    m_profileNameBox.Width(340);
 
     muxc::Button saveProfBtn;
     saveProfBtn.Content(winrt::box_value(L"Save"));
@@ -645,7 +658,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
 
     m_profileCombo = muxc::ComboBox();
     m_profileCombo.PlaceholderText(L"Select saved profile...");
-    m_profileCombo.Width(270);
+    m_profileCombo.Width(340);
 
     muxc::Button loadProfBtn;
     loadProfBtn.Content(winrt::box_value(L"Load"));
@@ -709,7 +722,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
 
     m_targetWinCombo = muxc::ComboBox();
     m_targetWinCombo.PlaceholderText(L"Choose a window...");
-    m_targetWinCombo.Width(310);
+    m_targetWinCombo.Width(460);
     m_targetWinCombo.SelectionChanged([this](auto&&, auto&&) {
         int idx = m_targetWinCombo.SelectedIndex();
         if (idx >= 0 && idx < static_cast<int>(m_targetWindows.size())) {
@@ -732,12 +745,50 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
     winRow.Children().Append(refWinBtn);
     afkBody.Children().Append(winRow);
 
-    muxc::StackPanel togglesRow;
-    togglesRow.Orientation(muxc::Orientation::Horizontal);
-    togglesRow.Spacing(18);
+    // Consistent right-aligned toggle rows (matches Human-like timing in Auto Clicker & Macro)
+    auto makeToggleRow = [](const wchar_t* title, const wchar_t* subtitle, muxc::ToggleSwitch& toggle) {
+        muxc::Border card;
+        card.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(14, 255, 255, 255)));
+        card.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(20, 255, 255, 255)));
+        card.BorderThickness({ 1, 1, 1, 1 });
+        card.CornerRadius({ 8, 8, 8, 8 });
+        card.Padding({ 14, 10, 14, 10 });
+
+        muxc::Grid g;
+        muxc::ColumnDefinition c0, c1;
+        c0.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
+        c1.Width(mux::GridLengthHelper::Auto());
+        g.ColumnDefinitions().Append(c0);
+        g.ColumnDefinitions().Append(c1);
+
+        muxc::StackPanel textCol;
+        textCol.VerticalAlignment(mux::VerticalAlignment::Center);
+        textCol.Spacing(1);
+        muxc::TextBlock t;
+        t.Text(title);
+        t.FontSize(13.5);
+        muxc::TextBlock sub;
+        sub.Text(subtitle);
+        sub.FontSize(11.5);
+        sub.Opacity(0.62);
+        textCol.Children().Append(t);
+        textCol.Children().Append(sub);
+        muxc::Grid::SetColumn(textCol, 0);
+
+        toggle.OnContent(winrt::box_value(L"On"));
+        toggle.OffContent(winrt::box_value(L"Off"));
+        toggle.MinWidth(0);
+        toggle.VerticalAlignment(mux::VerticalAlignment::Center);
+        toggle.Margin({ 12, 0, 0, 0 });
+        muxc::Grid::SetColumn(toggle, 1);
+
+        g.Children().Append(textCol);
+        g.Children().Append(toggle);
+        card.Child(g);
+        return card;
+    };
 
     m_bgModeToggle = muxc::ToggleSwitch();
-    m_bgModeToggle.Header(winrt::box_value(L"Click in background"));
     m_bgModeToggle.IsOn(m_config.safety.backgroundWindowMode);
     m_bgModeToggle.Toggled([this](auto&&, auto&&) {
         m_config.safety.backgroundWindowMode = m_bgModeToggle.IsOn();
@@ -745,9 +796,12 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
         UpdateBgStatusBadge();
         SaveSession();
     });
+    afkBody.Children().Append(makeToggleRow(
+        L"Click in background",
+        L"Posts clicks directly to the target window without moving your mouse or stealing focus",
+        m_bgModeToggle));
 
     m_antiAfkToggle = muxc::ToggleSwitch();
-    m_antiAfkToggle.Header(winrt::box_value(L"Keep window active"));
     m_antiAfkToggle.IsOn(m_config.safety.antiAfkEnabled);
     m_antiAfkToggle.Toggled([this](auto&&, auto&&) {
         bool on = m_antiAfkToggle.IsOn();
@@ -759,43 +813,44 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
         UpdateBgStatusBadge();
         SaveSession();
     });
-
-    togglesRow.Children().Append(m_bgModeToggle);
-    togglesRow.Children().Append(m_antiAfkToggle);
-    afkBody.Children().Append(togglesRow);
+    afkBody.Children().Append(makeToggleRow(
+        L"Keep window active",
+        L"Sends zero-focus activity pulses to prevent idle timeouts while you use other apps",
+        m_antiAfkToggle));
 
     m_afkTimingRow = muxc::StackPanel();
     m_afkTimingRow.Orientation(muxc::Orientation::Horizontal);
     m_afkTimingRow.Spacing(14);
+    m_afkTimingRow.VerticalAlignment(mux::VerticalAlignment::Center);
     m_afkTimingRow.Visibility(m_config.safety.antiAfkEnabled ? mux::Visibility::Visible : mux::Visibility::Collapsed);
 
-    m_antiAfkMinBox = muxc::NumberBox();
-    m_antiAfkMinBox.Header(winrt::box_value(L"Every (minutes)"));
-    m_antiAfkMinBox.Minimum(1);
-    m_antiAfkMinBox.Maximum(60);
-    m_antiAfkMinBox.Width(135);
-    m_antiAfkMinBox.Value(std::clamp(m_config.safety.antiAfkIntervalSec / 60.0, 1.0, 60.0));
-    m_antiAfkMinBox.ValueChanged([this](auto&&, muxc::NumberBoxValueChangedEventArgs const& args) {
+    m_antiAfkSecBox = muxc::NumberBox();
+    m_antiAfkSecBox.Header(winrt::box_value(L"Keep-active interval (seconds)"));
+    m_antiAfkSecBox.Minimum(1);
+    m_antiAfkSecBox.Maximum(3600);
+    m_antiAfkSecBox.Width(190);
+    m_antiAfkSecBox.NumberFormatter(MakeDotDecimalFormatter());
+    m_antiAfkSecBox.Value(std::clamp(static_cast<double>(m_config.safety.antiAfkIntervalSec), 1.0, 3600.0));
+    m_antiAfkSecBox.ValueChanged([this](auto&&, muxc::NumberBoxValueChangedEventArgs const& args) {
         if (std::isnan(args.NewValue())) return;
-        m_config.safety.antiAfkIntervalSec = std::clamp(static_cast<int32_t>(std::llround(args.NewValue() * 60.0)), 60, 3600);
+        m_config.safety.antiAfkIntervalSec = std::clamp(static_cast<int32_t>(std::llround(args.NewValue())), 1, 3600);
         SyncAntiAfkTimer();
         SaveSession();
     });
 
-    m_antiAfkFocusToggle = muxc::ToggleSwitch();
-    m_antiAfkFocusToggle.Header(winrt::box_value(L"Briefly focus window if needed"));
-    m_antiAfkFocusToggle.IsOn(m_config.safety.antiAfkBriefFocus);
-    m_antiAfkFocusToggle.Toggled([this](auto&&, auto&&) {
-        m_config.safety.antiAfkBriefFocus = m_antiAfkFocusToggle.IsOn();
-        SaveSession();
-    });
+    muxc::TextBlock zeroFocusBadge;
+    zeroFocusBadge.Text(L"Zero-focus mode: never steals focus or interrupts active windows.");
+    zeroFocusBadge.FontSize(12);
+    zeroFocusBadge.Opacity(0.75);
+    zeroFocusBadge.VerticalAlignment(mux::VerticalAlignment::Bottom);
+    zeroFocusBadge.Margin({ 0, 0, 0, 8 });
 
-    m_afkTimingRow.Children().Append(m_antiAfkMinBox);
-    m_afkTimingRow.Children().Append(m_antiAfkFocusToggle);
+    m_afkTimingRow.Children().Append(m_antiAfkSecBox);
+    m_afkTimingRow.Children().Append(zeroFocusBadge);
     afkBody.Children().Append(m_afkTimingRow);
 
     muxc::TextBlock afkNote;
-    afkNote.Text(L"Click in background sends clicks directly to the chosen window so you can keep using your PC. Keep window active prevents idle timeouts.");
+    afkNote.Text(L"Click in background posts high-speed clicks directly to the target window without moving your mouse or stealing focus. Keep window active sends zero-focus activity pulses while you watch videos or use other apps.");
     afkNote.FontSize(11);
     afkNote.Opacity(0.65);
     afkNote.TextWrapping(mux::TextWrapping::Wrap);

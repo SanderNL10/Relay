@@ -46,12 +46,14 @@ private:
 
     bool m_syncing = false;
     bool m_capturingStepKey = false;
+    bool m_capturingKeySequence = false;
     uint32_t m_editVkCode = 'A';
+    uint32_t m_editModifiers = 0;
     EngineState m_state = EngineState::Idle;
     std::wstring m_recKeyLabel = L"F7";
     std::wstring m_playKeyLabel = L"F8";
 
-    winrt::Microsoft::UI::Xaml::Controls::StackPanel m_root{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Grid m_root{ nullptr };
 
     // Top bar + filters
     winrt::Microsoft::UI::Xaml::Controls::Button m_recordBtn{ nullptr };
@@ -64,9 +66,11 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::CheckBox m_filterMoves{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::CheckBox m_filterDelays{ nullptr };
 
-    // Timeline + context-aware inline editor
+    // Timeline + manual sequence builder + context-aware inline editor
     winrt::Microsoft::UI::Xaml::Controls::ListView m_stepList{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::TextBlock m_emptyHint{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Button m_captureSeqBtn{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock m_captureSeqHint{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Button m_copyBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Button m_upBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Button m_downBtn{ nullptr };

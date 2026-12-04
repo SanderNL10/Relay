@@ -109,10 +109,10 @@ muxc::Border MakeSurfaceCard(mux::UIElement const& child) {
 muxc::TextBlock MakeSectionHeader(const wchar_t* text) {
     muxc::TextBlock tb;
     tb.Text(text);
-    tb.FontSize(13);
+    tb.FontSize(12.5);
     tb.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
-    tb.Opacity(0.75);
-    tb.Margin({ 2, 4, 0, 2 });
+    tb.Foreground(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(225, 184, 216, 248)));
+    tb.Margin({ 2, 2, 0, 4 });
     return tb;
 }
 
@@ -123,6 +123,7 @@ muxc::NumberBox MakeCompactNum(const wchar_t* placeholder, double minV, double m
     nb.Maximum(maxV);
     nb.SmallChange(step);
     nb.Width(width);
+    nb.NumberFormatter(MakeDotDecimalFormatter());
     nb.SpinButtonPlacementMode(muxc::NumberBoxSpinButtonPlacementMode::Hidden);
     return nb;
 }
@@ -146,6 +147,7 @@ AutoClickerView::AutoClickerView(
 
 AutoClickerView::~AutoClickerView() {
     *m_alive = false;
+    m_benchCancel->store(true, std::memory_order_release);
 }
 
 mux::UIElement AutoClickerView::Root() const {
@@ -153,24 +155,35 @@ mux::UIElement AutoClickerView::Root() const {
 }
 
 void AutoClickerView::BuildUi() {
-    m_root = muxc::StackPanel();
-    m_root.Spacing(14);
+    m_root = muxc::Grid();
+    muxc::RowDefinition bodyRow, footerRow;
+    bodyRow.Height(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
+    footerRow.Height(mux::GridLengthHelper::Auto());
+    m_root.RowDefinitions().Append(bodyRow);
+    m_root.RowDefinitions().Append(footerRow);
+
+    muxc::ScrollViewer scroll;
+    scroll.Padding({ 20, 6, 20, 12 });
+    muxc::Grid::SetRow(scroll, 0);
+
+    muxc::StackPanel contentStack;
+    contentStack.Spacing(14);
 
     {
         muxc::StackPanel section;
-        section.Spacing(4);
+        section.Spacing(6);
         section.Children().Append(MakeSectionHeader(L"Click speed"));
 
         muxc::StackPanel cardBody;
-        cardBody.Spacing(10);
+        cardBody.Spacing(8);
 
-        // Simple default row: Clicks/sec + 4 plain presets
+        // Primary speed row: Clicks/sec (decimal-capable) + presets + CPU Power Test
         muxc::StackPanel simpleRow;
         simpleRow.Orientation(muxc::Orientation::Horizontal);
         simpleRow.Spacing(8);
         simpleRow.VerticalAlignment(mux::VerticalAlignment::Center);
 
-        m_cpsBox = MakeCompactNum(L"10", 0.01, 10000, 1, 78);
+        m_cpsBox = MakeCompactNum(L"10", 0.01, 10000, 0.1, 86);
         m_cpsBox.ValueChanged([this](muxc::NumberBox const&, muxc::NumberBoxValueChangedEventArgs const& args) {
             if (m_syncing || std::isnan(args.NewValue()) || args.NewValue() <= 0.0) return;
             m_config.intervalMs = std::clamp(1000.0 / args.NewValue(), kMinIntervalMs, kMaxIntervalMs);
@@ -210,10 +223,74 @@ void AutoClickerView::BuildUi() {
             simpleRow.Children().Append(b);
         }
 
+        m_recommendCapBtn = muxc::Button();
+        m_recommendCapBtn.Content(winrt::box_value(L"CPU Power Test"));
+        m_recommendCapBtn.FontSize(12);
+        m_recommendCapBtn.Padding({ 11, 5, 11, 5 });
+        m_recommendCapBtn.CornerRadius({ 6, 6, 6, 6 });
+        m_recommendCapBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(42, 76, 194, 255)));
+        m_recommendCapBtn.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(80, 76, 194, 255)));
+        m_recommendCapBtn.Click([this](auto&&, auto&&) {
+            m_recommendCapBtn.IsEnabled(false);
+            m_recommendCapBtn.Content(winrt::box_value(L"Testing CPU..."));
+            m_recommendHint.Text(L"Running CPU power test to determine optimal stable speed... 2.5s left");
+            m_recommendHint.Visibility(mux::Visibility::Visible);
+            m_benchCancel->store(false, std::memory_order_release);
+            auto alive = m_alive;
+            auto cancel = m_benchCancel;
+            std::thread([this, alive, cancel]() {
+                auto res = HighResTimer::BenchmarkRecommendedCps(
+                    [this, alive](double remainingSec, const wchar_t*) {
+                        m_dispatcher.TryEnqueue([this, alive, remainingSec]() {
+                            if (!*alive) return;
+                            wchar_t status[160]{};
+                            swprintf_s(status,
+                                L"Running CPU power test to determine optimal stable speed... %.1fs left",
+                                remainingSec);
+                            m_recommendHint.Text(status);
+                        });
+                    },
+                    cancel.get());
+                m_dispatcher.TryEnqueue([this, alive, res]() {
+                    if (!*alive) return;
+                    m_recommendCapBtn.Content(winrt::box_value(L"CPU Power Test"));
+                    m_recommendCapBtn.IsEnabled(true);
+                    if (res.cancelled) return;
+                    m_config.maxCpsCap = res.recommendedCps;
+                    m_config.intervalMs = 1000.0 / res.recommendedCps;
+                    m_syncing = true;
+                    if (m_maxCapBox) m_maxCapBox.Value(res.recommendedCps);
+                    SyncIntervalFieldsFromMs();
+                    m_syncing = false;
+                    wchar_t hint[192]{};
+                    swprintf_s(hint,
+                        L"Recommended: %.1f CPS  (%uC/%uT \u00B7 %.2f ms timer jitter \u00B7 %.0f%% CPU load)",
+                        res.recommendedCps, res.physicalCores, res.logicalCores, res.avgJitterMs, res.cpuLoadPercent);
+                    m_recommendHint.Text(hint);
+                    m_recommendHint.Visibility(mux::Visibility::Visible);
+                    NotifyConfigChanged();
+                });
+            }).detach();
+        });
+        simpleRow.Children().Append(m_recommendCapBtn);
+
         cardBody.Children().Append(simpleRow);
+
+        m_recommendHint = muxc::TextBlock();
+        m_recommendHint.FontSize(11.5);
+        m_recommendHint.Opacity(0.75);
+        m_recommendHint.Visibility(mux::Visibility::Collapsed);
+        cardBody.Children().Append(m_recommendHint);
+
+        m_capWarningText = muxc::TextBlock();
+        m_capWarningText.FontSize(11.5);
+        m_capWarningText.Foreground(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, 251, 191, 36)));
+        m_capWarningText.Visibility(mux::Visibility::Collapsed);
+        cardBody.Children().Append(m_capWarningText);
+
         section.Children().Append(MakeSurfaceCard(cardBody));
 
-        // Advanced speed expander: exact h/m/s/ms interval + speed cap + CPU test
+        // Advanced speed expander: exact h/m/s/ms interval + speed cap
         m_precisionExp = muxc::Expander();
         m_precisionExp.Header(winrt::box_value(L"Precision interval & speed cap"));
         m_precisionExp.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
@@ -255,20 +332,14 @@ void AutoClickerView::BuildUi() {
         m_secondsBox.ValueChanged(onHms);
         m_msBox.ValueChanged(onHms);
 
-        advBody.Children().Append(row);
-
-        muxc::StackPanel capRow;
-        capRow.Orientation(muxc::Orientation::Horizontal);
-        capRow.Spacing(8);
-        capRow.VerticalAlignment(mux::VerticalAlignment::Center);
-
         muxc::TextBlock capLbl;
         capLbl.Text(L"Speed cap:");
         capLbl.FontSize(12);
         capLbl.Opacity(0.7);
+        capLbl.Margin({ 14, 0, 4, 0 });
         capLbl.VerticalAlignment(mux::VerticalAlignment::Center);
 
-        m_maxCapBox = MakeCompactNum(L"Off", 0, 5000, 10, 74);
+        m_maxCapBox = MakeCompactNum(L"Off", 0, 5000, 0.1, 82);
         m_maxCapBox.ValueChanged([this](auto&&, muxc::NumberBoxValueChangedEventArgs const& args) {
             if (m_syncing) return;
             if (std::isnan(args.NewValue()) || args.NewValue() <= 0.0) {
@@ -280,61 +351,24 @@ void AutoClickerView::BuildUi() {
         });
 
         muxc::TextBlock capUnit;
-        capUnit.Text(L"clicks/s");
+        capUnit.Text(L"CPS");
         capUnit.FontSize(12);
         capUnit.Opacity(0.6);
         capUnit.VerticalAlignment(mux::VerticalAlignment::Center);
 
-        m_recommendCapBtn = muxc::Button();
-        m_recommendCapBtn.Content(winrt::box_value(L"Auto-test PC"));
-        m_recommendCapBtn.FontSize(11);
-        m_recommendCapBtn.Padding({ 10, 4, 10, 4 });
-        m_recommendCapBtn.CornerRadius({ 6, 6, 6, 6 });
-        m_recommendCapBtn.Click([this](auto&&, auto&&) {
-            m_recommendCapBtn.IsEnabled(false);
-            m_recommendCapBtn.Content(winrt::box_value(L"Testing..."));
-            auto alive = m_alive;
-            std::thread([this, alive]() {
-                auto res = HighResTimer::BenchmarkRecommendedCps();
-                m_dispatcher.TryEnqueue([this, alive, res]() {
-                    if (!*alive) return;
-                    m_config.maxCpsCap = res.recommendedCps;
-                    m_config.intervalMs = 1000.0 / res.recommendedCps;
-                    m_syncing = true;
-                    m_maxCapBox.Value(res.recommendedCps);
-                    SyncIntervalFieldsFromMs();
-                    m_syncing = false;
-                    m_recommendCapBtn.Content(winrt::box_value(L"Auto-test PC"));
-                    m_recommendCapBtn.IsEnabled(true);
-                    wchar_t hint[128]{};
-                    swprintf_s(hint, L"Recommended: %.0f/s (%u cores, %.1f GHz)",
-                        res.recommendedCps, res.physicalCores, res.maxGhz);
-                    m_recommendHint.Text(hint);
-                    NotifyConfigChanged();
-                });
-            }).detach();
-        });
-
-        m_recommendHint = muxc::TextBlock();
-        m_recommendHint.FontSize(11);
-        m_recommendHint.Opacity(0.6);
-        m_recommendHint.VerticalAlignment(mux::VerticalAlignment::Center);
-
-        capRow.Children().Append(capLbl);
-        capRow.Children().Append(m_maxCapBox);
-        capRow.Children().Append(capUnit);
-        capRow.Children().Append(m_recommendCapBtn);
-        capRow.Children().Append(m_recommendHint);
-        advBody.Children().Append(capRow);
+        row.Children().Append(capLbl);
+        row.Children().Append(m_maxCapBox);
+        row.Children().Append(capUnit);
+        advBody.Children().Append(row);
 
         m_precisionExp.Content(advBody);
         section.Children().Append(m_precisionExp);
-        m_root.Children().Append(section);
+        contentStack.Children().Append(section);
     }
 
     {
         muxc::StackPanel section;
-        section.Spacing(4);
+        section.Spacing(6);
         section.Children().Append(MakeSectionHeader(L"Options"));
 
         muxc::StackPanel btnTypeRow;
@@ -580,26 +614,37 @@ void AutoClickerView::BuildUi() {
         more.Content(moreRow);
         section.Children().Append(more);
 
-        m_root.Children().Append(section);
+        contentStack.Children().Append(section);
     }
 
-    // Pre-flight summary right above Start/Stop
-    m_summaryText = muxc::TextBlock();
-    m_summaryText.FontSize(12);
-    m_summaryText.Opacity(0.72);
-    m_summaryText.HorizontalAlignment(mux::HorizontalAlignment::Center);
-    m_root.Children().Append(m_summaryText);
+    scroll.Content(contentStack);
+    m_root.Children().Append(scroll);
 
+    // Pinned bottom action bar (never scrolls out of view)
     {
+        muxc::Border footerCard;
+        footerCard.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(145, 9, 25, 51)));
+        footerCard.BorderBrush(SurfaceStrokeBrush());
+        footerCard.BorderThickness({ 0, 1, 0, 0 });
+        footerCard.Padding({ 20, 10, 20, 14 });
+        muxc::Grid::SetRow(footerCard, 1);
+
+        muxc::StackPanel footerStack;
+        footerStack.Spacing(8);
+
+        m_summaryText = muxc::TextBlock();
+        m_summaryText.FontSize(12);
+        m_summaryText.Opacity(0.78);
+        m_summaryText.HorizontalAlignment(mux::HorizontalAlignment::Center);
+        footerStack.Children().Append(m_summaryText);
+
         muxc::Grid bar;
         bar.ColumnSpacing(8);
-        muxc::ColumnDefinition b0, b1, b2;
+        muxc::ColumnDefinition b0, b1;
         b0.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
-        b1.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
-        b2.Width(mux::GridLengthHelper::Auto());
+        b1.Width(mux::GridLengthHelper::Auto());
         bar.ColumnDefinitions().Append(b0);
         bar.ColumnDefinitions().Append(b1);
-        bar.ColumnDefinitions().Append(b2);
 
         m_startBtn = muxc::Button();
         m_startBtn.Content(winrt::box_value(L"Start (" + m_hotkeyLabel + L")"));
@@ -613,22 +658,9 @@ void AutoClickerView::BuildUi() {
         m_startBtn.Click([this](auto&&, auto&&) { if (m_onStartStopClicked) m_onStartStopClicked(); });
         muxc::Grid::SetColumn(m_startBtn, 0);
 
-        m_stopBtn = muxc::Button();
-        m_stopBtn.Content(winrt::box_value(L"Stop (" + m_hotkeyLabel + L")"));
-        m_stopBtn.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-        m_stopBtn.Padding({ 0, 11, 0, 11 });
-        m_stopBtn.FontSize(14);
-        m_stopBtn.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
-        m_stopBtn.CornerRadius({ 8, 8, 8, 8 });
-        m_stopBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(24, 255, 255, 255)));
-        m_stopBtn.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(30, 255, 255, 255)));
-        m_stopBtn.IsEnabled(false);
-        m_stopBtn.Click([this](auto&&, auto&&) { if (m_onStartStopClicked) m_onStartStopClicked(); });
-        muxc::Grid::SetColumn(m_stopBtn, 1);
-
         m_hotkeyBtn = muxc::Button();
         m_hotkeyBtn.Content(winrt::box_value(L"Hotkey"));
-        m_hotkeyBtn.Padding({ 18, 11, 18, 11 });
+        m_hotkeyBtn.Padding({ 20, 11, 20, 11 });
         m_hotkeyBtn.FontSize(14);
         m_hotkeyBtn.CornerRadius({ 8, 8, 8, 8 });
         m_hotkeyBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(18, 255, 255, 255)));
@@ -643,21 +675,22 @@ void AutoClickerView::BuildUi() {
                 m_hotkeyBtn.Content(winrt::box_value(L"Hotkey"));
             });
         });
-        muxc::Grid::SetColumn(m_hotkeyBtn, 2);
+        muxc::Grid::SetColumn(m_hotkeyBtn, 1);
 
         bar.Children().Append(m_startBtn);
-        bar.Children().Append(m_stopBtn);
         bar.Children().Append(m_hotkeyBtn);
-        m_root.Children().Append(bar);
-    }
+        footerStack.Children().Append(bar);
 
-    // Quiet footer stat line
-    m_liveStatsText = muxc::TextBlock();
-    m_liveStatsText.Text(L"0 clicks  \u2022  0.0 CPS");
-    m_liveStatsText.FontSize(12);
-    m_liveStatsText.Opacity(0.55);
-    m_liveStatsText.HorizontalAlignment(mux::HorizontalAlignment::Center);
-    m_root.Children().Append(m_liveStatsText);
+        m_liveStatsText = muxc::TextBlock();
+        m_liveStatsText.Text(L"0 clicks  \u2022  0.0 CPS");
+        m_liveStatsText.FontSize(12);
+        m_liveStatsText.Opacity(0.6);
+        m_liveStatsText.HorizontalAlignment(mux::HorizontalAlignment::Center);
+        footerStack.Children().Append(m_liveStatsText);
+
+        footerCard.Child(footerStack);
+        m_root.Children().Append(footerCard);
+    }
 }
 
 void AutoClickerView::SyncFromConfig() {
@@ -760,8 +793,9 @@ void AutoClickerView::RefreshMultiPointList() {
 
 void AutoClickerView::SetStartStopHotkeyText(const std::wstring& hotkeyText) {
     m_hotkeyLabel = hotkeyText.empty() ? L"Unbound" : hotkeyText;
-    if (m_startBtn) m_startBtn.Content(winrt::box_value(L"Start (" + m_hotkeyLabel + L")"));
-    if (m_stopBtn) m_stopBtn.Content(winrt::box_value(L"Stop (" + m_hotkeyLabel + L")"));
+    if (m_startBtn) {
+        m_startBtn.Content(winrt::box_value((m_lastActive ? L"Stop (" : L"Start (") + m_hotkeyLabel + L")"));
+    }
     UpdateSummary();
 }
 
@@ -772,14 +806,41 @@ void AutoClickerView::UpdateSummary() {
     int bi = std::clamp(static_cast<int>(m_config.button), 0, 4);
     int ai = std::clamp(static_cast<int>(m_config.action), 0, 3);
 
-    wchar_t speedBuf[48]{};
-    if (m_config.intervalMs <= 0.0) {
+    auto fmtCps = [](double v, wchar_t* out, size_t n) {
+        if (std::abs(v - std::round(v)) < 0.05) swprintf_s(out, n, L"%.0f CPS", v);
+        else swprintf_s(out, n, L"%.1f CPS", v);
+    };
+
+    const bool hasCap = m_config.maxCpsCap > 0.0;
+    const double targetCps = (m_config.intervalMs > 0.0) ? (1000.0 / m_config.intervalMs) : 0.0;
+    const bool isCapped = hasCap && (m_config.intervalMs <= 0.0 || targetCps > m_config.maxCpsCap + 0.05);
+
+    wchar_t speedBuf[64]{};
+    if (isCapped) {
+        wchar_t capStr[32]{};
+        fmtCps(m_config.maxCpsCap, capStr, std::size(capStr));
+        swprintf_s(speedBuf, L"%s (capped)", capStr);
+    } else if (m_config.intervalMs <= 0.0) {
         wcscpy_s(speedBuf, L"Max speed");
     } else if (m_config.intervalMs >= 1000.0) {
         swprintf_s(speedBuf, L"Every %.1fs", m_config.intervalMs / 1000.0);
     } else {
-        double cps = 1000.0 / m_config.intervalMs;
-        swprintf_s(speedBuf, L"%.0f/sec", cps);
+        fmtCps(targetCps, speedBuf, std::size(speedBuf));
+    }
+
+    if (m_capWarningText) {
+        if (isCapped) {
+            wchar_t warn[128]{};
+            if (m_config.intervalMs <= 0.0) {
+                swprintf_s(warn, L"Speed cap active: runtime rate limited to %.1f CPS.", m_config.maxCpsCap);
+            } else {
+                swprintf_s(warn, L"Speed cap active: running at %.1f CPS instead of %.1f CPS.", m_config.maxCpsCap, targetCps);
+            }
+            m_capWarningText.Text(warn);
+            m_capWarningText.Visibility(mux::Visibility::Visible);
+        } else {
+            m_capWarningText.Visibility(mux::Visibility::Collapsed);
+        }
     }
 
     std::wstring target;
@@ -806,12 +867,14 @@ void AutoClickerView::UpdateSummary() {
 }
 
 void AutoClickerView::UpdateLiveStats(const LiveStats& stats) {
-    if (!m_startBtn || !m_stopBtn || !m_liveStatsText) return;
+    if (!m_startBtn || !m_liveStatsText) return;
     const bool active = stats.state == EngineState::Clicking || stats.state == EngineState::Countdown || stats.state == EngineState::PausedFocus;
     if (active != m_lastActive) {
         m_lastActive = active;
-        m_startBtn.IsEnabled(!active);
-        m_stopBtn.IsEnabled(active);
+        m_startBtn.Content(winrt::box_value((active ? L"Stop (" : L"Start (") + m_hotkeyLabel + L")"));
+        m_startBtn.Background(muxm::SolidColorBrush(active
+            ? winrt::Windows::UI::ColorHelper::FromArgb(235, 210, 45, 45)
+            : winrt::Windows::UI::ColorHelper::FromArgb(255, 26, 133, 214)));
     }
 
     if (stats.state == EngineState::Countdown) {

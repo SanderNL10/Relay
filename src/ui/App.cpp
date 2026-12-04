@@ -37,6 +37,10 @@ constexpr wchar_t kEmbeddedBlueGlassTheme[] = LR"XAML(
     <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent"/>
     <SolidColorBrush x:Key="NavigationViewTopPaneBackground" Color="Transparent"/>
     <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent"/>
+    <Style TargetType="ToggleSwitch">
+        <Setter Property="OnContent" Value="On"/>
+        <Setter Property="OffContent" Value="Off"/>
+    </Style>
 </ResourceDictionary>
 )XAML";
 
