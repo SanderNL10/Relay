@@ -1,16 +1,19 @@
 Copyright (c) 2026 SanderNL10. All Rights Reserved.
 
-Source-Available Personal Use License
+Source-Available Personal Use License (Non-Commercial)
 
-Permission is granted to view the source code and to download, compile, and run
-this software for personal, non-commercial use only.
+Permission is hereby granted, free of charge, to any individual to view,
+download, modify, compile, and run this software and its source code strictly
+for personal, non-commercial use.
 
-You may NOT, without prior written permission from the copyright holder:
-- Redistribute, re-upload, or rebrand compiled binaries or source code.
-- Sell, monetize, bundle, or use this software (in whole or in part) in any
-  commercial product or service.
-- Remove or alter this copyright notice or attribution.
+Restrictions — You may NOT, without prior written permission from the copyright holder:
+- Use this software or any modified version for business, enterprise, or commercial purposes.
+- Sell, license, monetize, or bundle this software (in whole or in part) in any paid or commercial product or service.
+- Redistribute, re-upload, publish, or rebrand compiled binaries, source code, or modified versions.
+- Remove or alter this copyright notice or license text.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
-DAMAGES, OR OTHER LIABILITY ARISING FROM THE USE OF THIS SOFTWARE.
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING
+FROM THE USE OF THIS SOFTWARE.

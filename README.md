@@ -19,7 +19,7 @@
     <a href="https://www.virustotal.com/gui/file/c92e06180a6abd5957c80d904b1cec1dbeef875b1b1e8b9b3d8c9b2adbb5f8e7"><img src="https://img.shields.io/badge/VirusTotal-68%2F69_clean-16a34a?style=flat-square&logo=virustotal&logoColor=white" alt="VirusTotal" /></a>
     <img src="https://img.shields.io/badge/Windows-10_%2F_11_(x64)-0078D6?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Portable-~1.5_MB-0F6CBD?style=flat-square&logo=cplusplus&logoColor=white" alt="Portable 1.5 MB" />
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-All_Rights_Reserved-4b5563?style=flat-square" alt="License" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-Personal_Use_Only-4b5563?style=flat-square" alt="License" /></a>
   </p>
 
   <p>
@@ -153,4 +153,4 @@ start.bat
 
 ## License
 
-Copyright &copy; 2026 SanderNL10. All rights reserved. Free for personal use; redistribution, rebranding, or commercial use is prohibited without written permission. See [LICENSE](LICENSE).
+Copyright &copy; 2026 SanderNL10. All rights reserved. Free to use and modify the source code for personal, non-commercial use only; business/commercial use, selling, rebranding, or redistribution is prohibited without written permission. See [LICENSE](LICENSE).
