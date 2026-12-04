@@ -186,7 +186,15 @@ void AutoClickerView::BuildUi() {
         m_cpsBox = MakeCompactNum(L"10", 0.01, 10000, 0.1, 86);
         m_cpsBox.ValueChanged([this](muxc::NumberBox const&, muxc::NumberBoxValueChangedEventArgs const& args) {
             if (m_syncing || std::isnan(args.NewValue()) || args.NewValue() <= 0.0) return;
-            m_config.intervalMs = std::clamp(1000.0 / args.NewValue(), kMinIntervalMs, kMaxIntervalMs);
+            const double manualCps = args.NewValue();
+            m_config.intervalMs = std::clamp(1000.0 / manualCps, kMinIntervalMs, kMaxIntervalMs);
+            // Manual speed input always overrides any lower speed cap
+            if (m_config.maxCpsCap > 0.0 && manualCps > m_config.maxCpsCap) {
+                m_config.maxCpsCap = 0.0;
+                m_syncing = true;
+                if (m_maxCapBox) m_maxCapBox.Value(std::numeric_limits<double>::quiet_NaN());
+                m_syncing = false;
+            }
             m_syncing = true;
             SyncIntervalFieldsFromMs();
             m_syncing = false;
@@ -215,7 +223,13 @@ void AutoClickerView::BuildUi() {
             b.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(22, 255, 255, 255)));
             b.Click([this, cps = p.cps](auto&&, auto&&) {
                 m_config.intervalMs = 1000.0 / static_cast<double>(cps);
+                if (m_config.maxCpsCap > 0.0 && static_cast<double>(cps) > m_config.maxCpsCap) {
+                    m_config.maxCpsCap = 0.0;
+                }
                 m_syncing = true;
+                if (m_maxCapBox && m_config.maxCpsCap <= 0.0) {
+                    m_maxCapBox.Value(std::numeric_limits<double>::quiet_NaN());
+                }
                 SyncIntervalFieldsFromMs();
                 m_syncing = false;
                 NotifyConfigChanged();
@@ -233,7 +247,7 @@ void AutoClickerView::BuildUi() {
         m_recommendCapBtn.Click([this](auto&&, auto&&) {
             m_recommendCapBtn.IsEnabled(false);
             m_recommendCapBtn.Content(winrt::box_value(L"Testing CPU..."));
-            m_recommendHint.Text(L"Running CPU power test to determine optimal stable speed... 2.5s left");
+            m_recommendHint.Text(L"Running CPU power test (close heavy apps for best accuracy)... 2.5s left");
             m_recommendHint.Visibility(mux::Visibility::Visible);
             m_benchCancel->store(false, std::memory_order_release);
             auto alive = m_alive;
@@ -243,9 +257,9 @@ void AutoClickerView::BuildUi() {
                     [this, alive](double remainingSec, const wchar_t*) {
                         m_dispatcher.TryEnqueue([this, alive, remainingSec]() {
                             if (!*alive) return;
-                            wchar_t status[160]{};
+                            wchar_t status[192]{};
                             swprintf_s(status,
-                                L"Running CPU power test to determine optimal stable speed... %.1fs left",
+                                L"Running CPU power test (close heavy apps for best accuracy)... %.1fs left",
                                 remainingSec);
                             m_recommendHint.Text(status);
                         });
@@ -256,16 +270,23 @@ void AutoClickerView::BuildUi() {
                     m_recommendCapBtn.Content(winrt::box_value(L"CPU Power Test"));
                     m_recommendCapBtn.IsEnabled(true);
                     if (res.cancelled) return;
-                    m_config.maxCpsCap = res.recommendedCps;
+                    // Recommended sets optimal speed directly without locking a speed cap
+                    m_config.maxCpsCap = 0.0;
                     m_config.intervalMs = 1000.0 / res.recommendedCps;
                     m_syncing = true;
-                    if (m_maxCapBox) m_maxCapBox.Value(res.recommendedCps);
+                    if (m_maxCapBox) m_maxCapBox.Value(std::numeric_limits<double>::quiet_NaN());
                     SyncIntervalFieldsFromMs();
                     m_syncing = false;
-                    wchar_t hint[192]{};
-                    swprintf_s(hint,
-                        L"Recommended: %.1f CPS  (%uC/%uT \u00B7 %.2f ms timer jitter \u00B7 %.0f%% CPU load)",
-                        res.recommendedCps, res.physicalCores, res.logicalCores, res.avgJitterMs, res.cpuLoadPercent);
+                    wchar_t hint[256]{};
+                    if (res.cpuLoadPercent >= 25.0) {
+                        swprintf_s(hint,
+                            L"Recommended: %.1f CPS  (%uC/%uT \u00B7 %.0f%% CPU load \u2014 close heavy apps & re-test for true max speed)",
+                            res.recommendedCps, res.physicalCores, res.logicalCores, res.cpuLoadPercent);
+                    } else {
+                        swprintf_s(hint,
+                            L"Recommended: %.1f CPS  (%uC/%uT \u00B7 %.2f ms jitter \u00B7 %.0f%% load) \u2014 type any speed to override",
+                            res.recommendedCps, res.physicalCores, res.logicalCores, res.avgJitterMs, res.cpuLoadPercent);
+                    }
                     m_recommendHint.Text(hint);
                     m_recommendHint.Visibility(mux::Visibility::Visible);
                     NotifyConfigChanged();
@@ -277,9 +298,10 @@ void AutoClickerView::BuildUi() {
         cardBody.Children().Append(simpleRow);
 
         m_recommendHint = muxc::TextBlock();
+        m_recommendHint.Text(L"Tip: Close CPU-intensive apps or games before running CPU Power Test for the best recommendation.");
         m_recommendHint.FontSize(11.5);
-        m_recommendHint.Opacity(0.75);
-        m_recommendHint.Visibility(mux::Visibility::Collapsed);
+        m_recommendHint.Opacity(0.68);
+        m_recommendHint.TextWrapping(mux::TextWrapping::Wrap);
         cardBody.Children().Append(m_recommendHint);
 
         m_capWarningText = muxc::TextBlock();
@@ -757,7 +779,13 @@ void AutoClickerView::ApplyHmsToConfig() {
     double ms = std::isnan(m_msBox.Value()) ? 0.0 : std::max(0.0, m_msBox.Value());
     double total = ((h * 3600.0) + (m * 60.0) + s) * 1000.0 + ms;
     m_config.intervalMs = std::clamp(total, 0.0, kMaxIntervalMs);
+    if (m_config.maxCpsCap > 0.0 && (m_config.intervalMs <= 0.0 || (1000.0 / m_config.intervalMs) > m_config.maxCpsCap)) {
+        m_config.maxCpsCap = 0.0;
+    }
     m_syncing = true;
+    if (m_maxCapBox && m_config.maxCpsCap <= 0.0) {
+        m_maxCapBox.Value(std::numeric_limits<double>::quiet_NaN());
+    }
     if (m_config.intervalMs <= 0.0) {
         m_cpsBox.Value(std::numeric_limits<double>::quiet_NaN());
         m_cpsBox.PlaceholderText(L"Max");
@@ -866,15 +894,28 @@ void AutoClickerView::UpdateSummary() {
         L"  \u00B7  " + speedBuf + L"  \u00B7  " + target + L"  \u00B7  " + rep);
 }
 
+void AutoClickerView::ApplyAccentPreset(int32_t presetIdx) {
+    m_accentPreset = presetIdx;
+    const auto& p = GetThemePalette(presetIdx);
+    if (m_recommendCapBtn) {
+        m_recommendCapBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(44, p.light.r, p.light.g, p.light.b)));
+        m_recommendCapBtn.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(88, p.light.r, p.light.g, p.light.b)));
+    }
+    if (m_startBtn && !m_lastActive) {
+        m_startBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, p.accent.r, p.accent.g, p.accent.b)));
+    }
+}
+
 void AutoClickerView::UpdateLiveStats(const LiveStats& stats) {
     if (!m_startBtn || !m_liveStatsText) return;
     const bool active = stats.state == EngineState::Clicking || stats.state == EngineState::Countdown || stats.state == EngineState::PausedFocus;
     if (active != m_lastActive) {
         m_lastActive = active;
+        const auto& p = GetThemePalette(m_accentPreset);
         m_startBtn.Content(winrt::box_value((active ? L"Stop (" : L"Start (") + m_hotkeyLabel + L")"));
         m_startBtn.Background(muxm::SolidColorBrush(active
             ? winrt::Windows::UI::ColorHelper::FromArgb(235, 210, 45, 45)
-            : winrt::Windows::UI::ColorHelper::FromArgb(255, 26, 133, 214)));
+            : winrt::Windows::UI::ColorHelper::FromArgb(255, p.accent.r, p.accent.g, p.accent.b)));
     }
 
     if (stats.state == EngineState::Countdown) {

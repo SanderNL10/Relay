@@ -22,6 +22,7 @@ public:
     void SyncFromConfig();
     void UpdateLiveStats(const LiveStats& stats);
     void SetStartStopHotkeyText(const std::wstring& hotkeyText);
+    void ApplyAccentPreset(int32_t presetIdx);
 
 private:
     void BuildUi();
@@ -42,6 +43,7 @@ private:
     std::shared_ptr<std::atomic<bool>> m_benchCancel = std::make_shared<std::atomic<bool>>(false);
     bool m_syncing = false;
     bool m_lastActive = false;
+    int32_t m_accentPreset = 0;
     uint64_t m_lastDisplayedClicks = UINT64_MAX;
     int32_t m_lastDisplayedCountdown = -1;
 

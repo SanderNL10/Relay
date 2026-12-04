@@ -948,6 +948,14 @@ JsonValue ToJson(const SafetyConfig& s) {
     obj.emplace_back("minimizeToTray", s.minimizeToTray);
     obj.emplace_back("miniHudEnabled", s.miniHudEnabled);
     obj.emplace_back("themeMode", s.themeMode);
+    obj.emplace_back("accentPreset", s.accentPreset);
+    obj.emplace_back("hudCompact", s.hudCompact);
+    obj.emplace_back("hudShowStatus", s.hudShowStatus);
+    obj.emplace_back("hudShowClicks", s.hudShowClicks);
+    obj.emplace_back("hudShowCps", s.hudShowCps);
+    obj.emplace_back("hudShowStartStop", s.hudShowStartStop);
+    obj.emplace_back("hudShowRecord", s.hudShowRecord);
+    obj.emplace_back("hudShowOpen", s.hudShowOpen);
     return obj;
 }
 
@@ -972,6 +980,14 @@ SafetyConfig SafetyFromJson(const JsonObject& obj) {
     s.minimizeToTray = GetBool(obj, "minimizeToTray", s.minimizeToTray);
     s.miniHudEnabled = GetBool(obj, "miniHudEnabled", s.miniHudEnabled);
     s.themeMode = GetInt32(obj, "themeMode", s.themeMode);
+    s.accentPreset = std::clamp(GetInt32(obj, "accentPreset", 0), 0, kThemePresetCount - 1);
+    s.hudCompact = GetBool(obj, "hudCompact", s.hudCompact);
+    s.hudShowStatus = GetBool(obj, "hudShowStatus", s.hudShowStatus);
+    s.hudShowClicks = GetBool(obj, "hudShowClicks", s.hudShowClicks);
+    s.hudShowCps = GetBool(obj, "hudShowCps", s.hudShowCps);
+    s.hudShowStartStop = GetBool(obj, "hudShowStartStop", s.hudShowStartStop);
+    s.hudShowRecord = GetBool(obj, "hudShowRecord", s.hudShowRecord);
+    s.hudShowOpen = GetBool(obj, "hudShowOpen", s.hudShowOpen);
     return s;
 }
 

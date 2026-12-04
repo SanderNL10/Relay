@@ -764,6 +764,17 @@ void MacroView::SetHotkeyTexts(const std::wstring& recKey, const std::wstring& p
     UpdateStatusSummary();
 }
 
+void MacroView::ApplyAccentPreset(int32_t presetIdx) {
+    const auto& p = GetThemePalette(presetIdx);
+    if (m_playBtn) {
+        m_playBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, p.accent.r, p.accent.g, p.accent.b)));
+    }
+    if (m_captureSeqBtn && !m_capturingKeySequence) {
+        m_captureSeqBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(44, p.light.r, p.light.g, p.light.b)));
+        m_captureSeqBtn.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(88, p.light.r, p.light.g, p.light.b)));
+    }
+}
+
 void MacroView::UpdateLiveStats(const LiveStats& stats) {
     m_state = stats.state;
     if (m_recordBtn) {

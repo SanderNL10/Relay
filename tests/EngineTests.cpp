@@ -155,6 +155,9 @@ int main() {
         saved.safety.antiAfkX = 320;
         saved.safety.antiAfkY = 240;
         saved.safety.antiAfkMacroName = L"Smoke Macro";
+        saved.safety.accentPreset = 7;
+        saved.safety.hudCompact = true;
+        saved.safety.hudShowRecord = false;
 
         CHECK(JsonStorage::SaveSession(saved), "JsonStorage::SaveSession writes session.json");
         AppConfig loaded;
@@ -168,8 +171,9 @@ int main() {
               loaded.safety.antiAfkAction == AntiAfkAction::MouseClick &&
               loaded.safety.antiAfkKeyVk == 'W' && loaded.safety.antiAfkMouseButton == MouseButton::Right &&
               loaded.safety.antiAfkUsePos && loaded.safety.antiAfkX == 320 && loaded.safety.antiAfkY == 240 &&
-              loaded.safety.antiAfkMacroName == L"Smoke Macro",
-              "Session custom Keep-Active action fields preserved");
+              loaded.safety.antiAfkMacroName == L"Smoke Macro" &&
+              loaded.safety.accentPreset == 7 && loaded.safety.hudCompact && !loaded.safety.hudShowRecord,
+              "Session custom Keep-Active, theme preset & HUD config preserved");
 
         MacroDocument macro;
         macro.name = L"Smoke Macro";

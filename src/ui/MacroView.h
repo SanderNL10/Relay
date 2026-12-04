@@ -24,6 +24,7 @@ public:
     void AppendRecordedStep(const MacroStep& step);
     void UpdateLiveStats(const LiveStats& stats);
     void SetHotkeyTexts(const std::wstring& recKey, const std::wstring& playKey);
+    void ApplyAccentPreset(int32_t presetIdx);
 
 private:
     void BuildUi();

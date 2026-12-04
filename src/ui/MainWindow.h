@@ -28,6 +28,8 @@ private:
     void BuildSharedSafetyExpanders(winrt::Microsoft::UI::Xaml::Controls::StackPanel& parent);
     void WireEnginesAndHotkeys();
     void ApplyTheme(int32_t themeMode);
+    void ApplyAccentPreset(int32_t presetIdx);
+    void UpdatePresetSwatchHighlights();
     void RefreshProfileList();
     void UpdateTopStatus(const LiveStats& stats);
     void UpdateHotkeyBadges();
@@ -108,6 +110,9 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::Button m_antiAfkPickPosBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::Button m_antiAfkCenterBtn{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::ComboBox m_antiAfkMacroCombo{ nullptr };
+    std::vector<winrt::Microsoft::UI::Xaml::Controls::Button> m_presetButtons;
+    winrt::Microsoft::UI::Xaml::Shapes::Ellipse m_brandOuterRing{ nullptr };
+    winrt::Microsoft::UI::Xaml::Shapes::Ellipse m_brandInnerDot{ nullptr };
     bool m_capturingAfkKey = false;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };

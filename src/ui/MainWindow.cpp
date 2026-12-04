@@ -170,15 +170,28 @@ void MainWindow::UpdateBackdropAndChromeForTheme() {
         m_backdropConfig.Theme(mucsb::SystemBackdropTheme::Dark);
     }
 
+    const auto& p = GetThemePalette(m_config.safety.accentPreset);
+
     if (m_acrylicController) {
-        // Deep translucent ocean/cobalt frosted-glass Acrylic (opaque enough to block background bleed)
-        m_acrylicController.TintColor(winrt::Windows::UI::ColorHelper::FromArgb(255, 10, 44, 102));
+        // Deep translucent frosted-glass Acrylic tinted with the active color preset
+        m_acrylicController.TintColor(winrt::Windows::UI::ColorHelper::FromArgb(255, p.tint.r, p.tint.g, p.tint.b));
         m_acrylicController.TintOpacity(0.38f);
         m_acrylicController.LuminosityOpacity(0.62f);
-        m_acrylicController.FallbackColor(winrt::Windows::UI::ColorHelper::FromArgb(255, 10, 28, 60));
+        m_acrylicController.FallbackColor(winrt::Windows::UI::ColorHelper::FromArgb(255, p.fallback.r, p.fallback.g, p.fallback.b));
     }
 
-    // Transparent Win11 titlebar caption buttons over the blue acrylic glass
+    if (m_brandOuterRing) {
+        m_brandOuterRing.Stroke(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, p.light.r, p.light.g, p.light.b)));
+    }
+    if (m_brandInnerDot) {
+        m_brandInnerDot.Fill(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, p.light.r, p.light.g, p.light.b)));
+    }
+    if (m_bgStatusBtn) {
+        m_bgStatusBtn.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(55, p.light.r, p.light.g, p.light.b)));
+        m_bgStatusBtn.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(95, p.light.r, p.light.g, p.light.b)));
+    }
+
+    // Transparent Win11 titlebar caption buttons over the frosted acrylic glass
     if (m_appWindow && muw::AppWindowTitleBar::IsCustomizationSupported()) {
         auto tb = m_appWindow.TitleBar();
         tb.ExtendsContentIntoTitleBar(true);
@@ -186,8 +199,33 @@ void MainWindow::UpdateBackdropAndChromeForTheme() {
         tb.ButtonBackgroundColor(transparent);
         tb.ButtonInactiveBackgroundColor(transparent);
         tb.ButtonForegroundColor(winrt::Windows::UI::ColorHelper::FromArgb(255, 225, 240, 255));
-        tb.ButtonHoverBackgroundColor(winrt::Windows::UI::ColorHelper::FromArgb(55, 59, 158, 255));
+        tb.ButtonHoverBackgroundColor(winrt::Windows::UI::ColorHelper::FromArgb(60, p.light.r, p.light.g, p.light.b));
         tb.ButtonHoverForegroundColor(winrt::Microsoft::UI::Colors::White());
+    }
+
+    if (m_clickerView) m_clickerView->ApplyAccentPreset(m_config.safety.accentPreset);
+    if (m_macroView) m_macroView->ApplyAccentPreset(m_config.safety.accentPreset);
+    if (m_miniHud) m_miniHud->ApplyConfig(m_config.safety);
+    UpdatePresetSwatchHighlights();
+}
+
+void MainWindow::ApplyAccentPreset(int32_t presetIdx) {
+    m_config.safety.accentPreset = std::clamp(presetIdx, 0, kThemePresetCount - 1);
+    UpdateBackdropAndChromeForTheme();
+    SaveSession();
+}
+
+void MainWindow::UpdatePresetSwatchHighlights() {
+    for (size_t i = 0; i < m_presetButtons.size(); ++i) {
+        const bool selected = (static_cast<int32_t>(i) == m_config.safety.accentPreset);
+        const auto& p = GetThemePalette(static_cast<int32_t>(i));
+        auto& btn = m_presetButtons[i];
+        btn.Background(muxm::SolidColorBrush(selected
+            ? winrt::Windows::UI::ColorHelper::FromArgb(58, p.light.r, p.light.g, p.light.b)
+            : winrt::Windows::UI::ColorHelper::FromArgb(14, 255, 255, 255)));
+        btn.BorderBrush(muxm::SolidColorBrush(selected
+            ? winrt::Windows::UI::ColorHelper::FromArgb(220, p.light.r, p.light.g, p.light.b)
+            : winrt::Windows::UI::ColorHelper::FromArgb(24, 255, 255, 255)));
     }
 }
 
@@ -342,6 +380,7 @@ void MainWindow::EnsureMacroView() {
             }
         });
     m_macroView->SetHotkeyTexts(FormatHotkey(m_config.hotkeys.macroRecord), FormatHotkey(m_config.hotkeys.macroPlay));
+    m_macroView->ApplyAccentPreset(m_config.safety.accentPreset);
 }
 
 void MainWindow::EnsureSettingsPanel() {
@@ -498,21 +537,21 @@ void MainWindow::BuildTitleBar(muxc::Grid& parent) {
     brandMark.Height(16);
     brandMark.VerticalAlignment(mux::VerticalAlignment::Center);
 
-    winrt::Microsoft::UI::Xaml::Shapes::Ellipse outerRing;
-    outerRing.Width(16);
-    outerRing.Height(16);
-    outerRing.Stroke(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, 76, 194, 255)));
-    outerRing.StrokeThickness(2.0);
+    m_brandOuterRing = winrt::Microsoft::UI::Xaml::Shapes::Ellipse();
+    m_brandOuterRing.Width(16);
+    m_brandOuterRing.Height(16);
+    m_brandOuterRing.Stroke(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, 76, 194, 255)));
+    m_brandOuterRing.StrokeThickness(2.0);
 
-    winrt::Microsoft::UI::Xaml::Shapes::Ellipse innerDot;
-    innerDot.Width(5);
-    innerDot.Height(5);
-    innerDot.Fill(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, 155, 224, 255)));
-    innerDot.HorizontalAlignment(mux::HorizontalAlignment::Center);
-    innerDot.VerticalAlignment(mux::VerticalAlignment::Center);
+    m_brandInnerDot = winrt::Microsoft::UI::Xaml::Shapes::Ellipse();
+    m_brandInnerDot.Width(5);
+    m_brandInnerDot.Height(5);
+    m_brandInnerDot.Fill(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, 155, 224, 255)));
+    m_brandInnerDot.HorizontalAlignment(mux::HorizontalAlignment::Center);
+    m_brandInnerDot.VerticalAlignment(mux::VerticalAlignment::Center);
 
-    brandMark.Children().Append(outerRing);
-    brandMark.Children().Append(innerDot);
+    brandMark.Children().Append(m_brandOuterRing);
+    brandMark.Children().Append(m_brandInnerDot);
     left.Children().Append(brandMark);
 
     muxc::TextBlock brand;
@@ -615,13 +654,174 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
         return sp;
     };
 
-    // 1. Global Hotkeys (expanded by default in Settings tab)
+    // 0. Appearance & Floating Bar (10 frosted-glass theme presets + HUD customization)
+    {
+        muxc::Expander appExp;
+        appExp.Header(makeExpHeader(L"\uE790", L"Appearance & Floating Bar"));
+        appExp.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+        appExp.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
+        appExp.CornerRadius({ 10, 10, 10, 10 });
+        appExp.IsExpanded(true);
+
+        muxc::StackPanel appBody;
+        appBody.Spacing(12);
+
+        muxc::TextBlock colorHdr;
+        colorHdr.Text(L"Glass color theme");
+        colorHdr.FontSize(12.5);
+        colorHdr.Opacity(0.75);
+        appBody.Children().Append(colorHdr);
+
+        m_presetButtons.clear();
+        m_presetButtons.reserve(kThemePresetCount);
+
+        muxc::Grid swatchGrid;
+        swatchGrid.ColumnSpacing(8);
+        swatchGrid.RowSpacing(8);
+        for (int c = 0; c < 5; ++c) {
+            muxc::ColumnDefinition cd;
+            cd.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
+            swatchGrid.ColumnDefinitions().Append(cd);
+        }
+        muxc::RowDefinition sr0, sr1;
+        sr0.Height(mux::GridLengthHelper::Auto());
+        sr1.Height(mux::GridLengthHelper::Auto());
+        swatchGrid.RowDefinitions().Append(sr0);
+        swatchGrid.RowDefinitions().Append(sr1);
+
+        for (int32_t i = 0; i < kThemePresetCount; ++i) {
+            const auto& p = GetThemePalette(i);
+            muxc::Button btn;
+            btn.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+            btn.Padding({ 8, 6, 8, 6 });
+            btn.CornerRadius({ 8, 8, 8, 8 });
+            btn.BorderThickness({ 1.5, 1.5, 1.5, 1.5 });
+
+            muxc::StackPanel sp;
+            sp.Orientation(muxc::Orientation::Horizontal);
+            sp.Spacing(7);
+            sp.VerticalAlignment(mux::VerticalAlignment::Center);
+
+            winrt::Microsoft::UI::Xaml::Shapes::Ellipse dot;
+            dot.Width(12);
+            dot.Height(12);
+            dot.Fill(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(255, p.light.r, p.light.g, p.light.b)));
+            dot.Stroke(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(90, 255, 255, 255)));
+            dot.StrokeThickness(1.0);
+
+            muxc::TextBlock lbl;
+            lbl.Text(p.name);
+            lbl.FontSize(12);
+            lbl.VerticalAlignment(mux::VerticalAlignment::Center);
+
+            sp.Children().Append(dot);
+            sp.Children().Append(lbl);
+            btn.Content(sp);
+            btn.Click([this, i](auto&&, auto&&) { ApplyAccentPreset(i); });
+
+            muxc::Grid::SetRow(btn, i / 5);
+            muxc::Grid::SetColumn(btn, i % 5);
+            swatchGrid.Children().Append(btn);
+            m_presetButtons.push_back(btn);
+        }
+        appBody.Children().Append(swatchGrid);
+        UpdatePresetSwatchHighlights();
+
+        // Floating Bar customization row (Compact mode + item visibility)
+        muxc::Border hudCard;
+        hudCard.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(14, 255, 255, 255)));
+        hudCard.BorderBrush(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(20, 255, 255, 255)));
+        hudCard.BorderThickness({ 1, 1, 1, 1 });
+        hudCard.CornerRadius({ 8, 8, 8, 8 });
+        hudCard.Padding({ 14, 10, 14, 10 });
+
+        muxc::StackPanel hudStack;
+        hudStack.Spacing(8);
+
+        muxc::Grid compactGrid;
+        muxc::ColumnDefinition hc0, hc1;
+        hc0.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
+        hc1.Width(mux::GridLengthHelper::Auto());
+        compactGrid.ColumnDefinitions().Append(hc0);
+        compactGrid.ColumnDefinitions().Append(hc1);
+
+        muxc::StackPanel compactText;
+        compactText.VerticalAlignment(mux::VerticalAlignment::Center);
+        muxc::TextBlock ct;
+        ct.Text(L"Compact floating bar");
+        ct.FontSize(13.5);
+        muxc::TextBlock csub;
+        csub.Text(L"Slimmer pill bar (drag anywhere on the bar to move it)");
+        csub.FontSize(11.5);
+        csub.Opacity(0.62);
+        compactText.Children().Append(ct);
+        compactText.Children().Append(csub);
+        muxc::Grid::SetColumn(compactText, 0);
+
+        muxc::ToggleSwitch compactToggle;
+        compactToggle.OnContent(winrt::box_value(L"On"));
+        compactToggle.OffContent(winrt::box_value(L"Off"));
+        compactToggle.MinWidth(0);
+        compactToggle.IsOn(m_config.safety.hudCompact);
+        compactToggle.Toggled([this, compactToggle](auto&&, auto&&) {
+            m_config.safety.hudCompact = compactToggle.IsOn();
+            if (m_miniHud) m_miniHud->ApplyConfig(m_config.safety);
+            SaveSession();
+        });
+        muxc::Grid::SetColumn(compactToggle, 1);
+        compactGrid.Children().Append(compactText);
+        compactGrid.Children().Append(compactToggle);
+        hudStack.Children().Append(compactGrid);
+
+        muxc::StackPanel itemsRow;
+        itemsRow.Orientation(muxc::Orientation::Horizontal);
+        itemsRow.Spacing(10);
+
+        muxc::TextBlock itemsLbl;
+        itemsLbl.Text(L"Show:");
+        itemsLbl.FontSize(12);
+        itemsLbl.Opacity(0.7);
+        itemsLbl.VerticalAlignment(mux::VerticalAlignment::Center);
+        itemsRow.Children().Append(itemsLbl);
+
+        auto addHudCheck = [this](const wchar_t* label, bool& field) {
+            muxc::CheckBox cb;
+            cb.Content(winrt::box_value(label));
+            cb.MinWidth(0);
+            cb.Padding({ 4, 0, 4, 0 });
+            cb.IsChecked(field);
+            auto handler = [this, &field, cb](auto&&, auto&&) {
+                field = cb.IsChecked() && cb.IsChecked().Value();
+                if (m_miniHud) m_miniHud->ApplyConfig(m_config.safety);
+                SaveSession();
+            };
+            cb.Checked(handler);
+            cb.Unchecked(handler);
+            return cb;
+        };
+
+        itemsRow.Children().Append(addHudCheck(L"Status", m_config.safety.hudShowStatus));
+        itemsRow.Children().Append(addHudCheck(L"Clicks", m_config.safety.hudShowClicks));
+        itemsRow.Children().Append(addHudCheck(L"CPS", m_config.safety.hudShowCps));
+        itemsRow.Children().Append(addHudCheck(L"Start/Stop", m_config.safety.hudShowStartStop));
+        itemsRow.Children().Append(addHudCheck(L"Rec", m_config.safety.hudShowRecord));
+        itemsRow.Children().Append(addHudCheck(L"Open", m_config.safety.hudShowOpen));
+        hudStack.Children().Append(itemsRow);
+
+        hudCard.Child(hudStack);
+        appBody.Children().Append(hudCard);
+
+        appExp.Content(appBody);
+        parent.Children().Append(appExp);
+    }
+
+    // 1. Global Hotkeys (collapsed by default so Appearance & Background fit cleanly)
     muxc::Expander hkExp;
     hkExp.Header(makeExpHeader(L"\uE765", L"Global Hotkeys"));
     hkExp.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
     hkExp.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
     hkExp.CornerRadius({ 10, 10, 10, 10 });
-    hkExp.IsExpanded(true);
+    hkExp.IsExpanded(false);
 
     // 2x2 grid so all 4 hotkey buttons fit cleanly without clipping
     muxc::Grid hkGrid;
@@ -1093,6 +1293,7 @@ void MainWindow::EnsureMiniHud() {
     });
     m_macro.SetSelfWindows(m_hwnd, m_miniHud->GetHwnd());
     m_miniHud->SetHotkeyText(FormatHotkey(m_config.hotkeys.clickerToggle));
+    m_miniHud->ApplyConfig(m_config.safety);
     ApplyTheme(m_config.safety.themeMode);
 }
 
