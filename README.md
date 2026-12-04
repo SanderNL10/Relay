@@ -4,7 +4,7 @@
   <br /><br />
 
   <p>
-    <a href="https://github.com/17kShotsss/Relay/releases/latest">
+    <a href="https://github.com/SanderNL10/Relay/releases/latest">
       <img src="https://img.shields.io/badge/Download-GitHub_Releases-1A85D6?style=for-the-badge&logo=github&logoColor=white" alt="Download from GitHub" />
     </a>
     &nbsp;
@@ -14,8 +14,8 @@
   </p>
 
   <p>
-    <a href="https://github.com/17kShotsss/Relay/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/17kShotsss/Relay/build.yml?style=flat-square&logo=githubactions&logoColor=white&label=Build" alt="Build Status" /></a>
-    <a href="https://github.com/17kShotsss/Relay/releases/latest"><img src="https://img.shields.io/github/v/release/17kShotsss/Relay?style=flat-square&logo=windows&logoColor=white&label=Release&color=1A85D6" alt="Latest Release" /></a>
+    <a href="https://github.com/SanderNL10/Relay/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/SanderNL10/Relay/build.yml?style=flat-square&logo=githubactions&logoColor=white&label=Build" alt="Build Status" /></a>
+    <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/github/v/release/SanderNL10/Relay?style=flat-square&logo=windows&logoColor=white&label=Release&color=1A85D6" alt="Latest Release" /></a>
     <a href="https://www.virustotal.com/gui/file/c92e06180a6abd5957c80d904b1cec1dbeef875b1b1e8b9b3d8c9b2adbb5f8e7"><img src="https://img.shields.io/badge/VirusTotal-68%2F69_clean-16a34a?style=flat-square&logo=virustotal&logoColor=white" alt="VirusTotal" /></a>
     <img src="https://img.shields.io/badge/Windows-10_%2F_11_(x64)-0078D6?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Portable-~1.5_MB-0F6CBD?style=flat-square&logo=cplusplus&logoColor=white" alt="Portable 1.5 MB" />
@@ -39,7 +39,7 @@
 
 ## Quick Start
 
-1. **Download** the single portable `Relay.exe` from [GitHub Releases](https://github.com/17kShotsss/Relay/releases/latest) or [SourceForge](https://sourceforge.net/projects/relay/).
+1. **Download** the single portable `Relay.exe` from [GitHub Releases](https://github.com/SanderNL10/Relay/releases/latest) or [SourceForge](https://sourceforge.net/projects/relay/).
 2. **Double-click `Relay.exe`** — no installation wizard, no loose DLLs, ~3–5 MB idle RAM.
 3. **Pick a speed** (or run **CPU Power Test**) and press **`F6`** to start/stop. Press **`Shift + Esc`** anytime for an instant hardware emergency stop.
 
@@ -102,7 +102,7 @@ You should never have to guess what an `.exe` does on your PC:
 
 - **100% offline:** Relay makes zero network connections and collects zero telemetry.
 - **Independently scanned on VirusTotal:** [View live VirusTotal report](https://www.virustotal.com/gui/file/c92e06180a6abd5957c80d904b1cec1dbeef875b1b1e8b9b3d8c9b2adbb5f8e7) — **clean on Microsoft Defender, Malwarebytes, Bitdefender, Kaspersky, ESET, Avast, Norton, CrowdStrike, and 60+ other engines** (`68/69`; the single generic flag is from Bkav Pro because the free `.exe` is unsigned).
-- **Transparent public CI builds:** Every line of C++ source code is in this repository, and official GitHub Releases are compiled automatically on Microsoft-hosted [GitHub Actions](https://github.com/17kShotsss/Relay/actions/workflows/build.yml) runners.
+- **Transparent public CI builds:** Every line of C++ source code is in this repository, and official GitHub Releases are compiled automatically on Microsoft-hosted [GitHub Actions](https://github.com/SanderNL10/Relay/actions/workflows/build.yml) runners.
 - **Latest published release SHA-256 (`Relay.exe`):** `c92e06180a6abd5957c80d904b1cec1dbeef875b1b1e8b9b3d8c9b2adbb5f8e7`
 
 > [!NOTE]
@@ -153,4 +153,4 @@ start.bat
 
 ## License
 
-Copyright &copy; 2026 17kShotsss. All rights reserved. Free for personal use; redistribution, rebranding, or commercial use is prohibited without written permission. See [LICENSE](LICENSE).
+Copyright &copy; 2026 SanderNL10. All rights reserved. Free for personal use; redistribution, rebranding, or commercial use is prohibited without written permission. See [LICENSE](LICENSE).
