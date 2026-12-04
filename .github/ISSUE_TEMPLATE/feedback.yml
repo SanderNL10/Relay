@@ -1,0 +1,25 @@
+name: Feedback & Feature Idea
+description: Share feedback, suggestions, or ideas to improve Relay.
+title: "[Feedback] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Auto Clicker
+        - Macro Studio
+        - Background Window & Keep-Active
+        - Floating Bar / Themes / UI
+        - General Feedback
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Your feedback or idea
+      description: Tell us what you like, what feels rough, or what you'd love to see improved.
+      placeholder: Describe your feedback or suggestion...
+    validations:
+      required: true

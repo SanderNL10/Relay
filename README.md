@@ -11,6 +11,10 @@
     <a href="https://sourceforge.net/projects/relay/">
       <img src="https://img.shields.io/badge/Download-SourceForge-FF6600?style=for-the-badge&logo=sourceforge&logoColor=white" alt="Download from SourceForge" />
     </a>
+    &nbsp;
+    <a href="https://github.com/SanderNL10/Relay/discussions">
+      <img src="https://img.shields.io/badge/Give-Feedback-16a34a?style=for-the-badge&logo=github&logoColor=white" alt="Give Feedback" />
+    </a>
   </p>
 
   <p>
