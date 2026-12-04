@@ -758,7 +758,7 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
         muxc::Grid swatchGrid;
         swatchGrid.ColumnSpacing(8);
         swatchGrid.RowSpacing(8);
-        for (int c = 0; c < 5; ++c) {
+        for (int c = 0; c < 4; ++c) {
             muxc::ColumnDefinition cd;
             cd.Width(mux::GridLengthHelper::FromValueAndType(1, mux::GridUnitType::Star));
             swatchGrid.ColumnDefinitions().Append(cd);
@@ -799,8 +799,8 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
             btn.Content(sp);
             btn.Click([this, i](auto&&, auto&&) { ApplyAccentPreset(i); });
 
-            muxc::Grid::SetRow(btn, i / 5);
-            muxc::Grid::SetColumn(btn, i % 5);
+            muxc::Grid::SetRow(btn, i / 4);
+            muxc::Grid::SetColumn(btn, i % 4);
             swatchGrid.Children().Append(btn);
             m_presetButtons.push_back(btn);
         }
