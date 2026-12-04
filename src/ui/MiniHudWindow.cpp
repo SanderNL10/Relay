@@ -51,13 +51,49 @@ void MiniHudWindow::BuildUi() {
     m_root.Padding({ 12, 6, 12, 6 });
     // Near-transparent fill so PointerPressed hits anywhere on the bar for smooth dragging
     m_root.Background(muxm::SolidColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(1, 0, 0, 0)));
+    // Smooth hold-to-drag anywhere on non-button space (stops immediately on button release)
     m_root.PointerPressed([this](auto&&, mux::Input::PointerRoutedEventArgs const& args) {
         if (!m_hwnd) return;
         auto pt = args.GetCurrentPoint(m_root);
         if (pt.Properties().IsLeftButtonPressed()) {
-            ReleaseCapture();
-            SendMessageW(m_hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            m_dragging = true;
+            GetCursorPos(&m_dragStartCursor);
+            GetWindowRect(m_hwnd, &m_dragStartRect);
+            m_root.CapturePointer(args.Pointer());
+            args.Handled(true);
         }
+    });
+    m_root.PointerMoved([this](auto&&, mux::Input::PointerRoutedEventArgs const& args) {
+        if (!m_dragging || !m_hwnd) return;
+        if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0) {
+            m_dragging = false;
+            m_root.ReleasePointerCapture(args.Pointer());
+            return;
+        }
+        POINT cur{};
+        if (GetCursorPos(&cur)) {
+            const int dx = cur.x - m_dragStartCursor.x;
+            const int dy = cur.y - m_dragStartCursor.y;
+            SetWindowPos(
+                m_hwnd,
+                nullptr,
+                m_dragStartRect.left + dx,
+                m_dragStartRect.top + dy,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        args.Handled(true);
+    });
+    m_root.PointerReleased([this](auto&&, mux::Input::PointerRoutedEventArgs const& args) {
+        if (m_dragging) {
+            m_dragging = false;
+            m_root.ReleasePointerCapture(args.Pointer());
+            args.Handled(true);
+        }
+    });
+    m_root.PointerCaptureLost([this](auto&&, auto&&) {
+        m_dragging = false;
     });
 
     muxc::ColumnDefinition c0, c1, c2, c3;

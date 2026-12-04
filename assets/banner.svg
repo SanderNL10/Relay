@@ -42,7 +42,7 @@
   <!-- Product Title & Tagline -->
   <text x="174" y="102" fill="#F2F8FF" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="44" font-weight="700" letter-spacing="-0.6">Relay</text>
   <rect x="300" y="74" width="66" height="26" rx="13" fill="#1A85D6" fill-opacity="0.28" stroke="#4CC2FF" stroke-opacity="0.45"/>
-  <text x="333" y="91" text-anchor="middle" fill="#9BE0FF" font-family="Segoe UI, sans-serif" font-size="12.5" font-weight="600">v1.6.4</text>
+  <text x="333" y="91" text-anchor="middle" fill="#9BE0FF" font-family="Segoe UI, sans-serif" font-size="12.5" font-weight="600">v1.6.5</text>
 
   <text x="174" y="135" fill="#A6CBEB" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="17.5">Hyper-fast, zero-focus, 100% local auto clicker &amp; macro studio for Windows 10 &amp; 11</text>
 

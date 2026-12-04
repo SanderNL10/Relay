@@ -43,6 +43,9 @@ private:
     bool m_visible = false;
     bool m_allowClose = false;
     bool m_active = false;
+    bool m_dragging = false;
+    POINT m_dragStartCursor{};
+    RECT m_dragStartRect{};
     std::wstring m_hotkeyLabel = L"F6";
     SafetyConfig m_safety{};
     LiveStats m_lastStats{};
