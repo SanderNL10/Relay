@@ -153,6 +153,12 @@ struct HotkeyConfig {
     HotkeyBinding emergencyStop{ 0x1B /*VK_ESCAPE*/, 4 /*Shift+Esc*/, false };
 };
 
+enum class AntiAfkAction : int {
+    KeyPress = 0,
+    MouseClick = 1,
+    Macro = 2
+};
+
 struct SafetyConfig {
     bool windowLockEnabled = false;
     std::wstring lockedWindowTitle;
@@ -163,6 +169,13 @@ struct SafetyConfig {
     bool antiAfkEnabled = false;
     int32_t antiAfkIntervalSec = 60;
     bool antiAfkBriefFocus = false;    // Always false: background keep-alive never steals focus
+    AntiAfkAction antiAfkAction = AntiAfkAction::KeyPress;
+    uint32_t antiAfkKeyVk = 0x20;      // Default VK_SPACE
+    MouseButton antiAfkMouseButton = MouseButton::Left;
+    bool antiAfkUsePos = false;        // false = window center, true = picked screen (X, Y)
+    int32_t antiAfkX = 0;
+    int32_t antiAfkY = 0;
+    std::wstring antiAfkMacroName;     // Empty = currently loaded macro
     bool cornerFlickFailsafe = false;
     int32_t cornerFlickSizePx = 12;
     bool minimizeToTray = false;

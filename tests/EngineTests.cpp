@@ -145,6 +145,16 @@ int main() {
         saved.hotkeys.clickerToggle = HotkeyBinding{ 0x05, 1, true };
         saved.safety.windowLockEnabled = true;
         saved.safety.lockedWindowTitle = L"Test Window \"Alpha\"";
+        saved.safety.backgroundWindowMode = true;
+        saved.safety.antiAfkEnabled = true;
+        saved.safety.antiAfkIntervalSec = 45;
+        saved.safety.antiAfkAction = AntiAfkAction::MouseClick;
+        saved.safety.antiAfkKeyVk = 'W';
+        saved.safety.antiAfkMouseButton = MouseButton::Right;
+        saved.safety.antiAfkUsePos = true;
+        saved.safety.antiAfkX = 320;
+        saved.safety.antiAfkY = 240;
+        saved.safety.antiAfkMacroName = L"Smoke Macro";
 
         CHECK(JsonStorage::SaveSession(saved), "JsonStorage::SaveSession writes session.json");
         AppConfig loaded;
@@ -154,6 +164,12 @@ int main() {
         CHECK(loaded.clicker.multiPoints.size() == 1 && loaded.clicker.multiPoints[0].x == 120 && loaded.clicker.multiPoints[0].label == L"Button A", "Session multiPoints preserved");
         CHECK(loaded.hotkeys.clickerToggle == saved.hotkeys.clickerToggle, "Session mouse hotkey preserved");
         CHECK(loaded.safety.lockedWindowTitle == L"Test Window \"Alpha\"", "Session escaped quotes preserved");
+        CHECK(loaded.safety.antiAfkEnabled && loaded.safety.antiAfkIntervalSec == 45 &&
+              loaded.safety.antiAfkAction == AntiAfkAction::MouseClick &&
+              loaded.safety.antiAfkKeyVk == 'W' && loaded.safety.antiAfkMouseButton == MouseButton::Right &&
+              loaded.safety.antiAfkUsePos && loaded.safety.antiAfkX == 320 && loaded.safety.antiAfkY == 240 &&
+              loaded.safety.antiAfkMacroName == L"Smoke Macro",
+              "Session custom Keep-Active action fields preserved");
 
         MacroDocument macro;
         macro.name = L"Smoke Macro";

@@ -2,6 +2,7 @@
 #include "ui/MainWindow.h"
 #include "core/JsonStorage.h"
 #include "win32/InputSender.h"
+#include "win32/PointPickerOverlay.h"
 #include "win32/WindowManager.h"
 
 #include <psapi.h>
@@ -95,6 +96,7 @@ MainWindow::MainWindow() {
 }
 
 MainWindow::~MainWindow() {
+    *m_alive = false;
     m_closing = true;
     EmergencyStopAll();
     m_hotkeys.Stop();
@@ -353,6 +355,51 @@ void MainWindow::EnsureSettingsPanel() {
     UpdateHotkeyBadges();
     RefreshProfileList();
     RefreshAfkWindowList();
+    RefreshAfkMacroList();
+    UpdateAfkActionControls();
+}
+
+void MainWindow::RefreshAfkMacroList() {
+    if (!m_antiAfkMacroCombo) return;
+    m_antiAfkMacroCombo.Items().Clear();
+    m_antiAfkMacroCombo.Items().Append(winrt::box_value(L"Current Macro"));
+    int selIdx = 0;
+    const auto names = JsonStorage::ListMacros();
+    for (size_t i = 0; i < names.size(); ++i) {
+        m_antiAfkMacroCombo.Items().Append(winrt::box_value(names[i]));
+        if (!m_config.safety.antiAfkMacroName.empty() && names[i] == m_config.safety.antiAfkMacroName) {
+            selIdx = static_cast<int>(i) + 1;
+        }
+    }
+    m_antiAfkMacroCombo.SelectedIndex(selIdx);
+}
+
+void MainWindow::UpdateAfkActionControls() {
+    const auto act = m_config.safety.antiAfkAction;
+    if (m_antiAfkKeyBtn) {
+        m_antiAfkKeyBtn.Visibility(act == AntiAfkAction::KeyPress ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        if (!m_capturingAfkKey) {
+            m_antiAfkKeyBtn.Content(winrt::box_value(
+                L"Key: " + FormatHotkey(HotkeyBinding{ m_config.safety.antiAfkKeyVk, 0, false })));
+        }
+    }
+    if (m_antiAfkMouseRow) {
+        m_antiAfkMouseRow.Visibility(act == AntiAfkAction::MouseClick ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+    }
+    if (m_antiAfkPickPosBtn) {
+        if (m_config.safety.antiAfkUsePos) {
+            m_antiAfkPickPosBtn.Content(winrt::box_value(
+                L"(" + std::to_wstring(m_config.safety.antiAfkX) + L", " + std::to_wstring(m_config.safety.antiAfkY) + L")"));
+        } else {
+            m_antiAfkPickPosBtn.Content(winrt::box_value(L"Pick position (center)"));
+        }
+    }
+    if (m_antiAfkCenterBtn) {
+        m_antiAfkCenterBtn.Visibility(m_config.safety.antiAfkUsePos ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+    }
+    if (m_antiAfkMacroCombo) {
+        m_antiAfkMacroCombo.Visibility(act == AntiAfkAction::Macro ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+    }
 }
 
 void MainWindow::RefreshAfkWindowList() {
@@ -386,13 +433,40 @@ void MainWindow::SyncAntiAfkTimer() {
     m_antiAfkTimer.Interval(std::chrono::seconds(sec));
     m_antiAfkTimer.IsRepeating(true);
     m_antiAfkTimer.Tick([this](auto&&, auto&&) {
-        const uint64_t hwndVal = m_config.safety.targetHwnd;
-        if (hwndVal == 0) return;
-        std::thread([hwndVal]() {
-            InputSender::SendAntiAfkPulse(
-                reinterpret_cast<void*>(static_cast<uintptr_t>(hwndVal)),
-                VK_SPACE,
-                false);
+        const SafetyConfig sc = m_config.safety;
+        if (sc.targetHwnd == 0) return;
+        void* rawHwnd = reinterpret_cast<void*>(static_cast<uintptr_t>(sc.targetHwnd));
+
+        if (sc.antiAfkAction == AntiAfkAction::Macro) {
+            if (m_macro.IsPlaying() || m_macro.IsRecording()) return;
+            MacroDocument docToRun = m_macroDoc;
+            if (!sc.antiAfkMacroName.empty()) {
+                MacroDocument loaded;
+                if (JsonStorage::LoadMacro(sc.antiAfkMacroName, loaded)) {
+                    docToRun = std::move(loaded);
+                }
+            }
+            if (docToRun.steps.empty()) return;
+            docToRun.playback.repeatMode = RepeatMode::Count;
+            docToRun.playback.loopCount = 1;
+            SafetyConfig bgSafety = sc;
+            bgSafety.backgroundWindowMode = true;
+            bgSafety.windowLockEnabled = false;
+            m_macro.StartPlayback(docToRun, bgSafety);
+            return;
+        }
+
+        if (sc.antiAfkAction == AntiAfkAction::MouseClick) {
+            std::thread([rawHwnd, sc]() {
+                InputSender::PostMouseClick(rawHwnd, sc.antiAfkMouseButton, sc.antiAfkX, sc.antiAfkY, sc.antiAfkUsePos);
+            }).detach();
+            return;
+        }
+
+        // Default: KeyPress (zero-focus background pulse)
+        const uint32_t vk = sc.antiAfkKeyVk != 0 ? sc.antiAfkKeyVk : VK_SPACE;
+        std::thread([rawHwnd, vk]() {
+            InputSender::SendAntiAfkPulse(rawHwnd, vk, false);
         }).detach();
     });
     m_antiAfkTimer.Start();
@@ -819,16 +893,19 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
         m_antiAfkToggle));
 
     m_afkTimingRow = muxc::StackPanel();
-    m_afkTimingRow.Orientation(muxc::Orientation::Horizontal);
-    m_afkTimingRow.Spacing(14);
-    m_afkTimingRow.VerticalAlignment(mux::VerticalAlignment::Center);
+    m_afkTimingRow.Spacing(10);
     m_afkTimingRow.Visibility(m_config.safety.antiAfkEnabled ? mux::Visibility::Visible : mux::Visibility::Collapsed);
 
+    muxc::StackPanel afkControlsRow;
+    afkControlsRow.Orientation(muxc::Orientation::Horizontal);
+    afkControlsRow.Spacing(12);
+    afkControlsRow.VerticalAlignment(mux::VerticalAlignment::Bottom);
+
     m_antiAfkSecBox = muxc::NumberBox();
-    m_antiAfkSecBox.Header(winrt::box_value(L"Keep-active interval (seconds)"));
+    m_antiAfkSecBox.Header(winrt::box_value(L"Every (seconds)"));
     m_antiAfkSecBox.Minimum(1);
     m_antiAfkSecBox.Maximum(3600);
-    m_antiAfkSecBox.Width(190);
+    m_antiAfkSecBox.Width(120);
     m_antiAfkSecBox.NumberFormatter(MakeDotDecimalFormatter());
     m_antiAfkSecBox.Value(std::clamp(static_cast<double>(m_config.safety.antiAfkIntervalSec), 1.0, 3600.0));
     m_antiAfkSecBox.ValueChanged([this](auto&&, muxc::NumberBoxValueChangedEventArgs const& args) {
@@ -838,15 +915,134 @@ void MainWindow::BuildSharedSafetyExpanders(muxc::StackPanel& parent) {
         SaveSession();
     });
 
-    muxc::TextBlock zeroFocusBadge;
-    zeroFocusBadge.Text(L"Zero-focus mode: never steals focus or interrupts active windows.");
-    zeroFocusBadge.FontSize(12);
-    zeroFocusBadge.Opacity(0.75);
-    zeroFocusBadge.VerticalAlignment(mux::VerticalAlignment::Bottom);
-    zeroFocusBadge.Margin({ 0, 0, 0, 8 });
+    m_antiAfkActionCombo = muxc::ComboBox();
+    m_antiAfkActionCombo.Header(winrt::box_value(L"Action"));
+    m_antiAfkActionCombo.Width(136);
+    m_antiAfkActionCombo.Items().Append(winrt::box_value(L"Key press"));
+    m_antiAfkActionCombo.Items().Append(winrt::box_value(L"Mouse click"));
+    m_antiAfkActionCombo.Items().Append(winrt::box_value(L"Run macro"));
+    m_antiAfkActionCombo.SelectedIndex(std::clamp(static_cast<int>(m_config.safety.antiAfkAction), 0, 2));
+    m_antiAfkActionCombo.SelectionChanged([this](auto&&, auto&&) {
+        int idx = m_antiAfkActionCombo.SelectedIndex();
+        if (idx < 0 || idx > 2) return;
+        m_config.safety.antiAfkAction = static_cast<AntiAfkAction>(idx);
+        if (m_config.safety.antiAfkAction == AntiAfkAction::Macro) {
+            RefreshAfkMacroList();
+        }
+        UpdateAfkActionControls();
+        SaveSession();
+    });
 
-    m_afkTimingRow.Children().Append(m_antiAfkSecBox);
+    // Key press picker button
+    m_antiAfkKeyBtn = muxc::Button();
+    m_antiAfkKeyBtn.VerticalAlignment(mux::VerticalAlignment::Bottom);
+    m_antiAfkKeyBtn.Padding({ 12, 6, 12, 6 });
+    m_antiAfkKeyBtn.CornerRadius({ 6, 6, 6, 6 });
+    m_antiAfkKeyBtn.Click([this](auto&&, auto&&) {
+        m_capturingAfkKey = true;
+        m_antiAfkKeyBtn.Content(winrt::box_value(L"Press any key..."));
+        m_antiAfkKeyBtn.Focus(mux::FocusState::Programmatic);
+    });
+    m_antiAfkKeyBtn.PreviewKeyDown([this](auto&&, mux::Input::KeyRoutedEventArgs const& args) {
+        if (!m_capturingAfkKey) return;
+        args.Handled(true);
+        uint32_t vk = static_cast<uint32_t>(args.Key());
+        m_capturingAfkKey = false;
+        if (vk != VK_ESCAPE && vk != 0) {
+            m_config.safety.antiAfkKeyVk = vk;
+            SaveSession();
+        }
+        UpdateAfkActionControls();
+    });
+    m_antiAfkKeyBtn.LostFocus([this](auto&&, auto&&) {
+        if (m_capturingAfkKey) {
+            m_capturingAfkKey = false;
+            UpdateAfkActionControls();
+        }
+    });
+
+    // Mouse click controls (button + optional picked position)
+    m_antiAfkMouseRow = muxc::StackPanel();
+    m_antiAfkMouseRow.Orientation(muxc::Orientation::Horizontal);
+    m_antiAfkMouseRow.Spacing(8);
+    m_antiAfkMouseRow.VerticalAlignment(mux::VerticalAlignment::Bottom);
+
+    m_antiAfkMouseBtnCombo = muxc::ComboBox();
+    m_antiAfkMouseBtnCombo.Header(winrt::box_value(L"Button"));
+    m_antiAfkMouseBtnCombo.Width(116);
+    for (auto s : { L"Left", L"Right", L"Middle", L"Side Back", L"Side Forward" }) {
+        m_antiAfkMouseBtnCombo.Items().Append(winrt::box_value(s));
+    }
+    m_antiAfkMouseBtnCombo.SelectedIndex(std::clamp(static_cast<int>(m_config.safety.antiAfkMouseButton), 0, 4));
+    m_antiAfkMouseBtnCombo.SelectionChanged([this](auto&&, auto&&) {
+        int idx = m_antiAfkMouseBtnCombo.SelectedIndex();
+        if (idx < 0 || idx > 4) return;
+        m_config.safety.antiAfkMouseButton = static_cast<MouseButton>(idx);
+        SaveSession();
+    });
+
+    m_antiAfkPickPosBtn = muxc::Button();
+    m_antiAfkPickPosBtn.VerticalAlignment(mux::VerticalAlignment::Bottom);
+    m_antiAfkPickPosBtn.Padding({ 10, 6, 10, 6 });
+    m_antiAfkPickPosBtn.CornerRadius({ 6, 6, 6, 6 });
+    m_antiAfkPickPosBtn.Click([this](auto&&, auto&&) {
+        auto alive = m_alive;
+        PointPickerOverlay::PickPointAsync([this, alive](std::optional<std::pair<int32_t, int32_t>> pt) {
+            if (!pt) return;
+            m_dispatcher.TryEnqueue([this, alive, pt]() {
+                if (!*alive) return;
+                m_config.safety.antiAfkUsePos = true;
+                m_config.safety.antiAfkX = pt->first;
+                m_config.safety.antiAfkY = pt->second;
+                UpdateAfkActionControls();
+                SaveSession();
+            });
+        });
+    });
+
+    m_antiAfkCenterBtn = muxc::Button();
+    m_antiAfkCenterBtn.Content(winrt::box_value(L"Center"));
+    m_antiAfkCenterBtn.VerticalAlignment(mux::VerticalAlignment::Bottom);
+    m_antiAfkCenterBtn.Padding({ 8, 6, 8, 6 });
+    m_antiAfkCenterBtn.CornerRadius({ 6, 6, 6, 6 });
+    m_antiAfkCenterBtn.Click([this](auto&&, auto&&) {
+        m_config.safety.antiAfkUsePos = false;
+        UpdateAfkActionControls();
+        SaveSession();
+    });
+
+    m_antiAfkMouseRow.Children().Append(m_antiAfkMouseBtnCombo);
+    m_antiAfkMouseRow.Children().Append(m_antiAfkPickPosBtn);
+    m_antiAfkMouseRow.Children().Append(m_antiAfkCenterBtn);
+
+    // Macro selector combo
+    m_antiAfkMacroCombo = muxc::ComboBox();
+    m_antiAfkMacroCombo.Header(winrt::box_value(L"Macro to run"));
+    m_antiAfkMacroCombo.Width(200);
+    m_antiAfkMacroCombo.SelectionChanged([this](auto&&, auto&&) {
+        int idx = m_antiAfkMacroCombo.SelectedIndex();
+        if (idx <= 0) {
+            m_config.safety.antiAfkMacroName.clear();
+        } else if (auto sel = m_antiAfkMacroCombo.SelectedItem().try_as<winrt::hstring>()) {
+            m_config.safety.antiAfkMacroName = sel->c_str();
+        }
+        SaveSession();
+    });
+
+    afkControlsRow.Children().Append(m_antiAfkSecBox);
+    afkControlsRow.Children().Append(m_antiAfkActionCombo);
+    afkControlsRow.Children().Append(m_antiAfkKeyBtn);
+    afkControlsRow.Children().Append(m_antiAfkMouseRow);
+    afkControlsRow.Children().Append(m_antiAfkMacroCombo);
+    m_afkTimingRow.Children().Append(afkControlsRow);
+
+    muxc::TextBlock zeroFocusBadge;
+    zeroFocusBadge.Text(L"Zero-focus mode: sends your chosen key, click, or macro directly to the target window without stealing focus.");
+    zeroFocusBadge.FontSize(11.5);
+    zeroFocusBadge.Opacity(0.72);
+    zeroFocusBadge.TextWrapping(mux::TextWrapping::Wrap);
     m_afkTimingRow.Children().Append(zeroFocusBadge);
+
     afkBody.Children().Append(m_afkTimingRow);
 
     muxc::TextBlock afkNote;

@@ -23,6 +23,8 @@ public:
 
     static bool PostMouseClick(void* hwnd, MouseButton btn, int32_t screenX, int32_t screenY, bool useScreenPos);
     static int32_t PostMouseClickBatch(void* hwnd, MouseButton btn, int32_t count, int32_t screenX, int32_t screenY, bool useScreenPos);
+    static bool PostMouseButton(void* hwnd, MouseButton btn, bool down, int32_t screenX, int32_t screenY, bool useScreenPos);
+    static bool PostKeyEvent(void* hwnd, uint32_t vkCode, bool down);
     static bool PostKeyPress(void* hwnd, uint32_t vkCode);
     static bool SendAntiAfkPulse(void* targetHwnd, uint32_t vkCode, bool briefFocus = false);
 };

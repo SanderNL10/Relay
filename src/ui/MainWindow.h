@@ -37,6 +37,8 @@ private:
     void EnsureMacroView();
     void EnsureSettingsPanel();
     void RefreshAfkWindowList();
+    void RefreshAfkMacroList();
+    void UpdateAfkActionControls();
     void SyncAntiAfkTimer();
     void UpdateBgStatusBadge();
     void TrimMemory();
@@ -99,6 +101,15 @@ private:
     winrt::Microsoft::UI::Xaml::Controls::ToggleSwitch m_antiAfkToggle{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::StackPanel m_afkTimingRow{ nullptr };
     winrt::Microsoft::UI::Xaml::Controls::NumberBox m_antiAfkSecBox{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::ComboBox m_antiAfkActionCombo{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Button m_antiAfkKeyBtn{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::StackPanel m_antiAfkMouseRow{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::ComboBox m_antiAfkMouseBtnCombo{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Button m_antiAfkPickPosBtn{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::Button m_antiAfkCenterBtn{ nullptr };
+    winrt::Microsoft::UI::Xaml::Controls::ComboBox m_antiAfkMacroCombo{ nullptr };
+    bool m_capturingAfkKey = false;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 
 } // namespace bp::ui

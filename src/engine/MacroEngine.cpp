@@ -738,24 +738,42 @@ void MacroEngine::PlaybackLoop() {
                     ++actionCount;
                     break;
                 }
-                case MacroStepType::MouseDown:
-                    InputSender::MouseDown(step.button, resolvePos(step));
-                    if (std::find(heldButtons.begin(), heldButtons.end(), step.button) == heldButtons.end()) {
-                        heldButtons.push_back(step.button);
+                case MacroStepType::MouseDown: {
+                    const auto pos = resolvePos(step);
+                    if (safety.backgroundWindowMode && safety.targetHwnd != 0) {
+                        void* bg = reinterpret_cast<void*>(static_cast<uintptr_t>(safety.targetHwnd));
+                        InputSender::PostMouseButton(bg, step.button, true, pos ? pos->first : 0, pos ? pos->second : 0, pos.has_value());
+                    } else {
+                        InputSender::MouseDown(step.button, pos);
+                        if (std::find(heldButtons.begin(), heldButtons.end(), step.button) == heldButtons.end()) {
+                            heldButtons.push_back(step.button);
+                        }
                     }
                     ++actionCount;
                     break;
-                case MacroStepType::MouseUp:
-                    InputSender::MouseUp(step.button, resolvePos(step));
-                    heldButtons.erase(std::remove(heldButtons.begin(), heldButtons.end(), step.button), heldButtons.end());
+                }
+                case MacroStepType::MouseUp: {
+                    const auto pos = resolvePos(step);
+                    if (safety.backgroundWindowMode && safety.targetHwnd != 0) {
+                        void* bg = reinterpret_cast<void*>(static_cast<uintptr_t>(safety.targetHwnd));
+                        InputSender::PostMouseButton(bg, step.button, false, pos ? pos->first : 0, pos ? pos->second : 0, pos.has_value());
+                    } else {
+                        InputSender::MouseUp(step.button, pos);
+                        heldButtons.erase(std::remove(heldButtons.begin(), heldButtons.end(), step.button), heldButtons.end());
+                    }
                     break;
+                }
                 case MacroStepType::MouseMove: {
-                    const auto pos = pacing.ApplyDrift(step.x, step.y, doc.playback.pacing);
-                    InputSender::MoveMouseAbsolute(pos.first, pos.second);
+                    if (!(safety.backgroundWindowMode && safety.targetHwnd != 0)) {
+                        const auto pos = pacing.ApplyDrift(step.x, step.y, doc.playback.pacing);
+                        InputSender::MoveMouseAbsolute(pos.first, pos.second);
+                    }
                     break;
                 }
                 case MacroStepType::MouseScroll:
-                    InputSender::MouseScroll(step.scrollDelta, resolvePos(step));
+                    if (!(safety.backgroundWindowMode && safety.targetHwnd != 0)) {
+                        InputSender::MouseScroll(step.scrollDelta, resolvePos(step));
+                    }
                     break;
                 case MacroStepType::KeyPress: {
                     if (safety.backgroundWindowMode && safety.targetHwnd != 0) {
@@ -768,15 +786,23 @@ void MacroEngine::PlaybackLoop() {
                     break;
                 }
                 case MacroStepType::KeyDown:
-                    InputSender::KeyDown(step.vkCode);
-                    if (std::find(heldKeys.begin(), heldKeys.end(), step.vkCode) == heldKeys.end()) {
-                        heldKeys.push_back(step.vkCode);
+                    if (safety.backgroundWindowMode && safety.targetHwnd != 0) {
+                        InputSender::PostKeyEvent(reinterpret_cast<void*>(static_cast<uintptr_t>(safety.targetHwnd)), step.vkCode, true);
+                    } else {
+                        InputSender::KeyDown(step.vkCode);
+                        if (std::find(heldKeys.begin(), heldKeys.end(), step.vkCode) == heldKeys.end()) {
+                            heldKeys.push_back(step.vkCode);
+                        }
                     }
                     ++actionCount;
                     break;
                 case MacroStepType::KeyUp:
-                    InputSender::KeyUp(step.vkCode);
-                    heldKeys.erase(std::remove(heldKeys.begin(), heldKeys.end(), step.vkCode), heldKeys.end());
+                    if (safety.backgroundWindowMode && safety.targetHwnd != 0) {
+                        InputSender::PostKeyEvent(reinterpret_cast<void*>(static_cast<uintptr_t>(safety.targetHwnd)), step.vkCode, false);
+                    } else {
+                        InputSender::KeyUp(step.vkCode);
+                        heldKeys.erase(std::remove(heldKeys.begin(), heldKeys.end(), step.vkCode), heldKeys.end());
+                    }
                     break;
                 case MacroStepType::TextType:
                     InputSender::TypeUnicodeText(step.text);

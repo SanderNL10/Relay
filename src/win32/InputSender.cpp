@@ -329,7 +329,25 @@ int32_t InputSender::PostMouseClickBatch(void* rawHwnd, MouseButton btn, int32_t
     return sent;
 }
 
-bool InputSender::PostKeyPress(void* rawHwnd, uint32_t vkCode) {
+bool InputSender::PostMouseButton(void* rawHwnd, MouseButton btn, bool down, int32_t screenX, int32_t screenY, bool useScreenPos) {
+    HWND topHwnd = static_cast<HWND>(rawHwnd);
+    if (!topHwnd || !IsWindow(topHwnd)) return false;
+
+    POINT pt{};
+    HWND target = ResolveBackgroundTarget(topHwnd, screenX, screenY, useScreenPos, pt);
+    const LPARAM lp = MAKELPARAM(static_cast<WORD>(pt.x), static_cast<WORD>(pt.y));
+
+    UINT downMsg = 0, upMsg = 0;
+    WPARAM wDown = 0;
+    GetMouseButtonMessages(btn, downMsg, upMsg, wDown);
+    if (down) {
+        PostMessageW(target, WM_MOUSEMOVE, 0, lp);
+        return PostMessageW(target, downMsg, wDown, lp) != FALSE;
+    }
+    return PostMessageW(target, upMsg, 0, lp) != FALSE;
+}
+
+bool InputSender::PostKeyEvent(void* rawHwnd, uint32_t vkCode, bool down) {
     HWND topHwnd = static_cast<HWND>(rawHwnd);
     if (!topHwnd || !IsWindow(topHwnd) || vkCode == 0) return false;
 
@@ -338,11 +356,16 @@ bool InputSender::PostKeyPress(void* rawHwnd, uint32_t vkCode) {
 
     const UINT scan = MapVirtualKeyW(vkCode, MAPVK_VK_TO_VSC);
     const LPARAM extFlag = IsExtendedVirtualKey(vkCode) ? (1LL << 24) : 0LL;
-    const LPARAM lDown = 1LL | (static_cast<LPARAM>(scan) << 16) | extFlag;
-    const LPARAM lUp = 1LL | (static_cast<LPARAM>(scan) << 16) | extFlag | (1LL << 30) | (1LL << 31);
-    const BOOL d = PostMessageW(target, WM_KEYDOWN, static_cast<WPARAM>(vkCode), lDown);
-    const BOOL u = PostMessageW(target, WM_KEYUP, static_cast<WPARAM>(vkCode), lUp);
-    return (d != FALSE) && (u != FALSE);
+    const LPARAM lp = down
+        ? (1LL | (static_cast<LPARAM>(scan) << 16) | extFlag)
+        : (1LL | (static_cast<LPARAM>(scan) << 16) | extFlag | (1LL << 30) | (1LL << 31));
+    return PostMessageW(target, down ? WM_KEYDOWN : WM_KEYUP, static_cast<WPARAM>(vkCode), lp) != FALSE;
+}
+
+bool InputSender::PostKeyPress(void* rawHwnd, uint32_t vkCode) {
+    const bool d = PostKeyEvent(rawHwnd, vkCode, true);
+    const bool u = PostKeyEvent(rawHwnd, vkCode, false);
+    return d && u;
 }
 
 bool InputSender::SendAntiAfkPulse(void* rawTarget, uint32_t vkCode, bool /*briefFocus*/) {
