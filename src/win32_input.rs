@@ -1,0 +1,285 @@
+use crate::types::WindowInfo;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, POINT};
+use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
+use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE,
+    KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSEEVENTF_ABSOLUTE,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
+    MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK,
+    MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, VK_CONTROL, VK_MENU,
+    VK_SHIFT,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetCursorPos, GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW,
+    IsWindow, IsWindowVisible, PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
+};
+
+pub struct HighResTimerGuard;
+impl HighResTimerGuard {
+    pub fn new() -> Self {
+        unsafe { timeBeginPeriod(1) };
+        Self
+    }
+}
+impl Drop for HighResTimerGuard {
+    fn drop(&mut self) {
+        unsafe { timeEndPeriod(1) };
+    }
+}
+
+pub fn sleep_interruptible(ms: u64, stop: &AtomicBool) -> bool {
+    if ms == 0 {
+        return !stop.load(Ordering::Relaxed);
+    }
+    let deadline = Instant::now() + Duration::from_millis(ms);
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return false;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return true;
+        }
+        let rem = deadline - now;
+        if rem > Duration::from_millis(3) {
+            std::thread::sleep(Duration::from_millis(2).min(rem));
+        } else {
+            std::thread::yield_now();
+        }
+    }
+}
+
+pub fn get_cursor_pos() -> (i32, i32) {
+    let mut pt = POINT { x: 0, y: 0 };
+    unsafe { GetCursorPos(&mut pt) };
+    (pt.x, pt.y)
+}
+
+pub fn is_vk_down(vk: i32) -> bool {
+    unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 }
+}
+
+pub fn current_modifiers() -> u32 {
+    let mut m = 0u32;
+    if is_vk_down(VK_CONTROL as i32) {
+        m |= 1;
+    }
+    if is_vk_down(VK_SHIFT as i32) {
+        m |= 2;
+    }
+    if is_vk_down(VK_MENU as i32) {
+        m |= 4;
+    }
+    m
+}
+
+fn send_mouse(flags: u32, dx: i32, dy: i32, data: u32) {
+    let inp = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx,
+                dy,
+                mouseData: data,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    unsafe { SendInput(1, &inp, std::mem::size_of::<INPUT>() as i32) };
+}
+
+pub fn move_mouse_abs(x: i32, y: i32) {
+    unsafe {
+        let vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1);
+        let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1);
+        let nx = (((x - vx) as i64 * 65535) / vw as i64).clamp(0, 65535) as i32;
+        let ny = (((y - vy) as i64 * 65535) / vh as i64).clamp(0, 65535) as i32;
+        send_mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, nx, ny, 0);
+    }
+}
+
+pub fn mouse_button_down(button: u8) {
+    match button {
+        1 => send_mouse(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0),
+        2 => send_mouse(MOUSEEVENTF_MIDDLEDOWN, 0, 0, 0),
+        3 => send_mouse(MOUSEEVENTF_XDOWN, 0, 0, 1),
+        4 => send_mouse(MOUSEEVENTF_XDOWN, 0, 0, 2),
+        _ => send_mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0),
+    }
+}
+
+pub fn mouse_button_up(button: u8) {
+    match button {
+        1 => send_mouse(MOUSEEVENTF_RIGHTUP, 0, 0, 0),
+        2 => send_mouse(MOUSEEVENTF_MIDDLEUP, 0, 0, 0),
+        3 => send_mouse(MOUSEEVENTF_XUP, 0, 0, 1),
+        4 => send_mouse(MOUSEEVENTF_XUP, 0, 0, 2),
+        _ => send_mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0),
+    }
+}
+
+pub fn mouse_click(button: u8, hold_ms: u32, stop: &AtomicBool) {
+    mouse_button_down(button);
+    if hold_ms > 0 {
+        let _ = sleep_interruptible(hold_ms as u64, stop);
+    }
+    mouse_button_up(button);
+}
+
+pub fn mouse_scroll(delta: i32) {
+    send_mouse(MOUSEEVENTF_WHEEL, 0, 0, delta as u32);
+}
+
+pub fn send_key_vk(vk: u16, down: bool) {
+    let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) as u16 };
+    let flags = if down { 0 } else { KEYEVENTF_KEYUP };
+    let inp = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: scan,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    unsafe { SendInput(1, &inp, std::mem::size_of::<INPUT>() as i32) };
+}
+
+pub fn press_key_combo(vk: u32, mods: u32, hold_ms: u32, stop: &AtomicBool) {
+    if (mods & 1) != 0 {
+        send_key_vk(VK_CONTROL, true);
+    }
+    if (mods & 2) != 0 {
+        send_key_vk(VK_SHIFT, true);
+    }
+    if (mods & 4) != 0 {
+        send_key_vk(VK_MENU, true);
+    }
+    send_key_vk(vk as u16, true);
+    if hold_ms > 0 {
+        let _ = sleep_interruptible(hold_ms as u64, stop);
+    }
+    send_key_vk(vk as u16, false);
+    if (mods & 4) != 0 {
+        send_key_vk(VK_MENU, false);
+    }
+    if (mods & 2) != 0 {
+        send_key_vk(VK_SHIFT, false);
+    }
+    if (mods & 1) != 0 {
+        send_key_vk(VK_CONTROL, false);
+    }
+}
+
+pub fn type_unicode_text(text: &str, stop: &AtomicBool) {
+    for unit in text.encode_utf16() {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        let down = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: 0,
+                    wScan: unit,
+                    dwFlags: KEYEVENTF_UNICODE,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let up = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: 0,
+                    wScan: unit,
+                    dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let arr = [down, up];
+        unsafe { SendInput(2, arr.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+    }
+}
+
+pub fn post_bg_click(hwnd: isize, button: u8, screen_x: i32, screen_y: i32) -> bool {
+    let h = hwnd as HWND;
+    if h.is_null() || unsafe { IsWindow(h) == 0 } {
+        return false;
+    }
+    let mut pt = POINT { x: screen_x, y: screen_y };
+    unsafe { ScreenToClient(h, &mut pt) };
+    let lparam = ((pt.y as isize & 0xFFFF) << 16) | (pt.x as isize & 0xFFFF);
+    let (down_msg, up_msg, wparam) = match button {
+        1 => (WM_RBUTTONDOWN, WM_RBUTTONUP, 0x0002usize),
+        2 => (WM_MBUTTONDOWN, WM_MBUTTONUP, 0x0010usize),
+        _ => (WM_LBUTTONDOWN, WM_LBUTTONUP, 0x0001usize),
+    };
+    unsafe {
+        PostMessageW(h, down_msg, wparam, lparam);
+        PostMessageW(h, up_msg, 0, lparam);
+    }
+    true
+}
+
+pub fn post_bg_key(hwnd: isize, vk: u32) -> bool {
+    let h = hwnd as HWND;
+    if h.is_null() || unsafe { IsWindow(h) == 0 } {
+        return false;
+    }
+    unsafe {
+        PostMessageW(h, WM_KEYDOWN, vk as usize, 1);
+        PostMessageW(h, WM_KEYUP, vk as usize, 1 | (1isize << 30) | (1isize << 31));
+    }
+    true
+}
+
+pub fn enumerate_windows(self_hwnd: isize) -> Vec<WindowInfo> {
+    struct Ctx {
+        self_hwnd: isize,
+        out: Vec<WindowInfo>,
+    }
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam as *mut Ctx);
+        if hwnd as isize == ctx.self_hwnd || IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let len = GetWindowTextLengthW(hwnd);
+        if len <= 0 {
+            return 1;
+        }
+        let mut buf = vec![0u16; (len + 1) as usize];
+        let got = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if got > 0 {
+            let title = String::from_utf16_lossy(&buf[..got as usize]);
+            if !title.trim().is_empty() && title != "Program Manager" {
+                ctx.out.push(WindowInfo {
+                    hwnd: hwnd as isize,
+                    title,
+                });
+            }
+        }
+        1
+    }
+    let mut ctx = Ctx {
+        self_hwnd,
+        out: Vec::new(),
+    };
+    unsafe { EnumWindows(Some(cb), &mut ctx as *mut Ctx as LPARAM) };
+    ctx.out
+}

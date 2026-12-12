@@ -1,0 +1,190 @@
+use std::ptr;
+use std::sync::mpsc::{self, Receiver, Sender};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Shell::{
+    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
+    DispatchMessageW, GetCursorPos, GetMessageW, GetWindowLongPtrW, LoadIconW, PostMessageW,
+    PostQuitMessage, RegisterClassW, SetForegroundWindow, SetWindowLongPtrW, TrackPopupMenu,
+    TranslateMessage, GWLP_USERDATA, HWND_MESSAGE, IDI_APPLICATION, MF_STRING, MSG,
+    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_CLOSE, WM_DESTROY, WM_LBUTTONDBLCLK,
+    WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+};
+
+const WM_TRAY: u32 = WM_APP + 7;
+const TRAY_UID: u32 = 201;
+const CMD_OPEN: usize = 2001;
+const CMD_TOGGLE: usize = 2002;
+const CMD_HUD: usize = 2003;
+const CMD_EXIT: usize = 2004;
+
+#[derive(Clone, Copy, Debug)]
+pub enum TrayEvent {
+    Open,
+    ToggleClicker,
+    ToggleHud,
+    Exit,
+}
+
+pub struct TrayHandle {
+    hwnd: isize,
+    pub rx: Receiver<TrayEvent>,
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+impl TrayHandle {
+    pub fn spawn() -> Self {
+        let (tx, rx) = mpsc::channel();
+        let (hwnd_tx, hwnd_rx) = mpsc::channel();
+
+        let _ = std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn(move || unsafe {
+                let hinst = GetModuleHandleW(ptr::null());
+                let cls = wide("RelaySlintTrayHost");
+                let wc = WNDCLASSW {
+                    style: 0,
+                    lpfnWndProc: Some(tray_proc),
+                    cbClsExtra: 0,
+                    cbWndExtra: 0,
+                    hInstance: hinst,
+                    hIcon: ptr::null_mut(),
+                    hCursor: ptr::null_mut(),
+                    hbrBackground: ptr::null_mut(),
+                    lpszMenuName: ptr::null(),
+                    lpszClassName: cls.as_ptr(),
+                };
+                RegisterClassW(&wc);
+
+                let hwnd = CreateWindowExW(
+                    0,
+                    cls.as_ptr(),
+                    cls.as_ptr(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    HWND_MESSAGE,
+                    ptr::null_mut(),
+                    hinst,
+                    ptr::null(),
+                );
+                let _ = hwnd_tx.send(hwnd as isize);
+                if hwnd.is_null() {
+                    return;
+                }
+
+                let boxed = Box::new(tx);
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(boxed) as isize);
+
+                let icon = {
+                    let i = LoadIconW(hinst, 1usize as *const u16);
+                    if !i.is_null() {
+                        i
+                    } else {
+                        LoadIconW(ptr::null_mut(), IDI_APPLICATION)
+                    }
+                };
+                let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
+                nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+                nid.hWnd = hwnd;
+                nid.uID = TRAY_UID;
+                nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+                nid.uCallbackMessage = WM_TRAY;
+                nid.hIcon = icon;
+                for (i, u) in "Relay — Auto Clicker & Macro".encode_utf16().take(127).enumerate() {
+                    nid.szTip[i] = u;
+                }
+                Shell_NotifyIconW(NIM_ADD, &nid);
+
+                let mut msg: MSG = std::mem::zeroed();
+                while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+
+                Shell_NotifyIconW(NIM_DELETE, &nid);
+                let p = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Sender<TrayEvent>;
+                if !p.is_null() {
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                    drop(Box::from_raw(p));
+                }
+            });
+
+        let hwnd = hwnd_rx.recv().unwrap_or(0);
+        Self { hwnd, rx }
+    }
+
+    pub fn shutdown(&self) {
+        if self.hwnd != 0 {
+            unsafe {
+                PostMessageW(self.hwnd as HWND, WM_CLOSE, 0, 0);
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match msg {
+        WM_TRAY => {
+            let p = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Sender<TrayEvent>;
+            if p.is_null() {
+                return 0;
+            }
+            let tx = &*p;
+            let ev = (lparam & 0xFFFF) as u32;
+            if ev == WM_LBUTTONUP || ev == WM_LBUTTONDBLCLK {
+                let _ = tx.send(TrayEvent::Open);
+            } else if ev == WM_RBUTTONUP {
+                let menu = CreatePopupMenu();
+                if !menu.is_null() {
+                    let s_open = wide("Open Relay");
+                    let s_tog = wide("Start / Stop Clicker");
+                    let s_hud = wide("Toggle Floating Bar");
+                    let s_exit = wide("Exit");
+                    AppendMenuW(menu, MF_STRING, CMD_OPEN, s_open.as_ptr());
+                    AppendMenuW(menu, MF_STRING, CMD_TOGGLE, s_tog.as_ptr());
+                    AppendMenuW(menu, MF_STRING, CMD_HUD, s_hud.as_ptr());
+                    AppendMenuW(menu, MF_STRING, CMD_EXIT, s_exit.as_ptr());
+                    let mut pt = POINT { x: 0, y: 0 };
+                    GetCursorPos(&mut pt);
+                    SetForegroundWindow(hwnd);
+                    let cmd = TrackPopupMenu(
+                        menu,
+                        TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD,
+                        pt.x,
+                        pt.y,
+                        0,
+                        hwnd,
+                        ptr::null(),
+                    ) as usize;
+                    DestroyMenu(menu);
+                    match cmd {
+                        CMD_OPEN => { let _ = tx.send(TrayEvent::Open); }
+                        CMD_TOGGLE => { let _ = tx.send(TrayEvent::ToggleClicker); }
+                        CMD_HUD => { let _ = tx.send(TrayEvent::ToggleHud); }
+                        CMD_EXIT => { let _ = tx.send(TrayEvent::Exit); }
+                        _ => {}
+                    }
+                }
+            }
+            0
+        }
+        WM_CLOSE => {
+            DestroyWindow(hwnd);
+            0
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}

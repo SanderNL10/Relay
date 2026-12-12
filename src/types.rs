@@ -1,0 +1,358 @@
+use serde::{Deserialize, Serialize};
+
+pub const STATE_IDLE: u8 = 0;
+pub const STATE_COUNTDOWN: u8 = 1;
+pub const STATE_CLICKING: u8 = 2;
+pub const STATE_BURST: u8 = 3;
+pub const STATE_RECORDING: u8 = 4;
+pub const STATE_PLAYING: u8 = 5;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClickerConfig {
+    pub cps: f64,
+    pub speed_cap_cps: f64,
+    pub button: u8,         // 0=Left, 1=Right, 2=Middle, 3=X1, 4=X2
+    pub action: u8,         // 0=Single, 1=Double, 2=Triple, 3=Hold
+    pub repeat_mode: u8,    // 0=Infinite, 1=Times, 2=Timed
+    pub repeat_count: u32,
+    pub repeat_seconds: u32,
+    pub target_mode: u8,    // 0=Current, 1=Fixed, 2=Multi
+    pub fixed_x: i32,
+    pub fixed_y: i32,
+    pub multi_points: Vec<(i32, i32)>,
+    pub humanize: bool,
+    pub trigger_mode: u8,   // 0=Toggle, 1=Hold, 2=Burst
+    pub burst_count: u32,
+    pub start_delay_sec: u32,
+}
+
+impl Default for ClickerConfig {
+    fn default() -> Self {
+        Self {
+            cps: 10.0,
+            speed_cap_cps: 0.0,
+            button: 0,
+            action: 0,
+            repeat_mode: 0,
+            repeat_count: 100,
+            repeat_seconds: 10,
+            target_mode: 0,
+            fixed_x: 500,
+            fixed_y: 500,
+            multi_points: Vec::new(),
+            humanize: false,
+            trigger_mode: 0,
+            burst_count: 10,
+            start_delay_sec: 0,
+        }
+    }
+}
+
+impl ClickerConfig {
+    pub fn effective_cps(&self) -> f64 {
+        let base = self.cps.clamp(0.1, 1000.0);
+        if self.speed_cap_cps > 0.0 {
+            base.min(self.speed_cap_cps)
+        } else {
+            base
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MacroStep {
+    pub step_type: u8, // 0=Delay, 1=MouseClick, 2=KeyPress, 3=TextType, 4=MouseScroll
+    pub enabled: bool,
+    pub delay_ms: u32,
+    pub button: u8,
+    pub x: i32,
+    pub y: i32,
+    pub scroll_delta: i32,
+    pub vk_code: u32,
+    pub modifiers: u32,     // bit 0=Ctrl, 1=Shift, 2=Alt
+    pub text: String,
+    pub hold_ms: u32,       // 0 = use default_key_hold_ms
+    pub delay_after_ms: i32, // -1 = use default_step_delay_ms
+    pub repeat_count: u32,  // 1..1000
+}
+
+impl Default for MacroStep {
+    fn default() -> Self {
+        Self {
+            step_type: 2,
+            enabled: true,
+            delay_ms: 100,
+            button: 0,
+            x: 0,
+            y: 0,
+            scroll_delta: 0,
+            vk_code: 0x41, // 'A'
+            modifiers: 0,
+            text: String::new(),
+            hold_ms: 0,
+            delay_after_ms: -1,
+            repeat_count: 1,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MacroPlayback {
+    pub repeat_mode: u8, // 0=Until stopped, 1=Loop times, 2=Timed (s)
+    pub loop_count: u32,
+    pub duration_sec: u32,
+    pub speed_multiplier: f64,
+    pub default_step_delay_ms: u32,
+    pub default_key_hold_ms: u32,
+    pub loop_delay_ms: u32,
+    pub min_safety_delay_ms: u32,
+    pub humanize: bool,
+}
+
+impl Default for MacroPlayback {
+    fn default() -> Self {
+        Self {
+            repeat_mode: 1,
+            loop_count: 1,
+            duration_sec: 30,
+            speed_multiplier: 1.0,
+            default_step_delay_ms: 50,
+            default_key_hold_ms: 25,
+            loop_delay_ms: 100,
+            min_safety_delay_ms: 5,
+            humanize: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MacroDoc {
+    pub name: String,
+    pub steps: Vec<MacroStep>,
+    pub playback: MacroPlayback,
+}
+
+impl Default for MacroDoc {
+    fn default() -> Self {
+        Self {
+            name: "Untitled".to_string(),
+            steps: Vec::new(),
+            playback: MacroPlayback::default(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotkeyBind {
+    pub vk: u32,
+    pub modifiers: u32, // 1=Ctrl, 2=Shift, 4=Alt
+}
+
+impl Default for HotkeyBind {
+    fn default() -> Self {
+        Self { vk: 0x75, modifiers: 0 }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotkeysConfig {
+    pub clicker_toggle: HotkeyBind,
+    pub macro_record: HotkeyBind,
+    pub macro_play: HotkeyBind,
+    pub emergency_stop: HotkeyBind,
+    pub anti_afk_key: HotkeyBind,
+}
+
+impl Default for HotkeysConfig {
+    fn default() -> Self {
+        Self {
+            clicker_toggle: HotkeyBind { vk: 0x75, modifiers: 0 }, // F6
+            macro_record: HotkeyBind { vk: 0x76, modifiers: 0 },   // F7
+            macro_play: HotkeyBind { vk: 0x77, modifiers: 0 },     // F8
+            emergency_stop: HotkeyBind { vk: 0x1B, modifiers: 2 }, // Shift+Esc
+            anti_afk_key: HotkeyBind { vk: 0x20, modifiers: 0 },   // Space
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SafetyConfig {
+    pub minimize_to_tray: bool,
+    pub corner_flick_failsafe: bool,
+    pub background_window_mode: bool,
+    pub target_hwnd: isize,
+    pub target_title: String,
+    pub anti_afk_enabled: bool,
+    pub anti_afk_interval_sec: u32,
+    pub hud_enabled: bool,
+}
+
+impl Default for SafetyConfig {
+    fn default() -> Self {
+        Self {
+            minimize_to_tray: false,
+            corner_flick_failsafe: false,
+            background_window_mode: false,
+            target_hwnd: 0,
+            target_title: String::new(),
+            anti_afk_enabled: false,
+            anti_afk_interval_sec: 60,
+            hud_enabled: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppConfig {
+    pub clicker: ClickerConfig,
+    pub hotkeys: HotkeysConfig,
+    pub safety: SafetyConfig,
+}
+
+#[derive(Clone, Debug)]
+pub struct WindowInfo {
+    pub hwnd: isize,
+    pub title: String,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LiveStats {
+    pub state: u8,
+    pub click_count: u64,
+    pub actual_cps: f64,
+    pub current_macro_step: i32,
+    pub countdown_sec: u32,
+}
+
+impl LiveStats {
+    pub fn state_label(&self) -> &'static str {
+        match self.state {
+            STATE_COUNTDOWN => "Starting",
+            STATE_CLICKING => "Clicking",
+            STATE_BURST => "Burst",
+            STATE_RECORDING => "Recording",
+            STATE_PLAYING => "Playing",
+            _ => "Idle",
+        }
+    }
+}
+
+pub fn vk_to_name(vk: u32) -> String {
+    match vk {
+        0x08 => "Backspace".into(),
+        0x09 => "Tab".into(),
+        0x0D => "Enter".into(),
+        0x1B => "Esc".into(),
+        0x20 => "Space".into(),
+        0x21 => "PgUp".into(),
+        0x22 => "PgDn".into(),
+        0x23 => "End".into(),
+        0x24 => "Home".into(),
+        0x25 => "Left".into(),
+        0x26 => "Up".into(),
+        0x27 => "Right".into(),
+        0x28 => "Down".into(),
+        0x2D => "Ins".into(),
+        0x2E => "Del".into(),
+        0x30..=0x39 => ((vk as u8) as char).to_string(),
+        0x41..=0x5A => ((vk as u8) as char).to_string(),
+        0x60..=0x69 => format!("Num{}", vk - 0x60),
+        0x70..=0x7B => format!("F{}", vk - 0x6F),
+        0xBA => ";".into(),
+        0xBB => "=".into(),
+        0xBC => ",".into(),
+        0xBD => "-".into(),
+        0xBE => ".".into(),
+        0xBF => "/".into(),
+        0xC0 => "`".into(),
+        0xDB => "[".into(),
+        0xDC => "\\".into(),
+        0xDD => "]".into(),
+        0xDE => "'".into(),
+        _ => format!("VK{:02X}", vk),
+    }
+}
+
+pub fn format_hotkey(vk: u32, mods: u32) -> String {
+    let mut parts = Vec::with_capacity(4);
+    if (mods & 1) != 0 {
+        parts.push("Ctrl".to_string());
+    }
+    if (mods & 2) != 0 {
+        parts.push("Shift".to_string());
+    }
+    if (mods & 4) != 0 {
+        parts.push("Alt".to_string());
+    }
+    parts.push(vk_to_name(vk));
+    parts.join("+")
+}
+
+pub fn compute_macro_cycle_ms(doc: &MacroDoc) -> (u32, Vec<(u8, f32)>) {
+    let pb = &doc.playback;
+    let speed = pb.speed_multiplier.clamp(0.1, 10.0);
+    let mut total_ms: f64 = 0.0;
+    let mut segs: Vec<(u8, f32)> = Vec::new(); // 0=hold, 1=gap, 2=loop
+
+    let enabled_indices: Vec<usize> = doc
+        .steps
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.enabled)
+        .map(|(i, _)| i)
+        .collect();
+
+    for (pos, &idx) in enabled_indices.iter().enumerate() {
+        let s = &doc.steps[idx];
+        let reps = s.repeat_count.clamp(1, 1000);
+        if s.step_type == 0 {
+            let d = (s.delay_ms as f64 / speed).max(1.0);
+            total_ms += d;
+            segs.push((1, d as f32));
+            continue;
+        }
+        let hold = if s.hold_ms > 0 { s.hold_ms } else { pb.default_key_hold_ms };
+        let next_is_delay = enabled_indices
+            .get(pos + 1)
+            .map(|&ni| doc.steps[ni].step_type == 0)
+            .unwrap_or(false);
+        let gap = if s.delay_after_ms >= 0 {
+            s.delay_after_ms as u32
+        } else if next_is_delay {
+            0
+        } else {
+            pb.default_step_delay_ms
+        };
+        let hold_s = (hold as f64 / speed).max(1.0);
+        let gap_s = gap as f64 / speed;
+        for r in 0..reps {
+            total_ms += hold_s;
+            if segs.len() < 80 {
+                segs.push((0, hold_s as f32));
+            }
+            if gap_s > 0.0 && (r + 1 < reps || !next_is_delay) {
+                total_ms += gap_s;
+                if segs.len() < 80 {
+                    segs.push((1, gap_s as f32));
+                }
+            }
+        }
+    }
+
+    if !enabled_indices.is_empty() {
+        let loop_gap = (pb.loop_delay_ms as f64 / speed).max(pb.min_safety_delay_ms as f64);
+        if loop_gap > 0.0 {
+            total_ms += loop_gap;
+            segs.push((2, loop_gap as f32));
+        }
+    }
+    (total_ms.round() as u32, segs)
+}
