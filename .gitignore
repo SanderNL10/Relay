@@ -1,6 +1,5 @@
-# Build outputs & binaries (distributed via GitHub Releases)
-build/
-out/
+# Rust build artifacts & binaries (distributed via GitHub Releases)
+target/
 *.exe
 *.dll
 *.lib
@@ -16,4 +15,3 @@ out/
 .vscode/
 *.user
 *.suo
-CMakeUserPresets.json

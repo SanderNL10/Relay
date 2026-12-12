@@ -22,7 +22,8 @@
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/github/v/release/SanderNL10/Relay?style=flat-square&logo=windows&logoColor=white&label=Release&color=1A85D6" alt="Latest Release" /></a>
     <a href="https://www.virustotal.com/gui/file/c92e06180a6abd5957c80d904b1cec1dbeef875b1b1e8b9b3d8c9b2adbb5f8e7"><img src="https://img.shields.io/badge/VirusTotal-68%2F69_clean-16a34a?style=flat-square&logo=virustotal&logoColor=white" alt="VirusTotal" /></a>
     <img src="https://img.shields.io/badge/Windows-10_%2F_11_(x64)-0078D6?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10/11 x64" />
-    <img src="https://img.shields.io/badge/Portable-~1.5_MB-0F6CBD?style=flat-square&logo=cplusplus&logoColor=white" alt="Portable 1.5 MB" />
+    <img src="https://img.shields.io/badge/Written_in-Rust-000000?style=flat-square&logo=rust&logoColor=white" alt="Written in Rust" />
+    <img src="https://img.shields.io/badge/Runtime-Zero_Dependencies-16a34a?style=flat-square" alt="Zero Dependencies" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-Personal_Use_Only-4b5563?style=flat-square" alt="License" /></a>
   </p>
 
@@ -44,8 +45,8 @@
 ## Quick Start
 
 1. **Download** the single portable `Relay.exe` from [GitHub Releases](https://github.com/SanderNL10/Relay/releases/latest) or [SourceForge](https://sourceforge.net/projects/relay/).
-2. **Double-click `Relay.exe`** — no installation wizard, no loose DLLs, ~3–5 MB idle RAM.
-3. **Pick a speed** (or run **CPU Power Test**) and press **`F6`** to start/stop. Press **`Shift + Esc`** anytime for an instant hardware emergency stop.
+2. **Double-click `Relay.exe`** — single standalone native Rust executable, zero runtime dependencies (no WebView2, no .NET, no Windows App SDK), ~7 MB RAM.
+3. **Pick a speed** (or run **CPU test**) and press **`F6`** to start/stop. Press **`Shift + Esc`** anytime for an instant hardware emergency stop.
 
 ---
 
@@ -59,12 +60,12 @@
 
 | Feature | What it gives you |
 | :--- | :--- |
-| **Native High-Speed Engine** | 1 ms Windows high-resolution timers, batched `SendInput`, P-core priority, and a lock-free stop thread so your PC never freezes—even at extreme CPS. |
-| **Real CPU Power Test** | Built-in 2.5 s single-core, multi-core, and OS timer stability benchmark with live countdown that calculates your PC's optimal decimal CPS automatically. |
-| **Zero-Focus Background Mode** | Posts high-speed clicks and Keep-Active pulses directly to a background window's input surface (`Chrome_RenderWidgetHostHWND` & child HWNDs) with queue backpressure—never steals focus, moves your cursor, or interrupts videos, games, or typing. |
-| **Manual & Recorded Macros** | Build custom key sequences (`+ Capture Keys`) and screen/window mouse positions (`+ Pick Position`) manually without recording, or press `F7` to record live actions. |
-| **Clean No-Scroll Fluent UI** | Spacious Windows 11 dark-slate Fluent design with pinned Start/Stop controls, consistent dot-decimal inputs, 100% English UI, and an always-on-top **Floating bar**. |
-| **Portable & 100% Offline** | Single ~1.5 MB executable. Zero ads, zero accounts, zero internet requests—all settings and macros stay strictly in your local `%APPDATA%` folder. |
+| **Pure Rust Native Engine** | 1 ms Windows high-resolution timers, hybrid sleep+yield pacing, `SendInput`, and lock-free emergency stop so your PC never freezes—even at high CPS. |
+| **Multi-Rate CPU Test** | Escalating 2.4 s pacer benchmark (50–400 CPS) that measures real throughput, tick jitter, and stall rate to calculate your PC's smooth safe max CPS with one-click apply. |
+| **Anti-Freeze Macro Studio** | Per-step Hold, After-delay, Repeat count, global Step gap / Key hold / Loop gap, and an **Anti-freeze floor** so 0 ms tight loops never lock up Windows input. |
+| **Zero-Focus Background Mode** | Posts clicks and Keep-Active pulses directly to a background window (`PostMessageW`) without stealing focus or moving your cursor. |
+| **Minimal Dark UI + Floating Bar** | Clean, bold true-dark monochrome Slint interface with native Windows System Tray (`Shell_NotifyIconW`) and an always-on-top draggable **Floating bar**. |
+| **Portable & 100% Offline** | Zero external runtimes, zero ads, zero telemetry—all settings and macros stay strictly in `%APPDATA%\Relay\`. |
 
 ---
 
@@ -120,7 +121,7 @@ You should never have to guess what an `.exe` does on your PC:
 <summary><strong>What Windows version and runtime are required?</strong></summary>
 
 - **OS:** Windows 10 (1809+) or Windows 11, 64-bit (`x64`).
-- **Runtime:** Windows App Runtime 1.8 — if it isn't installed yet, Relay automatically opens Microsoft's one-click prompt.
+- **Runtime:** None — statically linked native Rust + Slint software renderer (`Relay.exe` runs standalone out of the box).
 </details>
 
 <details>
@@ -137,19 +138,34 @@ Everything is saved locally as plain JSON inside `%APPDATA%\Relay\` (your machin
 
 ---
 
+## Project Layout
+
+```text
+├── src/
+│   ├── main.rs          # UI wiring, event loop, headless UI tests
+│   ├── engine.rs        # Auto-clicker, macro recorder/player, anti-freeze, CPU benchmark
+│   ├── types.rs         # Config & macro schema, cycle calculator, hotkey formatting
+│   ├── storage.rs       # %APPDATA%\Relay\ JSON persistence
+│   ├── tray.rs          # Native Win32 Shell_NotifyIconW system tray
+│   └── win32_input.rs   # Win32 SendInput, PostMessageW, high-resolution timer
+├── ui/
+│   └── app.slint        # Minimal true-dark Slint interface & Floating bar
+├── assets/              # App icon, logo, and screenshots
+├── build.rs             # Slint compilation & Windows icon resource embedding
+├── Cargo.toml           # Rust crate & release size/LTO profile
+└── build.bat            # Runs unit + headless UI tests and builds Relay.exe
+```
+
 ## Build from Source
 
 <details>
-<summary><strong>Build instructions (MSVC + CMake + Ninja)</strong></summary>
+<summary><strong>Build instructions (Rust stable)</strong></summary>
 
-Requires Windows 10/11 (`x64`) and Visual Studio / Build Tools with **Desktop development with C++** (MSVC, Windows SDK, CMake, Ninja). With the .NET SDK installed, `build.bat` automatically restores the Windows App SDK 1.8 NuGet packages.
+Requires Windows 10/11 (`x64`) and [Rust](https://rustup.rs/) (`stable` MSVC toolchain).
 
 ```bat
-:: Release build (/O2 /LTCG + static CRT), unit tests, and standalone Relay.exe
+:: Run all unit + headless UI tests and build standalone Relay.exe
 build.bat
-
-:: Incremental build & launch
-start.bat
 ```
 </details>
 

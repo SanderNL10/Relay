@@ -17,26 +17,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Restore Windows App SDK 1.8 packages
-        shell: pwsh
-        run: |
-          $dir = Join-Path $env:RUNNER_TEMP "wasdk-restore"
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          @'
-          <Project Sdk="Microsoft.NET.Sdk">
-            <PropertyGroup>
-              <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
-            </PropertyGroup>
-            <ItemGroup>
-              <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.*" />
-              <PackageReference Include="Microsoft.Windows.CppWinRT" Version="2.0.*" />
-              <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
-            </ItemGroup>
-          </Project>
-          '@ | Set-Content (Join-Path $dir "restore.csproj")
-          dotnet restore (Join-Path $dir "restore.csproj")
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Configure, Build & Test
+      - name: Cache Cargo dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Test & Build Release
         shell: cmd
         run: |
           call build.bat
