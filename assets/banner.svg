@@ -22,10 +22,10 @@
     <rect x="128" y="0" width="142" height="28" rx="6" fill="#141418" stroke="#FFFFFF" stroke-opacity="0.12"/>
     <text x="199" y="18" text-anchor="middle" fill="#FFFFFF">Anti-Freeze Macros</text>
 
-    <rect x="280" y="0" width="132" height="28" rx="6" fill="#141418" stroke="#FFFFFF" stroke-opacity="0.12"/>
-    <text x="346" y="18" text-anchor="middle" fill="#FFFFFF">Multi-Rate CPU Test</text>
+    <rect x="280" y="0" width="120" height="28" rx="6" fill="#141418" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="340" y="18" text-anchor="middle" fill="#FFFFFF">CPU Speed Test</text>
 
-    <rect x="422" y="0" width="136" height="28" rx="6" fill="#141418" stroke="#FFFFFF" stroke-opacity="0.12"/>
-    <text x="490" y="18" text-anchor="middle" fill="#FFFFFF">Zero-Focus Mode</text>
+    <rect x="410" y="0" width="136" height="28" rx="6" fill="#141418" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="478" y="18" text-anchor="middle" fill="#FFFFFF">Zero-Focus Mode</text>
   </g>
 </svg>

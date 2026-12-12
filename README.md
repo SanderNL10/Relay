@@ -20,7 +20,6 @@
   <p>
     <a href="https://github.com/SanderNL10/Relay/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/SanderNL10/Relay/build.yml?style=flat-square&logo=githubactions&logoColor=white&label=Build" alt="Build Status" /></a>
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/github/v/release/SanderNL10/Relay?style=flat-square&logo=windows&logoColor=white&label=Release&color=1A85D6" alt="Latest Release" /></a>
-    <a href="https://www.virustotal.com/gui/file/c92e06180a6abd5957c80d904b1cec1dbeef875b1b1e8b9b3d8c9b2adbb5f8e7"><img src="https://img.shields.io/badge/VirusTotal-68%2F69_clean-16a34a?style=flat-square&logo=virustotal&logoColor=white" alt="VirusTotal" /></a>
     <img src="https://img.shields.io/badge/Windows-10_%2F_11_(x64)-0078D6?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Written_in-Rust-000000?style=flat-square&logo=rust&logoColor=white" alt="Written in Rust" />
     <img src="https://img.shields.io/badge/Runtime-Zero_Dependencies-16a34a?style=flat-square" alt="Zero Dependencies" />
@@ -53,7 +52,7 @@
 ## Highlights
 
 <div align="center">
-  <img src="assets/features-grid.svg" width="100%" alt="Relay feature overview: Real CPU Power Test, Zero-Focus Background Mode, Manual Macro Builder, Native 1 ms C++ Engine" />
+  <img src="assets/features-grid.svg" width="100%" alt="Relay feature overview: CPU Speed Test, Zero-Focus Background Mode, Anti-Freeze Macro Studio, Pure Rust Native Engine" />
 </div>
 
 <br />
@@ -61,7 +60,7 @@
 | Feature | What it gives you |
 | :--- | :--- |
 | **Pure Rust Native Engine** | 1 ms Windows high-resolution timers, hybrid sleep+yield pacing, `SendInput`, and lock-free emergency stop so your PC never freezes—even at high CPS. |
-| **Multi-Rate CPU Test** | Escalating 2.4 s pacer benchmark (50–400 CPS) that measures real throughput, tick jitter, and stall rate to calculate your PC's smooth safe max CPS with one-click apply. |
+| **CPU Speed Test** | Built-in CPU & timer stability benchmark that calculates your PC's smooth max click speed with one-click apply. |
 | **Anti-Freeze Macro Studio** | Per-step Hold, After-delay, Repeat count, global Step gap / Key hold / Loop gap, and an **Anti-freeze floor** so 0 ms tight loops never lock up Windows input. |
 | **Zero-Focus Background Mode** | Posts clicks and Keep-Active pulses directly to a background window (`PostMessageW`) without stealing focus or moving your cursor. |
 | **Minimal Dark UI + Floating Bar** | Clean, bold true-dark monochrome Slint interface with native Windows System Tray (`Shell_NotifyIconW`) and an always-on-top draggable **Floating bar**. |
@@ -72,19 +71,19 @@
 ## Core Modules
 
 ### Auto Clicker
-- **Instant speed presets & decimal CPS:** Choose `Slow (1)`, `Normal (10)`, `Fast (30)`, `Turbo (100)`, type any decimal speed, or click **CPU Power Test** to auto-calibrate your system's optimal stable rate.
-- **Precision interval & speed cap:** Expand **Precision interval & speed cap** for exact `h/m/s/ms` timing and a live runtime speed cap (with clear visual feedback if your target exceeds the cap).
-- **Buttons, actions & targeting:** Left, Right, Middle, Side Back, Side Forward · Single, Double, Triple, Press-and-Hold · Current cursor, Fixed location (full-screen crosshair picker), or Multi-point sequences.
-- **Human-like timing:** Optional toggle for subtle Gaussian interval variance, realistic hold duration, and 1–3 px drift.
+- **Instant speed presets & decimal CPS:** Choose `1`, `10`, `25`, `50`, or `100` CPS, type any decimal CPS or millisecond interval, or click **CPU test** to auto-calibrate your PC's smooth max speed.
+- **Speed cap & repeat modes:** Set a live CPS cap, choose `Infinite`, `Times`, or `Timed` repeat, and configure `Start delay` or `Toggle` / `Hold` / `Burst` trigger modes.
+- **Buttons, actions & targeting:** Left, Right, Middle · Single, Double, Hold · Current cursor, Fixed location (click-to-pick), or Multi-point sequences.
+- **Humanize timing:** Optional toggle for subtle interval variance and natural pixel drift.
 
 ### Macro Studio
-- **Manual sequence builder (no recording required):** Click **`+ Capture Keys`** to capture ordered keys and modifier combos (`Ctrl` / `Alt` / `Shift`) directly into the timeline, **`+ Pick Position`** to insert exact screen/window coordinates, plus **`+ Wait`**, **`+ Text`**, **`Copy`**, **`Up`**, **`Down`**, and **`Delete`**.
-- **One-click live recording:** Press `F7` to capture clicks, scroll wheel, keyboard shortcuts, optional mouse paths, and delays (automatically ignoring Relay's own windows).
-- **Smart playback:** Speed multiplier (`0.5x`–`4x` or custom), loop count / timed / infinite repeat, and automatic stuck-key release on stop.
+- **Manual sequence builder & live recording:** Click **`Capture keys`**, **`Pick click`**, **`Add wait`**, or **`Add text`**, or press `F7` to record live actions.
+- **Per-step timing & anti-freeze floor:** Configure global `Step gap`, `Key hold`, `Loop gap`, `Anti-freeze (ms)` floor, and per-step `Hold`, `After`, and `Repeat` overrides so tight loops never freeze Windows input.
+- **Macro library:** Save, load, and manage macros locally in `%APPDATA%\Relay\macros\`.
 
 ### Settings & Zero-Focus Background Window
-- **Click in background & Keep window active:** Pick any open window to send high-speed background clicks or periodic Keep-Active pulses without ever calling `SetForegroundWindow`.
-- **Global hotkeys & profiles:** Rebind any hotkey to keyboard combos or mouse buttons (`Middle`, `Side Back`, `Side Forward`), and save reusable Auto Clicker profiles.
+- **Click in background & Keep active:** Pick any open window to send background clicks or periodic Keep-Active pulses without stealing focus.
+- **Global hotkeys & safety:** Rebind all global hotkeys, enable `Minimize to tray on close`, and toggle `Corner flick failsafe`.
 
 ---
 
@@ -106,12 +105,10 @@ Every hotkey can be rebound inside Relay's **Settings** tab (or directly via the
 You should never have to guess what an `.exe` does on your PC:
 
 - **100% offline:** Relay makes zero network connections and collects zero telemetry.
-- **Independently scanned on VirusTotal:** [View live VirusTotal report](https://www.virustotal.com/gui/file/c92e06180a6abd5957c80d904b1cec1dbeef875b1b1e8b9b3d8c9b2adbb5f8e7) — **clean on Microsoft Defender, Malwarebytes, Bitdefender, Kaspersky, ESET, Avast, Norton, CrowdStrike, and 60+ other engines** (`68/69`; the single generic flag is from Bkav Pro because the free `.exe` is unsigned).
-- **Transparent public CI builds:** Every line of C++ source code is in this repository, and official GitHub Releases are compiled automatically on Microsoft-hosted [GitHub Actions](https://github.com/SanderNL10/Relay/actions/workflows/build.yml) runners.
-- **Latest published release SHA-256 (`Relay.exe`):** `c92e06180a6abd5957c80d904b1cec1dbeef875b1b1e8b9b3d8c9b2adbb5f8e7`
+- **Transparent public CI builds:** Every line of Rust source code is in this repository, and official GitHub Releases are compiled automatically on Microsoft-hosted [GitHub Actions](https://github.com/SanderNL10/Relay/actions/workflows/build.yml) runners with a published SHA-256 checksum on every release.
 
 > [!NOTE]
-> Because `Relay.exe` is an independent unsigned build, Windows SmartScreen may prompt on first launch (*More info -> Run anyway*). You can verify the VirusTotal report above or compile from source with `build.bat`.
+> Because `Relay.exe` is an independent unsigned build, Windows SmartScreen may prompt on first launch (*More info -> Run anyway*). You can inspect the source or compile it yourself with `build.bat`.
 
 ---
 
