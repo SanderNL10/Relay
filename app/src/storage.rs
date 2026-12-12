@@ -1,4 +1,4 @@
-use crate::types::{AppConfig, MacroDoc};
+use crate::types::{AppConfig, MacroDoc, MacroStep};
 use std::fs;
 use std::path::PathBuf;
 
@@ -39,12 +39,118 @@ pub fn save_config(cfg: &AppConfig) {
     }
 }
 
+/// Parses both current snake_case MacroDoc JSON and legacy v1 camelCase macro files
+/// (which used `"type"`, `"delayMs"`, `"vkCode"`, `"scrollDelta"`).
+pub fn parse_macro_json(raw: &str) -> Option<MacroDoc> {
+    let val: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let is_legacy = val
+        .get("steps")
+        .and_then(|s| s.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|first| first.as_object())
+        .map(|obj| obj.contains_key("type") && !obj.contains_key("step_type"))
+        .unwrap_or(false);
+
+    if !is_legacy {
+        return serde_json::from_value(val).ok();
+    }
+
+    let mut doc = MacroDoc::default();
+    if let Some(name) = val.get("name").and_then(|v| v.as_str()) {
+        doc.name = name.to_string();
+    }
+    if let Some(arr) = val.get("steps").and_then(|s| s.as_array()) {
+        for item in arr {
+            let t = item.get("type").and_then(|v| v.as_u64()).unwrap_or(99);
+            let delay_ms = item.get("delayMs").and_then(|v| v.as_u64()).unwrap_or(50) as u32;
+            let x = item.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let y = item.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let button = item.get("button").and_then(|v| v.as_u64()).unwrap_or(0) as u8;
+            let scroll = item.get("scrollDelta").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let vk = item.get("vkCode").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let mods = item.get("modifiers").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let text = item.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
+
+            let mapped = match t {
+                0 => {
+                    // Coalesce consecutive waits left after stripping MouseMove / KeyUp noise
+                    if let Some(prev) = doc.steps.last_mut() {
+                        if prev.step_type == 0 {
+                            prev.delay_ms = prev.delay_ms.saturating_add(delay_ms).min(60_000);
+                            continue;
+                        }
+                    }
+                    Some(MacroStep {
+                        step_type: 0,
+                        enabled: true,
+                        delay_ms: delay_ms.min(60_000),
+                        ..Default::default()
+                    })
+                }
+                1 | 2 => Some(MacroStep {
+                    step_type: 1,
+                    enabled: true,
+                    button,
+                    x,
+                    y,
+                    delay_after_ms: -1,
+                    repeat_count: 1,
+                    ..Default::default()
+                }),
+                5 => Some(MacroStep {
+                    step_type: 4,
+                    enabled: true,
+                    scroll_delta: scroll,
+                    x,
+                    y,
+                    delay_after_ms: -1,
+                    repeat_count: 1,
+                    ..Default::default()
+                }),
+                6 | 7 if vk != 0 => Some(MacroStep {
+                    step_type: 2,
+                    enabled: true,
+                    vk_code: vk,
+                    modifiers: mods,
+                    delay_after_ms: -1,
+                    repeat_count: 1,
+                    ..Default::default()
+                }),
+                9 => Some(MacroStep {
+                    step_type: 3,
+                    enabled: true,
+                    text,
+                    delay_after_ms: -1,
+                    repeat_count: 1,
+                    ..Default::default()
+                }),
+                _ => None, // Skip legacy MouseUp (3), MouseMove (4), KeyUp (8)
+            };
+            if let Some(step) = mapped {
+                doc.steps.push(step);
+            }
+        }
+    }
+    Some(doc)
+}
+
+#[allow(dead_code)]
 pub fn load_last_macro() -> MacroDoc {
     let path = data_dir().join("last_macro_rs.json");
-    fs::read_to_string(path)
+    let doc = fs::read_to_string(path)
         .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .and_then(|s| parse_macro_json(&s))
+        .unwrap_or_default();
+    // Self-heal if last_macro_rs.json was previously corrupted by pre-fix legacy load (all default Key A)
+    let all_default_a = doc.steps.len() >= 2
+        && doc.steps.iter().all(|s| s.step_type == 2 && s.vk_code == 0x41 && s.modifiers == 0);
+    if all_default_a && !doc.name.is_empty() && doc.name != "Untitled" {
+        if let Some(recovered) = load_named_macro(&doc.name) {
+            save_last_macro(&recovered);
+            return recovered;
+        }
+    }
+    doc
 }
 
 pub fn save_last_macro(doc: &MacroDoc) {
@@ -71,7 +177,7 @@ pub fn load_named_macro(name: &str) -> Option<MacroDoc> {
     let path = data_dir().join("macros").join(format!("{safe}.json"));
     fs::read_to_string(path)
         .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+        .and_then(|s| parse_macro_json(&s))
 }
 
 pub fn delete_named_macro(name: &str) {
@@ -141,10 +247,39 @@ mod tests {
         cfg.hud.show_clicks = false;
         cfg.hud.show_rec_btn = false;
         cfg.hud.show_play_btn = true;
+        cfg.hud.pos_x = 480;
+        cfg.hud.pos_y = 64;
         assert!(cfg.hud.bar_width() < default_w);
 
         let json = serde_json::to_string(&cfg).unwrap();
         let parsed: AppConfig = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.hud, cfg.hud);
+        assert_eq!(parsed.hud.pos_x, 480);
+        assert_eq!(parsed.hud.pos_y, 64);
+    }
+
+    #[test]
+    fn parse_legacy_v1_macro_json_maps_keys_waits_and_clicks() {
+        let legacy = r#"{
+            "name": "old police",
+            "steps": [
+                {"type": 7, "delayMs": 50, "vkCode": 87, "modifiers": 0},
+                {"type": 0, "delayMs": 200},
+                {"type": 8, "delayMs": 50, "vkCode": 87, "modifiers": 0},
+                {"type": 0, "delayMs": 50},
+                {"type": 4, "x": 100, "y": 200},
+                {"type": 2, "x": 640, "y": 400, "button": 0},
+                {"type": 3, "x": 640, "y": 400, "button": 0}
+            ]
+        }"#;
+        let doc = parse_macro_json(legacy).expect("legacy macro should parse");
+        assert_eq!(doc.name, "old police");
+        assert_eq!(doc.steps.len(), 3); // Key W, coalesced Wait 250ms, Left click (640, 400)
+        assert_eq!(doc.steps[0].step_type, 2);
+        assert_eq!(doc.steps[0].vk_code, 87);
+        assert_eq!(doc.steps[1].step_type, 0);
+        assert_eq!(doc.steps[1].delay_ms, 250);
+        assert_eq!(doc.steps[2].step_type, 1);
+        assert_eq!((doc.steps[2].x, doc.steps[2].y), (640, 400));
     }
 }

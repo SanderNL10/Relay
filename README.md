@@ -1,171 +1,78 @@
-<div align="center">
-  <img src="app/assets/banner.svg" width="100%" alt="Relay — Hyper-fast, zero-focus, 100% local auto clicker & macro studio for Windows 10 & 11" />
+# Relay
 
-  <br /><br />
+Minimal, native Rust auto clicker and macro studio for Windows 10 & 11. Single portable `.exe`, zero runtime dependencies, 100% offline.
 
-  <p>
-    <a href="https://github.com/SanderNL10/Relay/releases/latest">
-      <img src="https://img.shields.io/badge/Download-GitHub_Releases-1A85D6?style=for-the-badge&logo=github&logoColor=white" alt="Download from GitHub" />
-    </a>
-    &nbsp;
-    <a href="https://sourceforge.net/projects/relay/">
-      <img src="https://img.shields.io/badge/Download-SourceForge-FF6600?style=for-the-badge&logo=sourceforge&logoColor=white" alt="Download from SourceForge" />
-    </a>
-    &nbsp;
-    <a href="https://github.com/SanderNL10/Relay/discussions">
-      <img src="https://img.shields.io/badge/Give-Feedback-16a34a?style=for-the-badge&logo=github&logoColor=white" alt="Give Feedback" />
-    </a>
-  </p>
+[![Download GitHub](https://img.shields.io/badge/Download-GitHub_Releases-18181B?style=flat-square&logo=github&logoColor=white)](https://github.com/SanderNL10/Relay/releases/latest)
+[![Download SourceForge](https://img.shields.io/badge/Download-SourceForge-18181B?style=flat-square&logo=sourceforge&logoColor=white)](https://sourceforge.net/projects/relay/)
+[![Build](https://img.shields.io/github/actions/workflow/status/SanderNL10/Relay/build.yml?style=flat-square&label=Build)](https://github.com/SanderNL10/Relay/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/SanderNL10/Relay?style=flat-square&label=Version)](https://github.com/SanderNL10/Relay/releases/latest)
+![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-18181B?style=flat-square)
+![Rust](https://img.shields.io/badge/Rust-Native-18181B?style=flat-square&logo=rust&logoColor=white)
 
-  <p>
-    <a href="https://github.com/SanderNL10/Relay/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/SanderNL10/Relay/build.yml?style=flat-square&logo=githubactions&logoColor=white&label=Build" alt="Build Status" /></a>
-    <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/github/v/release/SanderNL10/Relay?style=flat-square&logo=windows&logoColor=white&label=Release&color=1A85D6" alt="Latest Release" /></a>
-    <img src="https://img.shields.io/badge/Windows-10_%2F_11_(x64)-0078D6?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10/11 x64" />
-    <img src="https://img.shields.io/badge/Written_in-Rust-000000?style=flat-square&logo=rust&logoColor=white" alt="Written in Rust" />
-    <img src="https://img.shields.io/badge/Runtime-Zero_Dependencies-16a34a?style=flat-square" alt="Zero Dependencies" />
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-Personal_Use_Only-4b5563?style=flat-square" alt="License" /></a>
-  </p>
-
-  <p>
-    <a href="#quick-start">Quick Start</a> &nbsp;&middot;&nbsp;
-    <a href="#highlights">Highlights</a> &nbsp;&middot;&nbsp;
-    <a href="#core-modules">Core Modules</a> &nbsp;&middot;&nbsp;
-    <a href="#hotkeys">Hotkeys</a> &nbsp;&middot;&nbsp;
-    <a href="#verified-safe--100-local">Verified Safe</a> &nbsp;&middot;&nbsp;
-    <a href="#faq">FAQ</a>
-  </p>
-
-  <br />
-  <img src="app/assets/preview.png" width="660" alt="Relay desktop interface" />
-</div>
-
----
+<p align="center">
+  <img src="app/assets/preview.png" width="680" alt="Relay v2.2.0 interface" />
+</p>
 
 ## Quick Start
 
-1. **Download** the single portable `Relay.exe` from [GitHub Releases](https://github.com/SanderNL10/Relay/releases/latest) or [SourceForge](https://sourceforge.net/projects/relay/).
-2. **Double-click `Relay.exe`** — single standalone native Rust executable, zero runtime dependencies (no WebView2, no .NET, no Windows App SDK), ~7 MB RAM.
-3. **Pick a speed** (or run **CPU test**) and press **`F6`** to start/stop. Press **`Shift + Esc`** anytime for an instant hardware emergency stop.
+1. Download `Relay.exe` from [GitHub Releases](https://github.com/SanderNL10/Relay/releases/latest) or [SourceForge](https://sourceforge.net/projects/relay/).
+2. Run `Relay.exe` — no installer, no .NET, no WebView2.
+3. Set your speed (or run **CPU test**) and press `F6` to start/stop. Press `Shift + Esc` or flick your cursor to the top-left corner anytime for an instant emergency stop.
 
----
-
-## Highlights
-
-<div align="center">
-  <img src="app/assets/features-grid.svg" width="100%" alt="Relay feature overview: CPU Speed Test, Zero-Focus Background Mode, Anti-Freeze Macro Studio, Pure Rust Native Engine" />
-</div>
-
-<br />
-
-| Feature | What it gives you |
-| :--- | :--- |
-| **Pure Rust Native Engine** | 1 ms Windows high-resolution timers, hybrid sleep+yield pacing, `SendInput`, and lock-free emergency stop so your PC never freezes—even at high CPS. |
-| **CPU Speed Test** | Built-in CPU & timer stability benchmark that calculates your PC's smooth max click speed with one-click apply. |
-| **Anti-Freeze Macro Studio** | Per-step Hold, After-delay, Repeat count, global Step gap / Key hold / Loop gap, and an **Anti-freeze floor** so 0 ms tight loops never lock up Windows input. |
-| **Zero-Focus Background Mode** | Posts clicks and Keep-Active pulses directly to a background window (`PostMessageW`) without stealing focus or moving your cursor. |
-| **Minimal Dark UI + Floating Bar** | Clean, bold true-dark monochrome Slint interface with native Windows System Tray (`Shell_NotifyIconW`) and an always-on-top draggable **Floating bar**. |
-| **Portable & 100% Offline** | Zero external runtimes, zero ads, zero telemetry—all settings and macros stay strictly in `%APPDATA%\Relay\`. |
-
----
-
-## Core Modules
+## Features
 
 ### Auto Clicker
-- **Instant speed presets & decimal CPS:** Choose `1`, `10`, `25`, `50`, or `100` CPS, type any decimal CPS or millisecond interval, or click **CPU test** to auto-calibrate your PC's smooth max speed.
-- **Speed cap & repeat modes:** Set a live CPS cap, choose `Infinite`, `Times`, or `Timed` repeat, and configure `Start delay` or `Toggle` / `Hold` / `Burst` trigger modes.
-- **Buttons, actions & targeting:** Left, Right, Middle · Single, Double, Hold · Current cursor, Fixed location (click-to-pick), or Multi-point sequences.
-- **Humanize timing:** Optional toggle for subtle interval variance and natural pixel drift.
+- **Precision CPS & Presets:** Quick presets (`1`, `10`, `20`, `50`, `100` CPS), decimal CPS or millisecond interval input, live cadence preview, and optional CPS cap.
+- **Live CPU Speed Test:** Measures real-time system CPU load, OS 1 ms timer wake jitter, and click-path overhead to calculate a safe, non-freezing max CPS for your machine.
+- **Buttons, Actions & Targets:** Left / Right / Middle · Single / Double / Hold · Current cursor, Fixed coordinate (`Pick` minimizes Relay so you click your actual target), or ordered Multi-point sequences.
+- **Modes & Timing:** Infinite, Times, or Timed repeat · Toggle, While held, or Burst triggers · Start delay · Optional randomization (±12% timing / ±2 px).
 
 ### Macro Studio
-- **Manual sequence builder & live recording:** Click **`Capture keys`**, **`Pick click`**, **`Add wait`**, or **`Add text`**, or press `F7` to record live actions.
-- **Per-step timing & anti-freeze floor:** Configure global `Step gap`, `Key hold`, `Loop gap`, `Anti-freeze (ms)` floor, and per-step `Hold`, `After`, and `Repeat` overrides so tight loops never freeze Windows input.
-- **Macro library:** Save, load, and manage macros locally in `%APPDATA%\Relay\macros\`.
+- **Live Recording with Real Hold Times:** Press `F7` to record keyboard and mouse input. Automatically captures real key/click hold durations (≥40 ms) and ignores clicks on Relay's own windows.
+- **Per-Step Timing Editor:** Click any step to edit its key, `Hold for` duration (up to 60s, with `25 / 100 / 500 / 1s / 2s` quick chips), `Next delay` before the following step (`0 / 50 / 250 / 1s` chips), Repeat count, or duplicate it with `Dup`.
+- **Clean Playback & Anti-Freeze:** Loops infinitely by default (`Infinite`, `Times`, or `Timed`), speed multiplier, `Humanize` jitter across waits/holds/gaps, and an anti-freeze floor so tight loops never lock up Windows input.
+- **Presets:** Starts on a clean default slot; save, load, and manage local presets in `%APPDATA%\Relay\macros\` (with automatic migration for legacy v1 macros).
 
-### Settings & Zero-Focus Background Window
-- **Click in background & Keep active:** Pick any open window to send background clicks or periodic Keep-Active pulses without stealing focus.
-- **Global hotkeys & safety:** Rebind all global hotkeys, enable `Minimize to tray on close`, and toggle `Corner flick failsafe`.
+### Floating Bar & Background Mode
+- **Customizable Floating Bar:** Always-on-top draggable mini HUD that remembers its screen position. Toggle individual widgets (`Status`, `Clicks`, `CPS`, `Click`, `Play`, `Rec`, `Open`) with a live preview in Settings.
+- **Background Window Targeting:** Pick any open window from the dropdown to send clicks, macros, and periodic anti-AFK keys without stealing focus (`PostMessageW`).
+- **Safety & Tray:** Corner-flick failsafe enabled by default, global `Shift + Esc` emergency stop, duplicate-hotkey protection, two-click destructive confirmations, and optional minimize-to-tray.
 
----
+## Default Hotkeys
 
-## Hotkeys
-
-Every hotkey can be rebound inside Relay's **Settings** tab (or directly via the **Hotkey** button).
+All hotkeys can be rebound in **Settings** (`Esc` or re-click cancels).
 
 | Action | Default |
 | :--- | :--- |
-| Start / Stop auto clicker | `F6` |
-| Start / Stop macro recording | `F7` |
-| Play / Stop macro | `F8` |
-| Emergency stop (halts everything immediately) | `Shift + Esc` |
+| Auto Clicker start / stop | `F6` |
+| Macro record start / stop | `F7` |
+| Macro play / stop | `F8` |
+| Emergency stop (stops everything) | `Shift + Esc` |
 
----
+## Privacy & Verification
 
-## Verified Safe & 100% Local
+- **100% local & offline:** Zero network calls, zero telemetry, zero ads. Settings and macros live in `%APPDATA%\Relay\`.
+- **Reproducible CI builds:** Every GitHub Release is compiled from this repository on GitHub Actions with a SHA-256 checksum.
 
-You should never have to guess what an `.exe` does on your PC:
+> Windows SmartScreen may warn on unsigned binaries (*More info -> Run anyway*). You can audit the source or build `Relay.exe` yourself in one step below.
 
-- **100% offline:** Relay makes zero network connections and collects zero telemetry.
-- **Transparent public CI builds:** Every line of Rust source code is in this repository, and official GitHub Releases are compiled automatically on Microsoft-hosted [GitHub Actions](https://github.com/SanderNL10/Relay/actions/workflows/build.yml) runners with a published SHA-256 checksum on every release.
-
-> [!NOTE]
-> Because `Relay.exe` is an independent unsigned build, Windows SmartScreen may prompt on first launch (*More info -> Run anyway*). You can inspect the source or compile it yourself with `build.bat`.
-
----
-
-## FAQ
-
-<details>
-<summary><strong>What Windows version and runtime are required?</strong></summary>
-
-- **OS:** Windows 10 (1809+) or Windows 11, 64-bit (`x64`).
-- **Runtime:** None — statically linked native Rust + Slint software renderer (`Relay.exe` runs standalone out of the box).
-</details>
-
-<details>
-<summary><strong>Does background mode work on every app and game?</strong></summary>
-
-Background mode uses targeted Win32 window messages (`PostMessageW`) delivered directly to the window's input surface (including `Chrome_RenderWidgetHostHWND` in Chromium/Edge/Electron browsers). This works cleanly on browsers, desktop apps, and many games with zero focus stealing. Some full-screen DirectInput or kernel anti-cheat games ignore background window messages by design and require normal foreground input.
-</details>
-
-<details>
-<summary><strong>Where are my settings, profiles, and macros stored?</strong></summary>
-
-Everything is saved locally as plain JSON inside `%APPDATA%\Relay\` (your machine only).
-</details>
-
----
-
-## Project Layout
+## Project Layout & Building
 
 ```text
-├── Relay.exe            # Portable standalone app
-├── build.bat            # Runs unit + headless UI tests and builds Relay.exe
-├── README.txt           # Quick-start guide
-├── README.md            # GitHub overview
-├── LICENSE              # License
-└── app/                 # Rust crate, Slint UI, and assets
-    ├── src/             # Engine, UI wiring, Win32 input, tray, storage
-    ├── ui/app.slint     # Minimal true-dark Slint interface & Floating bar
-    ├── assets/          # App icon, logo, and screenshots
-    ├── build.rs         # Slint compilation & Windows icon embedding
-    └── Cargo.toml       # Rust crate & release LTO profile
+├── Relay.exe        # Portable standalone binary
+├── build.bat        # Runs unit + headless UI tests and builds Relay.exe
+├── README.txt       # Plain-text quick start
+├── README.md        # Documentation
+├── LICENSE          # License
+└── app/             # Rust crate, Slint UI, and assets
 ```
 
-## Build from Source
-
-<details>
-<summary><strong>Build instructions (Rust stable)</strong></summary>
-
-Requires Windows 10/11 (`x64`) and [Rust](https://rustup.rs/) (`stable` MSVC toolchain).
+Requires Windows 10/11 (`x64`) and stable [Rust](https://rustup.rs/) (MSVC toolchain):
 
 ```bat
-:: Run all unit + headless UI tests and build standalone Relay.exe
 build.bat
 ```
-</details>
-
----
 
 ## License
 
-Copyright &copy; 2026 SanderNL10. All rights reserved. Free to use and modify the source code for personal, non-commercial use only; business/commercial use, selling, rebranding, or redistribution is prohibited without written permission. See [LICENSE](LICENSE).
+Copyright © 2026 SanderNL10. Personal, non-commercial use only; commercial use, resale, rebranding, or redistribution requires written permission. See [LICENSE](LICENSE).

@@ -115,7 +115,7 @@ pub struct MacroPlayback {
 impl Default for MacroPlayback {
     fn default() -> Self {
         Self {
-            repeat_mode: 1,
+            repeat_mode: 0,
             loop_count: 1,
             duration_sec: 30,
             speed_multiplier: 1.0,
@@ -198,7 +198,7 @@ impl Default for SafetyConfig {
     fn default() -> Self {
         Self {
             minimize_to_tray: false,
-            corner_flick_failsafe: false,
+            corner_flick_failsafe: true,
             background_window_mode: false,
             target_hwnd: 0,
             target_title: String::new(),
@@ -219,6 +219,8 @@ pub struct HudConfig {
     pub show_play_btn: bool,
     pub show_rec_btn: bool,
     pub show_open_btn: bool,
+    pub pos_x: i32,
+    pub pos_y: i32,
 }
 
 impl Default for HudConfig {
@@ -231,6 +233,8 @@ impl Default for HudConfig {
             show_play_btn: false,
             show_rec_btn: true,
             show_open_btn: true,
+            pos_x: -1,
+            pos_y: -1,
         }
     }
 }
@@ -253,33 +257,33 @@ impl HudConfig {
 
     /// Logical width (px) of the floating bar for the currently enabled widgets.
     pub fn bar_width(&self) -> f32 {
-        // Base: left 10px + right 6px padding + 8px drag grip + 24px close '×' + 2 gaps
-        let mut w: f32 = 64.0;
+        // Base: left 10px + right 6px padding + 8px drag grip + 28px close '×' + 2 gaps
+        let mut w: f32 = 68.0;
         let mut items: usize = 0;
         if self.show_status {
             w += 8.0;
             items += 1;
         }
         if self.show_clicks && self.show_cps {
-            w += 154.0;
+            w += 184.0;
             items += 1;
         } else if self.show_clicks {
-            w += 84.0;
+            w += 94.0;
             items += 1;
         } else if self.show_cps {
-            w += 72.0;
+            w += 80.0;
             items += 1;
         }
         if self.show_clicker_btn {
-            w += 78.0; // "Start [F6]"
+            w += 86.0; // "Click [F6]"
             items += 1;
         }
         if self.show_play_btn {
-            w += 54.0;
+            w += 80.0; // "Play [F8]"
             items += 1;
         }
         if self.show_rec_btn {
-            w += 56.0;
+            w += 86.0; // "● Rec [F7]"
             items += 1;
         }
         if self.show_open_btn {
@@ -289,7 +293,7 @@ impl HudConfig {
         if items > 1 {
             w += ((items - 1) as f32) * 8.0;
         }
-        w.max(120.0)
+        w.max(128.0)
     }
 }
 
@@ -335,6 +339,10 @@ pub fn vk_to_name(vk: u32) -> String {
         0x08 => "Backspace".into(),
         0x09 => "Tab".into(),
         0x0D => "Enter".into(),
+        0x10 => "Shift".into(),
+        0x11 => "Ctrl".into(),
+        0x12 => "Alt".into(),
+        0x14 => "CapsLock".into(),
         0x1B => "Esc".into(),
         0x20 => "Space".into(),
         0x21 => "PgUp".into(),
@@ -349,8 +357,16 @@ pub fn vk_to_name(vk: u32) -> String {
         0x2E => "Del".into(),
         0x30..=0x39 => ((vk as u8) as char).to_string(),
         0x41..=0x5A => ((vk as u8) as char).to_string(),
+        0x5B => "LWin".into(),
+        0x5C => "RWin".into(),
         0x60..=0x69 => format!("Num{}", vk - 0x60),
-        0x70..=0x7B => format!("F{}", vk - 0x6F),
+        0x70..=0x87 => format!("F{}", vk - 0x6F),
+        0xA0 => "LShift".into(),
+        0xA1 => "RShift".into(),
+        0xA2 => "LCtrl".into(),
+        0xA3 => "RCtrl".into(),
+        0xA4 => "LAlt".into(),
+        0xA5 => "RAlt".into(),
         0xBA => ";".into(),
         0xBB => "=".into(),
         0xBC => ",".into(),
@@ -362,7 +378,7 @@ pub fn vk_to_name(vk: u32) -> String {
         0xDC => "\\".into(),
         0xDD => "]".into(),
         0xDE => "'".into(),
-        _ => format!("VK{:02X}", vk),
+        _ => format!("Key {}", vk),
     }
 }
 

@@ -25,7 +25,7 @@ use types::{
 };
 use win32_input::{
     apply_rounded_corners_to_own_windows, current_modifiers, enumerate_windows, get_cursor_pos,
-    is_vk_down,
+    is_point_in_own_window, is_vk_down,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -34,6 +34,7 @@ enum PickMode {
     FixedClick,
     MultiClick,
     MacroClick,
+    EditStepClick,
 }
 
 struct UiState {
@@ -48,6 +49,9 @@ struct UiState {
     win_idx: usize,
     saved_macros: Vec<String>,
     toast_until: Option<Instant>,
+    clear_confirm_until: Option<Instant>,
+    delete_preset_confirm: Option<(usize, Instant)>,
+    pick_minimized: bool,
     hud: Option<FloatingBarWindow>,
 }
 
@@ -65,6 +69,9 @@ impl UiState {
             win_idx: 0,
             saved_macros: storage::list_named_macros(),
             toast_until: None,
+            clear_confirm_until: None,
+            delete_preset_confirm: None,
+            pick_minimized: false,
             hud: None,
         }
     }
@@ -188,7 +195,7 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         ui.set_burst_count_text(cl.burst_count.to_string().into());
         ui.set_start_delay_text(cl.start_delay_sec.to_string().into());
     }
-    let preset = [1, 10, 25, 50, 100]
+    let preset = [1, 10, 20, 50, 100]
         .into_iter()
         .find(|&p| (cl.cps - p as f64).abs() < 0.05)
         .unwrap_or(0);
@@ -203,15 +210,20 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     let pts: Vec<MultiPointItem> = cl
         .multi_points
         .iter()
+        .enumerate()
         .take(3)
-        .map(|(x, y)| MultiPointItem {
-            label: format!("{x},{y}").into(),
+        .map(|(i, (x, y))| MultiPointItem {
+            label: format!("#{} {x},{y}", i + 1).into(),
         })
         .collect();
     ui.set_multi_points(ModelRc::new(VecModel::from(pts)));
     let mp_len = cl.multi_points.len();
     ui.set_multi_points_label(
-        format!("{mp_len} {}", if mp_len == 1 { "point" } else { "points" }).into(),
+        format!(
+            "{mp_len} {} (in order)",
+            if mp_len == 1 { "pt" } else { "pts" }
+        )
+        .into(),
     );
 
     let tgt_name = match cl.target_mode {
@@ -232,6 +244,11 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     // Macro
     let pb = &doc.playback;
     let (cycle_ms, segs) = compute_macro_cycle_ms(&doc);
+    let dur_str = if cycle_ms >= 1000 {
+        format!("{:.1}s", cycle_ms as f64 / 1000.0)
+    } else {
+        format!("{cycle_ms} ms")
+    };
     ui.set_macro_badge(
         if doc.steps.is_empty() {
             String::new()
@@ -242,10 +259,10 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     );
     ui.set_macro_header_meta(
         format!(
-            "{} steps · ~{} ms · anti-freeze {} ms",
+            "{} {} · {}",
             doc.steps.len(),
-            cycle_ms,
-            pb.min_safety_delay_ms
+            if doc.steps.len() == 1 { "step" } else { "steps" },
+            dur_str,
         )
         .into(),
     );
@@ -288,7 +305,7 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
                     s.x,
                     s.y
                 ),
-                2 => format!("Key {}", format_hotkey(s.vk_code, s.modifiers)),
+                2 => format_hotkey(s.vk_code, s.modifiers),
                 3 => format!("Type \"{}\"", s.text),
                 4 => format!("Scroll {}", s.scroll_delta),
                 _ => "Step".into(),
@@ -300,18 +317,19 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
                 if s.repeat_count > 1 {
                     m.push(format!("×{}", s.repeat_count));
                 }
-                if s.hold_ms > 0 {
-                    m.push(format!("{} ms", s.hold_ms));
-                }
-                m.push(if s.delay_after_ms >= 0 {
-                    format!("+{} ms", s.delay_after_ms)
+                let eff_hold = if s.hold_ms > 0 { s.hold_ms } else { pb.default_key_hold_ms };
+                let eff_after = if s.delay_after_ms >= 0 {
+                    s.delay_after_ms as u32
                 } else {
-                    "+auto".into()
-                });
+                    pb.default_step_delay_ms
+                };
+                m.push(format!("Hold {}ms", eff_hold));
+                m.push(format!("Next {}ms", eff_after));
                 m.join(" · ")
             };
             StepRow {
                 enabled: s.enabled,
+                step_kind: s.step_type as i32,
                 index_label: format!("{}", i + 1).into(),
                 desc: desc.into(),
                 meta: meta.into(),
@@ -330,6 +348,8 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         ui.set_insp_key_label(format_hotkey(s.vk_code, s.modifiers).into());
         ui.set_insp_key_listening(st.rebind_step_key);
         ui.set_insp_btn_label(["Left", "Right", "Mid"][s.button.min(2) as usize].into());
+        ui.set_insp_hold_placeholder(pb.default_key_hold_ms.to_string().into());
+        ui.set_insp_after_placeholder(pb.default_step_delay_ms.to_string().into());
         if update_text_fields {
             ui.set_insp_delay_text(s.delay_ms.to_string().into());
             ui.set_insp_x_text(s.x.to_string().into());
@@ -357,7 +377,15 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         ui.set_inspector_open(false);
     }
 
-    ui.set_macro_footer_top(format!("{} steps · ~{} ms/cycle", doc.steps.len(), cycle_ms).into());
+    ui.set_macro_footer_top(
+        format!(
+            "{} {} · {}",
+            doc.steps.len(),
+            if doc.steps.len() == 1 { "step" } else { "steps" },
+            dur_str
+        )
+        .into(),
+    );
     ui.set_macro_footer_sub(
         format!(
             "Gap {} ms · Hold {} ms · Loop {} ms",
@@ -367,6 +395,7 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     );
 
     // Settings
+    ui.set_app_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
     ui.set_hk_clicker(format_hotkey(cfg.hotkeys.clicker_toggle.vk, cfg.hotkeys.clicker_toggle.modifiers).into());
     ui.set_hk_record(format_hotkey(cfg.hotkeys.macro_record.vk, cfg.hotkeys.macro_record.modifiers).into());
     ui.set_hk_play(format_hotkey(cfg.hotkeys.macro_play.vk, cfg.hotkeys.macro_play.modifiers).into());
@@ -375,9 +404,10 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     ui.set_rebinding_slot(st.rebinding_slot.map(|v| v as i32).unwrap_or(-1));
     ui.set_minimize_to_tray(cfg.safety.minimize_to_tray);
     ui.set_corner_failsafe(cfg.safety.corner_flick_failsafe);
+    ui.set_target_window_set(cfg.safety.target_hwnd != 0);
     ui.set_target_window_title(
         if cfg.safety.target_title.is_empty() {
-            "Click to cycle open windows".into()
+            "None (foreground)".into()
         } else {
             cfg.safety.target_title.clone().into()
         },
@@ -404,9 +434,9 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     let preset_lbl = if st.saved_macros.iter().any(|n| n == &doc.name) {
         format!("Preset: {}", doc.name)
     } else if st.saved_macros.is_empty() {
-        "Load preset (none saved)".to_string()
+        "Default (no saved presets)".to_string()
     } else {
-        format!("Load preset ({} saved)", st.saved_macros.len())
+        format!("Default ({} saved)", st.saved_macros.len())
     };
     ui.set_active_preset_label(preset_lbl.into());
     ui.set_saved_macros(ModelRc::new(VecModel::from(saved)));
@@ -423,6 +453,12 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         hud.set_hk_clicker(
             format_hotkey(cfg.hotkeys.clicker_toggle.vk, cfg.hotkeys.clicker_toggle.modifiers)
                 .into(),
+        );
+        hud.set_hk_play(
+            format_hotkey(cfg.hotkeys.macro_play.vk, cfg.hotkeys.macro_play.modifiers).into(),
+        );
+        hud.set_hk_record(
+            format_hotkey(cfg.hotkeys.macro_record.vk, cfg.hotkeys.macro_record.modifiers).into(),
         );
     }
 
@@ -453,6 +489,13 @@ fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     ui.set_clicker_running(click_active);
     ui.set_clicker_cta_label(if click_active { "Stop" } else { "Start" }.into());
 
+    if live.state == STATE_CLICKING && live.actual_cps > 0.1 {
+        let (bars, mid_lbl, end_lbl) = build_scope_bars(live.actual_cps);
+        ui.set_scope_bars(ModelRc::new(VecModel::from(bars)));
+        ui.set_scope_mid_label(mid_lbl.into());
+        ui.set_scope_end_label(end_lbl.into());
+    }
+
     let top_stats = if live.state == STATE_COUNTDOWN {
         format!("Starting in {} s", live.countdown_sec)
     } else {
@@ -470,11 +513,22 @@ fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     if let Some(hud) = st.hud.as_ref() {
         let hud_cfg = eng.config.lock().unwrap().hud;
         hud.set_status_kind(kind);
-        let metrics = match (hud_cfg.show_clicks, hud_cfg.show_cps) {
-            (true, true) => format!("{} clicks · {:.1} CPS", live.click_count, live.actual_cps),
-            (true, false) => format!("{} clicks", live.click_count),
-            (false, true) => format!("{:.1} CPS", live.actual_cps),
-            (false, false) => String::new(),
+        let metrics = if live.state == STATE_COUNTDOWN {
+            format!("Starting in {} s", live.countdown_sec)
+        } else if live.state == STATE_RECORDING {
+            let n = eng.macro_doc.lock().map(|d| d.steps.len()).unwrap_or(0);
+            format!("Recording · {n} {}", if n == 1 { "step" } else { "steps" })
+        } else if live.state == STATE_PLAYING {
+            let total = eng.macro_doc.lock().map(|d| d.steps.len()).unwrap_or(0);
+            let cur = (live.current_macro_step + 1).max(1);
+            format!("Playing · {cur}/{total}")
+        } else {
+            match (hud_cfg.show_clicks, hud_cfg.show_cps) {
+                (true, true) => format!("{} clicks · {:.1} CPS", live.click_count, live.actual_cps),
+                (true, false) => format!("{} clicks", live.click_count),
+                (false, true) => format!("{:.1} CPS", live.actual_cps),
+                (false, false) => String::new(),
+            }
         };
         hud.set_metrics_text(metrics.into());
         hud.set_is_running(click_active);
@@ -509,6 +563,7 @@ fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st: &mut UiSta
                 let uw = ui_weak.clone();
                 hud.on_open_main(move || {
                     if let Some(m) = uw.upgrade() {
+                        m.window().set_minimized(false);
                         let _ = m.show();
                     }
                 });
@@ -529,9 +584,22 @@ fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st: &mut UiSta
                         ));
                     }
                 });
+                let hw_end = hud.as_weak();
+                let e_pos = eng.clone();
+                hud.on_drag_end(move || {
+                    if let Some(h) = hw_end.upgrade() {
+                        let pos = h.window().position();
+                        let mut c = e_pos.config.lock().unwrap();
+                        c.hud.pos_x = pos.x;
+                        c.hud.pos_y = pos.y;
+                        storage::save_config(&c);
+                    }
+                });
                 let hud_cfg = eng.config.lock().unwrap().hud;
                 apply_hud_layout(&hud, &hud_cfg);
-                hud.window().set_position(PhysicalPosition::new(40, 40));
+                let init_x = if hud_cfg.pos_x >= 0 { hud_cfg.pos_x } else { 320 };
+                let init_y = if hud_cfg.pos_y >= 0 { hud_cfg.pos_y } else { 24 };
+                hud.window().set_position(PhysicalPosition::new(init_x, init_y));
                 st.hud = Some(hud);
             }
         }
@@ -549,7 +617,7 @@ fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st: &mut UiSta
 fn main() {
     let cfg = storage::load_config();
     let hud_on_start = cfg.safety.hud_enabled;
-    let doc = storage::load_last_macro();
+    let doc = types::MacroDoc::default();
     let eng = Engine::new(cfg, doc);
 
     let ui = MainWindow::new().expect("failed to create Slint MainWindow");
@@ -591,33 +659,33 @@ fn main() {
         let tr = tray.clone();
         ui.on_window_close(move || {
             let to_tray = e.config.lock().unwrap().safety.minimize_to_tray;
-            if let Some(h) = st.borrow().hud.as_ref() {
-                let _ = h.hide();
-            }
             if to_tray {
                 if let Some(u) = uw.upgrade() {
                     let _ = u.hide();
                 }
             } else {
+                if let Some(h) = st.borrow().hud.as_ref() {
+                    let _ = h.hide();
+                }
                 tr.shutdown();
                 let _ = slint::quit_event_loop();
             }
         });
     }
 
-    // App closed = NO bar (and hide to tray when minimize_to_tray is enabled)
+    // App closed = NO bar (keep bar alive when hiding to tray)
     {
         let e = eng.clone();
         let st = state.clone();
         let tr = tray.clone();
         ui.window().on_close_requested(move || {
             let to_tray = e.config.lock().unwrap().safety.minimize_to_tray;
-            if let Some(h) = st.borrow().hud.as_ref() {
-                let _ = h.hide();
-            }
             if to_tray {
                 CloseRequestResponse::HideWindow
             } else {
+                if let Some(h) = st.borrow().hud.as_ref() {
+                    let _ = h.hide();
+                }
                 tr.shutdown();
                 let _ = slint::quit_event_loop();
                 CloseRequestResponse::HideWindow
@@ -637,13 +705,23 @@ fn main() {
         ui.on_apply_recommended_cps(move || {
             let rec = e.bench.lock().unwrap().recommended_cps;
             if rec >= 1.0 {
-                {
+                let cap_cleared = {
                     let mut c = e.config.lock().unwrap();
                     c.clicker.cps = rec;
+                    let cleared = c.clicker.speed_cap_cps > 0.0 && c.clicker.speed_cap_cps < rec;
+                    if cleared {
+                        c.clicker.speed_cap_cps = 0.0;
+                    }
                     storage::save_config(&c);
-                }
+                    cleared
+                };
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), format!("Applied recommended {:.0} CPS", rec));
+                    let msg = if cap_cleared {
+                        format!("Applied {:.0} CPS (cleared lower speed cap)", rec)
+                    } else {
+                        format!("Applied recommended {:.0} CPS", rec)
+                    };
+                    show_toast(&u, &mut st.borrow_mut(), msg);
                     sync_all(&u, &e, &st.borrow(), true);
                 }
             }
@@ -879,8 +957,10 @@ fn main() {
             let mut s = st.borrow_mut();
             s.pick_mode = PickMode::FixedClick;
             s.pick_armed = false;
+            s.pick_minimized = true;
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, "Click anywhere on screen to pick (Esc to cancel)");
+                show_toast(&u, &mut s, "Click your target spot on screen (Esc to cancel)");
+                u.window().set_minimized(true);
             }
         });
     }
@@ -891,8 +971,10 @@ fn main() {
             let mut s = st.borrow_mut();
             s.pick_mode = PickMode::MultiClick;
             s.pick_armed = false;
+            s.pick_minimized = true;
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, "Click anywhere to add point (Esc to cancel)");
+                show_toast(&u, &mut s, "Click your target spot to add point (Esc to cancel)");
+                u.window().set_minimized(true);
             }
         });
     }
@@ -983,16 +1065,51 @@ fn main() {
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_clicker(move || {
-            let needs_grace = {
-                let c = e.config.lock().unwrap();
-                e.state.load(Ordering::Relaxed) == STATE_IDLE
-                    && c.clicker.target_mode == 0
-                    && c.clicker.start_delay_sec == 0
-                    && !c.safety.background_window_mode
-            };
-            if needs_grace {
-                if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), "Move cursor to target — starting in 2s (or press F6)");
+            let idle = e.state.load(Ordering::Relaxed) == STATE_IDLE;
+            if idle {
+                let (trig, target_mode, mp_empty, bg_no_win, needs_grace, hk_str) = {
+                    let c = e.config.lock().unwrap();
+                    (
+                        c.clicker.trigger_mode,
+                        c.clicker.target_mode,
+                        c.clicker.multi_points.is_empty(),
+                        c.safety.background_window_mode && c.safety.target_hwnd == 0,
+                        c.clicker.target_mode == 0
+                            && c.clicker.start_delay_sec == 0
+                            && !c.safety.background_window_mode,
+                        format_hotkey(c.hotkeys.clicker_toggle.vk, c.hotkeys.clicker_toggle.modifiers),
+                    )
+                };
+                if trig == 1 {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(
+                            &u,
+                            &mut st.borrow_mut(),
+                            format!("Hold {hk_str} to click (switch to Toggle to use Start)"),
+                        );
+                    }
+                    return;
+                }
+                if target_mode == 2 && mp_empty {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut st.borrow_mut(), "Add at least 1 Multi point first");
+                    }
+                    return;
+                }
+                if bg_no_win {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut st.borrow_mut(), "Pick a Target window in Settings first");
+                    }
+                    return;
+                }
+                if needs_grace {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(
+                            &u,
+                            &mut st.borrow_mut(),
+                            format!("Move cursor to target — starting in 2s (or press {hk_str})"),
+                        );
+                    }
                 }
             }
             e.toggle_clicker_with_min_delay(2);
@@ -1106,8 +1223,10 @@ fn main() {
             let mut s = st.borrow_mut();
             s.pick_mode = PickMode::MacroClick;
             s.pick_armed = false;
+            s.pick_minimized = true;
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, "Click anywhere to add click step (Esc to cancel)");
+                show_toast(&u, &mut s, "Click your target spot to add click step (Esc to cancel)");
+                u.window().set_minimized(true);
             }
         });
     }
@@ -1162,14 +1281,48 @@ fn main() {
         let e = eng.clone();
         let st = state.clone();
         ui.on_clear_macro(move || {
+            let count = e.macro_doc.lock().unwrap().steps.len();
+            if count == 0 {
+                return;
+            }
+            let now = Instant::now();
+            let confirmed = {
+                let mut s = st.borrow_mut();
+                if let Some(until) = s.clear_confirm_until {
+                    if now < until {
+                        s.clear_confirm_until = None;
+                        true
+                    } else {
+                        s.clear_confirm_until = Some(now + Duration::from_secs(3));
+                        false
+                    }
+                } else {
+                    s.clear_confirm_until = Some(now + Duration::from_secs(3));
+                    false
+                }
+            };
+            if !confirmed {
+                if let Some(u) = uw.upgrade() {
+                    u.set_clear_macro_armed(true);
+                    show_toast(
+                        &u,
+                        &mut st.borrow_mut(),
+                        format!("Click Confirm? to clear {count} {}", if count == 1 { "step" } else { "steps" }),
+                    );
+                }
+                return;
+            }
             e.stop_all();
             {
                 let mut d = e.macro_doc.lock().unwrap();
                 d.steps.clear();
+                d.name = "Untitled".into();
                 storage::save_last_macro(&d);
             }
             st.borrow_mut().selected_step = None;
             if let Some(u) = uw.upgrade() {
+                u.set_clear_macro_armed(false);
+                show_toast(&u, &mut st.borrow_mut(), "Cleared macro steps");
                 sync_all(&u, &e, &st.borrow(), true);
             }
         });
@@ -1223,7 +1376,7 @@ fn main() {
                 }
             }
             if let Some(u) = uw.upgrade() {
-                sync_all(&u, &e, &st.borrow(), false);
+                sync_all(&u, &e, &st.borrow(), true);
             }
         });
     }
@@ -1245,7 +1398,71 @@ fn main() {
                 }
             }
             if let Some(u) = uw.upgrade() {
-                sync_all(&u, &e, &st.borrow(), false);
+                sync_all(&u, &e, &st.borrow(), true);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_duplicate_selected_step(move || {
+            let new_idx = {
+                let mut s = st.borrow_mut();
+                if let Some(idx) = s.selected_step {
+                    let mut d = e.macro_doc.lock().unwrap();
+                    if idx < d.steps.len() {
+                        let cloned = d.steps[idx].clone();
+                        d.steps.insert(idx + 1, cloned);
+                        storage::save_last_macro(&d);
+                        s.selected_step = Some(idx + 1);
+                        Some(idx + 1)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+            if new_idx.is_some() {
+                if let Some(u) = uw.upgrade() {
+                    show_toast(&u, &mut st.borrow_mut(), "Duplicated step");
+                    sync_all(&u, &e, &st.borrow(), true);
+                }
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_set_step_hold_preset(move |ms| {
+            if let Some(idx) = st.borrow().selected_step {
+                let mut d = e.macro_doc.lock().unwrap();
+                if let Some(step) = d.steps.get_mut(idx) {
+                    step.hold_ms = (ms.max(0) as u32).min(60_000);
+                }
+                storage::save_last_macro(&d);
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_all(&u, &e, &st.borrow(), true);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_set_step_after_preset(move |ms| {
+            if let Some(idx) = st.borrow().selected_step {
+                let mut d = e.macro_doc.lock().unwrap();
+                if let Some(step) = d.steps.get_mut(idx) {
+                    step.delay_after_ms = ms.clamp(0, 60_000);
+                }
+                storage::save_last_macro(&d);
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_all(&u, &e, &st.borrow(), true);
             }
         });
     }
@@ -1333,7 +1550,7 @@ fn main() {
                         step.y = v;
                     }
                     step.text = txt.to_string();
-                    step.hold_ms = hold.trim().parse::<u32>().unwrap_or(0).min(5_000);
+                    step.hold_ms = hold.trim().parse::<u32>().unwrap_or(0).min(60_000);
                     step.delay_after_ms = if after.trim().is_empty() {
                         -1
                     } else {
@@ -1355,8 +1572,33 @@ fn main() {
         ui.on_toggle_macro_record(move || e.toggle_macro_record());
     }
     {
+        let uw = ui.as_weak();
         let e = eng.clone();
-        ui.on_toggle_macro_play(move || e.toggle_macro_play());
+        let st = state.clone();
+        ui.on_toggle_macro_play(move || {
+            let cur = e.state.load(Ordering::Relaxed);
+            if cur == STATE_IDLE {
+                let has_enabled = e.macro_doc.lock().unwrap().steps.iter().any(|s| s.enabled);
+                if !has_enabled {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut st.borrow_mut(), "Add or enable a macro step first");
+                    }
+                    return;
+                }
+                let hk = {
+                    let c = e.config.lock().unwrap();
+                    format_hotkey(c.hotkeys.macro_play.vk, c.hotkeys.macro_play.modifiers)
+                };
+                if let Some(u) = uw.upgrade() {
+                    show_toast(
+                        &u,
+                        &mut st.borrow_mut(),
+                        format!("Switch to target — playing in 2s (or press {hk})"),
+                    );
+                }
+            }
+            e.toggle_macro_play_with_delay(2);
+        });
     }
 
     // Wire Settings Callbacks
@@ -1366,13 +1608,22 @@ fn main() {
         let st = state.clone();
         ui.on_rebind_hotkey(move |slot| {
             let mut s = st.borrow_mut();
+            if s.rebinding_slot == Some(slot as u8) {
+                s.rebinding_slot = None;
+                e.suppress_hotkeys.store(false, Ordering::Relaxed);
+                if let Some(u) = uw.upgrade() {
+                    show_toast(&u, &mut s, "Hotkey rebind cancelled");
+                    sync_all(&u, &e, &s, false);
+                }
+                return;
+            }
             s.rebinding_slot = Some(slot as u8);
             s.capture_keys = false;
             s.rebind_step_key = false;
             s.snapshot_keys();
             e.suppress_hotkeys.store(true, Ordering::Relaxed);
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, "Press any key or combo to bind");
+                show_toast(&u, &mut s, "Press any key or combo (Esc to cancel)");
                 sync_all(&u, &e, &s, false);
             }
         });
@@ -1446,16 +1697,139 @@ fn main() {
     }
     {
         let uw = ui.as_weak();
+        let st = state.clone();
+        ui.on_pick_step_click(move || {
+            let mut s = st.borrow_mut();
+            s.pick_mode = PickMode::EditStepClick;
+            s.pick_armed = false;
+            s.pick_minimized = true;
+            if let Some(u) = uw.upgrade() {
+                show_toast(&u, &mut s, "Click your target spot to update step (Esc to cancel)");
+                u.window().set_minimized(true);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
-        ui.on_toggle_bg_mode(move || {
+        ui.on_normalize_inputs(move || {
+            if let Some(u) = uw.upgrade() {
+                sync_all(&u, &e, &st.borrow(), true);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_open_window_picker(move || {
+            let mut s = st.borrow_mut();
+            s.windows = enumerate_windows(0);
+            let cur_hwnd = e.config.lock().unwrap().safety.target_hwnd;
+            let items: Vec<WindowItem> = s
+                .windows
+                .iter()
+                .map(|w| WindowItem {
+                    title: w.title.clone().into(),
+                    active: w.hwnd == cur_hwnd && cur_hwnd != 0,
+                })
+                .collect();
+            if let Some(u) = uw.upgrade() {
+                u.set_open_windows(ModelRc::new(VecModel::from(items)));
+                u.set_win_menu_open(!u.get_win_menu_open());
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_select_target_window(move |idx| {
+            let mut s = st.borrow_mut();
+            let msg = if idx < 0 {
+                let mut c = e.config.lock().unwrap();
+                c.safety.target_hwnd = 0;
+                c.safety.target_title.clear();
+                c.safety.background_window_mode = false;
+                storage::save_config(&c);
+                "Cleared target window".to_string()
+            } else if let Some(w) = s.windows.get(idx as usize).cloned() {
+                let mut c = e.config.lock().unwrap();
+                c.safety.target_hwnd = w.hwnd;
+                c.safety.target_title = w.title.clone();
+                storage::save_config(&c);
+                format!("Target: {}", w.title)
+            } else {
+                return;
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_win_menu_open(false);
+                show_toast(&u, &mut s, msg);
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_clear_target_window(move || {
             {
                 let mut c = e.config.lock().unwrap();
-                c.safety.background_window_mode = !c.safety.background_window_mode;
+                c.safety.target_hwnd = 0;
+                c.safety.target_title.clear();
+                c.safety.background_window_mode = false;
                 storage::save_config(&c);
             }
             if let Some(u) = uw.upgrade() {
+                show_toast(&u, &mut st.borrow_mut(), "Cleared target window");
                 sync_all(&u, &e, &st.borrow(), false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_toggle_bg_mode(move || {
+            let blocked = {
+                let mut c = e.config.lock().unwrap();
+                if !c.safety.background_window_mode && c.safety.target_hwnd == 0 {
+                    true
+                } else {
+                    c.safety.background_window_mode = !c.safety.background_window_mode;
+                    storage::save_config(&c);
+                    false
+                }
+            };
+            if let Some(u) = uw.upgrade() {
+                if blocked {
+                    show_toast(&u, &mut st.borrow_mut(), "Pick a Target window above first");
+                }
+                sync_all(&u, &e, &st.borrow(), false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_tab_changed(move || {
+            let mut s = st.borrow_mut();
+            s.capture_keys = false;
+            s.rebind_step_key = false;
+            s.rebinding_slot = None;
+            s.pick_mode = PickMode::None;
+            s.pick_armed = false;
+            s.clear_confirm_until = None;
+            s.delete_preset_confirm = None;
+            e.suppress_hotkeys.store(false, Ordering::Relaxed);
+            if let Some(u) = uw.upgrade() {
+                u.set_clear_macro_armed(false);
+                u.set_win_menu_open(false);
+                u.set_preset_menu_open(false);
+                sync_all(&u, &e, &s, false);
             }
         });
     }
@@ -1489,17 +1863,25 @@ fn main() {
         let e = eng.clone();
         let st = state.clone();
         ui.on_save_macro(move |name| {
-            let nm = if name.trim().is_empty() {
-                "My Macro".to_string()
-            } else {
-                name.to_string()
+            let nm = name.trim().to_string();
+            if nm.is_empty() {
+                if let Some(u) = uw.upgrade() {
+                    show_toast(&u, &mut st.borrow_mut(), "Enter a preset name first");
+                }
+                return;
+            }
+            let saved = {
+                let mut doc = e.macro_doc.lock().unwrap();
+                let saved = storage::save_named_macro(&nm, &doc);
+                doc.name = saved.clone();
+                storage::save_last_macro(&doc);
+                saved
             };
-            let doc = e.macro_doc.lock().unwrap().clone();
-            let saved = storage::save_named_macro(&nm, &doc);
             let mut s = st.borrow_mut();
             s.saved_macros = storage::list_named_macros();
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, format!("Saved macro \"{saved}\""));
+                u.set_macro_save_name("".into());
+                show_toast(&u, &mut s, format!("Saved preset \"{saved}\""));
                 sync_all(&u, &e, &s, false);
             }
         });
@@ -1510,6 +1892,17 @@ fn main() {
         let st = state.clone();
         ui.on_load_macro(move |idx| {
             let mut s = st.borrow_mut();
+            if idx < 0 {
+                e.stop_all();
+                let blank = types::MacroDoc::default();
+                *e.macro_doc.lock().unwrap() = blank;
+                s.selected_step = None;
+                if let Some(u) = uw.upgrade() {
+                    show_toast(&u, &mut s, "Switched to Default slot");
+                    sync_all(&u, &e, &s, true);
+                }
+                return;
+            }
             if let Some(name) = s.saved_macros.get(idx as usize).cloned() {
                 if let Some(loaded) = storage::load_named_macro(&name) {
                     *e.macro_doc.lock().unwrap() = loaded.clone();
@@ -1529,13 +1922,24 @@ fn main() {
         let st = state.clone();
         ui.on_delete_saved_macro(move |idx| {
             let mut s = st.borrow_mut();
-            if let Some(name) = s.saved_macros.get(idx as usize).cloned() {
-                storage::delete_named_macro(&name);
-                s.saved_macros = storage::list_named_macros();
+            let Some(name) = s.saved_macros.get(idx as usize).cloned() else {
+                return;
+            };
+            let now = Instant::now();
+            let confirmed = matches!(s.delete_preset_confirm, Some((i, until)) if i == idx as usize && now < until);
+            if !confirmed {
+                s.delete_preset_confirm = Some((idx as usize, now + Duration::from_secs(3)));
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut s, format!("Deleted \"{name}\""));
-                    sync_all(&u, &e, &s, false);
+                    show_toast(&u, &mut s, format!("Click × again to delete \"{name}\""));
                 }
+                return;
+            }
+            s.delete_preset_confirm = None;
+            storage::delete_named_macro(&name);
+            s.saved_macros = storage::list_named_macros();
+            if let Some(u) = uw.upgrade() {
+                show_toast(&u, &mut s, format!("Deleted \"{name}\""));
+                sync_all(&u, &e, &s, false);
             }
         });
     }
@@ -1585,11 +1989,23 @@ fn main() {
                 }
             }
 
-            // 1. Toast expiration
+            // 1. Toast & confirm timer expiration
+            let now_t = Instant::now();
             if let Some(until) = s.toast_until {
-                if Instant::now() >= until {
+                if now_t >= until {
                     s.toast_until = None;
                     u.set_toast_text("".into());
+                }
+            }
+            if let Some(until) = s.clear_confirm_until {
+                if now_t >= until {
+                    s.clear_confirm_until = None;
+                    u.set_clear_macro_armed(false);
+                }
+            }
+            if let Some((_, until)) = s.delete_preset_confirm {
+                if now_t >= until {
+                    s.delete_preset_confirm = None;
                 }
             }
 
@@ -1598,6 +2014,11 @@ fn main() {
                 if is_vk_down(0x1B) {
                     s.pick_mode = PickMode::None;
                     s.pick_armed = false;
+                    if s.pick_minimized {
+                        s.pick_minimized = false;
+                        u.window().set_minimized(false);
+                        let _ = u.show();
+                    }
                     show_toast(&u, &mut s, "Coordinate pick cancelled");
                 } else {
                     let down = is_vk_down(0x01);
@@ -1607,53 +2028,74 @@ fn main() {
                         }
                     } else if down {
                         let (px, py) = get_cursor_pos();
-                        let mode = s.pick_mode;
-                        s.pick_mode = PickMode::None;
-                        s.pick_armed = false;
-                        match mode {
-                            PickMode::FixedClick => {
-                                {
-                                    let mut c = e.config.lock().unwrap();
-                                    c.clicker.target_mode = 1;
-                                    c.clicker.fixed_x = px;
-                                    c.clicker.fixed_y = py;
-                                    storage::save_config(&c);
+                        if is_point_in_own_window(px, py) {
+                            s.pick_armed = false;
+                        } else {
+                            let mode = s.pick_mode;
+                            s.pick_mode = PickMode::None;
+                            s.pick_armed = false;
+                            if s.pick_minimized {
+                                s.pick_minimized = false;
+                                u.window().set_minimized(false);
+                                let _ = u.show();
+                            }
+                            match mode {
+                                PickMode::FixedClick => {
+                                    {
+                                        let mut c = e.config.lock().unwrap();
+                                        c.clicker.target_mode = 1;
+                                        c.clicker.fixed_x = px;
+                                        c.clicker.fixed_y = py;
+                                        storage::save_config(&c);
+                                    }
+                                    show_toast(&u, &mut s, format!("Fixed target ({px}, {py})"));
+                                    sync_all(&u, &e, &s, true);
                                 }
-                                show_toast(&u, &mut s, format!("Fixed target ({px}, {py})"));
-                                sync_all(&u, &e, &s, true);
+                                PickMode::MultiClick => {
+                                    let n = {
+                                        let mut c = e.config.lock().unwrap();
+                                        c.clicker.target_mode = 2;
+                                        c.clicker.multi_points.push((px, py));
+                                        storage::save_config(&c);
+                                        c.clicker.multi_points.len()
+                                    };
+                                    show_toast(&u, &mut s, format!("Added point #{n} ({px}, {py})"));
+                                    sync_all(&u, &e, &s, false);
+                                }
+                                PickMode::MacroClick => {
+                                    let idx = {
+                                        let mut d = e.macro_doc.lock().unwrap();
+                                        d.steps.push(MacroStep {
+                                            step_type: 1,
+                                            enabled: true,
+                                            button: 0,
+                                            x: px,
+                                            y: py,
+                                            delay_after_ms: -1,
+                                            repeat_count: 1,
+                                            ..Default::default()
+                                        });
+                                        storage::save_last_macro(&d);
+                                        d.steps.len() - 1
+                                    };
+                                    s.selected_step = Some(idx);
+                                    show_toast(&u, &mut s, format!("Added click ({px}, {py})"));
+                                    sync_all(&u, &e, &s, true);
+                                }
+                                PickMode::EditStepClick => {
+                                    if let Some(idx) = s.selected_step {
+                                        let mut d = e.macro_doc.lock().unwrap();
+                                        if let Some(step) = d.steps.get_mut(idx) {
+                                            step.x = px;
+                                            step.y = py;
+                                        }
+                                        storage::save_last_macro(&d);
+                                    }
+                                    show_toast(&u, &mut s, format!("Updated step click ({px}, {py})"));
+                                    sync_all(&u, &e, &s, true);
+                                }
+                                PickMode::None => {}
                             }
-                            PickMode::MultiClick => {
-                                let n = {
-                                    let mut c = e.config.lock().unwrap();
-                                    c.clicker.target_mode = 2;
-                                    c.clicker.multi_points.push((px, py));
-                                    storage::save_config(&c);
-                                    c.clicker.multi_points.len()
-                                };
-                                show_toast(&u, &mut s, format!("Added point #{n} ({px}, {py})"));
-                                sync_all(&u, &e, &s, false);
-                            }
-                            PickMode::MacroClick => {
-                                let idx = {
-                                    let mut d = e.macro_doc.lock().unwrap();
-                                    d.steps.push(MacroStep {
-                                        step_type: 1,
-                                        enabled: true,
-                                        button: 0,
-                                        x: px,
-                                        y: py,
-                                        delay_after_ms: -1,
-                                        repeat_count: 1,
-                                        ..Default::default()
-                                    });
-                                    storage::save_last_macro(&d);
-                                    d.steps.len() - 1
-                                };
-                                s.selected_step = Some(idx);
-                                show_toast(&u, &mut s, format!("Added click ({px}, {py})"));
-                                sync_all(&u, &e, &s, true);
-                            }
-                            PickMode::None => {}
                         }
                     }
                 }
@@ -1673,20 +2115,43 @@ fn main() {
                         if let Some(slot) = s.rebinding_slot {
                             s.rebinding_slot = None;
                             e.suppress_hotkeys.store(false, Ordering::Relaxed);
-                            if !(vk == 0x1B && mods == 0 && slot != 3) {
+                            if vk == 0x1B && mods == 0 {
+                                show_toast(&u, &mut s, "Hotkey rebind cancelled");
+                            } else {
                                 let bind = HotkeyBind { vk, modifiers: mods };
-                                {
-                                    let mut c = e.config.lock().unwrap();
-                                    match slot {
-                                        0 => c.hotkeys.clicker_toggle = bind,
-                                        1 => c.hotkeys.macro_record = bind,
-                                        2 => c.hotkeys.macro_play = bind,
-                                        3 => c.hotkeys.emergency_stop = bind,
-                                        _ => c.hotkeys.anti_afk_key = bind,
+                                let dup = {
+                                    let c = e.config.lock().unwrap();
+                                    let slots = [
+                                        c.hotkeys.clicker_toggle,
+                                        c.hotkeys.macro_record,
+                                        c.hotkeys.macro_play,
+                                        c.hotkeys.emergency_stop,
+                                    ];
+                                    slot < 4
+                                        && slots.iter().enumerate().any(|(i, b)| {
+                                            i as u8 != slot && b.vk == bind.vk && b.modifiers == bind.modifiers
+                                        })
+                                };
+                                if dup {
+                                    show_toast(
+                                        &u,
+                                        &mut s,
+                                        format!("{} is already bound to another action", format_hotkey(vk, mods)),
+                                    );
+                                } else {
+                                    {
+                                        let mut c = e.config.lock().unwrap();
+                                        match slot {
+                                            0 => c.hotkeys.clicker_toggle = bind,
+                                            1 => c.hotkeys.macro_record = bind,
+                                            2 => c.hotkeys.macro_play = bind,
+                                            3 => c.hotkeys.emergency_stop = bind,
+                                            _ => c.hotkeys.anti_afk_key = bind,
+                                        }
+                                        storage::save_config(&c);
                                     }
-                                    storage::save_config(&c);
+                                    show_toast(&u, &mut s, format!("Hotkey set to {}", format_hotkey(vk, mods)));
                                 }
-                                show_toast(&u, &mut s, format!("Hotkey set to {}", format_hotkey(vk, mods)));
                             }
                             sync_all(&u, &e, &s, false);
                             break;
@@ -1856,6 +2321,8 @@ mod headless_ui_tests {
         let clicker_toggles = Arc::new(AtomicUsize::new(0));
         let hud_toggles = Arc::new(AtomicUsize::new(0));
         let hud_widget_toggles = Arc::new(AtomicUsize::new(0));
+        let win_picker_opens = Arc::new(AtomicUsize::new(0));
+        let win_selected = Arc::new(std::sync::Mutex::new(None::<i32>));
         let win_minimizes = Arc::new(AtomicUsize::new(0));
         let win_closes = Arc::new(AtomicUsize::new(0));
         let win_drag_sum = Arc::new(std::sync::Mutex::new((0.0f32, 0.0f32)));
@@ -1870,6 +2337,14 @@ mod headless_ui_tests {
         {
             let hw = hud_widget_toggles.clone();
             ui.on_toggle_hud_widget(move |_| { hw.fetch_add(1, Ordering::Relaxed); });
+        }
+        {
+            let wp = win_picker_opens.clone();
+            ui.on_open_window_picker(move || { wp.fetch_add(1, Ordering::Relaxed); });
+        }
+        {
+            let ws = win_selected.clone();
+            ui.on_select_target_window(move |idx| { *ws.lock().unwrap() = Some(idx); });
         }
         {
             let m = win_minimizes.clone();
@@ -1939,9 +2414,29 @@ mod headless_ui_tests {
         assert_eq!(ui.get_active_tab(), 2, "Settings sidebar click did not switch tab");
         draw_into(&mut buf, 760);
 
-        // Click "Status" floating-bar widget toggle pill in Settings (x=226, y=524)
-        click_at(226.0, 524.0);
+        // Click "Status" floating-bar widget toggle pill in Settings (x=226, y=600)
+        click_at(226.0, 600.0);
         assert_eq!(hud_widget_toggles.load(Ordering::Relaxed), 1, "Floating bar widget toggle did not fire");
+
+        // Click "Target window" dropdown button in Settings (x=450, y=396)
+        click_at(450.0, 396.0);
+        assert_eq!(win_picker_opens.load(Ordering::Relaxed), 1, "Target window picker click did not fire");
+
+        // Open Target window dropdown with mock windows, render, and click first window item
+        ui.set_open_windows(ModelRc::new(VecModel::from(vec![
+            WindowItem { title: "Roblox".into(), active: false },
+            WindowItem { title: "Minecraft".into(), active: false },
+        ])));
+        ui.set_win_menu_open(true);
+        draw_into(&mut buf, 760);
+        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+            let p = std::path::PathBuf::from(&dir);
+            let _ = std::fs::create_dir_all(&p);
+            save_rgb_bmp(&p.join("mac_08_win_dropdown.bmp"), 760, 672, &buf);
+        }
+        click_at(400.0, 464.0);
+        assert_eq!(*win_selected.lock().unwrap(), Some(0), "Target window dropdown item click did not fire");
+        assert!(!ui.get_win_menu_open(), "Target window dropdown did not close after selection");
 
         // Click back to "Auto Clicker" sidebar row (x=86, y=58)
         click_at(86.0, 58.0);
@@ -1986,30 +2481,63 @@ mod headless_ui_tests {
             ui.set_capture_keys_active(true);
             draw_into(&mut buf, 760);
             save_rgb_bmp(&p.join("mac_05_macro_recording.bmp"), 760, 672, &buf);
+        }
 
-            // 4. FloatingBarWindow: Idle, Running, Recording + click test
-            let bw = 462u32;
-            win.set_size(PhysicalSize::new(bw, 44));
-            let bar = FloatingBarWindow::new().unwrap();
-            bar.set_bar_width(bw as f32);
-            let bar_clicks = Arc::new(AtomicUsize::new(0));
-            {
-                let bc = bar_clicks.clone();
-                bar.on_toggle_clicker(move || { bc.fetch_add(1, Ordering::Relaxed); });
-            }
-            let mut bar_buf = vec![Rgb8Pixel::default(); (bw * 44) as usize];
+        // 4. FloatingBarWindow: always test click, drag_delta, and drag_end headless
+        let bw = types::HudConfig::default().bar_width() as u32;
+        win.set_size(PhysicalSize::new(bw, 44));
+        let bar = FloatingBarWindow::new().unwrap();
+        bar.set_bar_width(bw as f32);
+        let bar_clicks = Arc::new(AtomicUsize::new(0));
+        let bar_drag_sum = Arc::new(std::sync::Mutex::new((0.0f32, 0.0f32)));
+        let bar_drag_ends = Arc::new(AtomicUsize::new(0));
+        {
+            let bc = bar_clicks.clone();
+            bar.on_toggle_clicker(move || { bc.fetch_add(1, Ordering::Relaxed); });
+        }
+        {
+            let bd = bar_drag_sum.clone();
+            bar.on_drag_delta(move |dx, dy| {
+                let mut g = bd.lock().unwrap();
+                g.0 += dx;
+                g.1 += dy;
+            });
+        }
+        {
+            let be = bar_drag_ends.clone();
+            bar.on_drag_end(move || { be.fetch_add(1, Ordering::Relaxed); });
+        }
+        let mut bar_buf = vec![Rgb8Pixel::default(); (bw * 44) as usize];
 
-            bar.set_metrics_text("11 clicks · 0.0 CPS".into());
-            draw_into(&mut bar_buf, bw as usize);
+        bar.set_metrics_text("11 clicks · 0.0 CPS".into());
+        draw_into(&mut bar_buf, bw as usize);
+        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+            let p = std::path::PathBuf::from(&dir);
+            let _ = std::fs::create_dir_all(&p);
             save_rgb_bmp(&p.join("mac_06_bar_idle.bmp"), bw, 44, &bar_buf);
+        }
 
-            click_at(248.0, 22.0);
-            assert_eq!(bar_clicks.load(Ordering::Relaxed), 1, "FloatingBar Start click did not fire");
+        // Drag FloatingBar grip from (12, 22) to (52, 34) and verify delta + drag_end
+        win.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(12.0, 22.0) });
+        win.dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(12.0, 22.0), button: PointerEventButton::Left });
+        win.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(52.0, 34.0) });
+        win.dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(52.0, 34.0), button: PointerEventButton::Left });
+        {
+            let (dx, dy) = *bar_drag_sum.lock().unwrap();
+            assert!((dx - 40.0).abs() < 1.0 && (dy - 12.0).abs() < 1.0, "FloatingBar drag delta mismatch: ({dx}, {dy})");
+        }
+        assert_eq!(bar_drag_ends.load(Ordering::Relaxed), 1, "FloatingBar drag_end did not fire");
 
-            bar.set_status_kind(1);
-            bar.set_is_running(true);
-            bar.set_metrics_text("142 clicks · 49.8 CPS".into());
-            draw_into(&mut bar_buf, bw as usize);
+        click_at(260.0, 22.0);
+        assert_eq!(bar_clicks.load(Ordering::Relaxed), 1, "FloatingBar Start click did not fire");
+
+        bar.set_status_kind(1);
+        bar.set_is_running(true);
+        bar.set_metrics_text("142 clicks · 49.8 CPS".into());
+        draw_into(&mut bar_buf, bw as usize);
+        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+            let p = std::path::PathBuf::from(&dir);
+            let _ = std::fs::create_dir_all(&p);
             save_rgb_bmp(&p.join("mac_07_bar_running.bmp"), bw, 44, &bar_buf);
         }
         eng.shutdown();
