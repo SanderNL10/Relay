@@ -132,4 +132,19 @@ mod tests {
         assert_eq!(parsed.steps[0].delay_after_ms, 15);
         assert_eq!(parsed.steps[0].repeat_count, 3);
     }
+
+    #[test]
+    fn round_trip_hud_widget_config() {
+        let mut cfg = AppConfig::default();
+        assert_eq!(cfg.hud.enabled_count(), 6);
+        let default_w = cfg.hud.bar_width();
+        cfg.hud.show_clicks = false;
+        cfg.hud.show_rec_btn = false;
+        cfg.hud.show_play_btn = true;
+        assert!(cfg.hud.bar_width() < default_w);
+
+        let json = serde_json::to_string(&cfg).unwrap();
+        let parsed: AppConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.hud, cfg.hud);
+    }
 }

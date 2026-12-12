@@ -1,9 +1,14 @@
 use crate::types::WindowInfo;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, POINT};
-use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
+use windows_sys::Win32::Foundation::{BOOL, FILETIME, HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Graphics::Dwm::{
+    DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE,
+};
+use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, ScreenToClient, SetWindowRgn};
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
+use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetSystemTimes};
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE,
     KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSEEVENTF_ABSOLUTE,
@@ -13,10 +18,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetCursorPos, GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW,
-    IsWindow, IsWindowVisible, PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    EnumWindows, GetCursorPos, GetSystemMetrics, GetWindowRect, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WM_KEYDOWN,
+    WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN,
+    WM_RBUTTONUP,
 };
 
 pub struct HighResTimerGuard;
@@ -282,4 +288,68 @@ pub fn enumerate_windows(self_hwnd: isize) -> Vec<WindowInfo> {
     };
     unsafe { EnumWindows(Some(cb), &mut ctx as *mut Ctx as LPARAM) };
     ctx.out
+}
+
+/// Returns `(idle_ticks, total_ticks)` from Win32 `GetSystemTimes` (100ns units).
+/// Note: Windows `kernel_time` already includes `idle_time`, so `total = kernel + user`.
+pub fn system_cpu_times() -> Option<(u64, u64)> {
+    let mut idle = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut kernel = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut user = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let ok = unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) };
+    if ok == 0 {
+        return None;
+    }
+    let to_u64 = |ft: FILETIME| ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64);
+    let i = to_u64(idle);
+    let k = to_u64(kernel);
+    let u = to_u64(user);
+    Some((i, k.saturating_add(u)))
+}
+
+/// Applies Fluent-spec rounded corners to all visible top-level windows owned by this process:
+/// - Windows 11: native DWM `DWMWCP_ROUND` (8px, hardware anti-aliased + native drop shadow).
+/// - Windows 10 fallback (when DWM attribute 33 is unsupported): subtle 6px DPI-scaled `SetWindowRgn`.
+pub fn apply_rounded_corners_to_own_windows() {
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let my_pid = lparam as u32;
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == my_pid && IsWindowVisible(hwnd) != 0 {
+            let pref = DWMWCP_ROUND;
+            let hr = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                &pref as *const _ as *const std::ffi::c_void,
+                std::mem::size_of_val(&pref) as u32,
+            );
+            if hr == 0 {
+                // Match Windows 11 DWM outer border to our dark rim (#2C2C34 -> COLORREF 0x00342C2C)
+                let border_color: u32 = 0x0034_2C2C;
+                DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_BORDER_COLOR as u32,
+                    &border_color as *const _ as *const std::ffi::c_void,
+                    std::mem::size_of_val(&border_color) as u32,
+                );
+            } else {
+                let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                if GetWindowRect(hwnd, &mut rc) != 0 {
+                    let w = (rc.right - rc.left).max(1);
+                    let h = (rc.bottom - rc.top).max(1);
+                    let dpi = GetDpiForWindow(hwnd).max(96) as i32;
+                    let diam = ((12 * dpi) + 48) / 96; // subtle 6px logical radius
+                    let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, diam, diam);
+                    if !rgn.is_null() {
+                        SetWindowRgn(hwnd, rgn, 1);
+                    }
+                }
+            }
+        }
+        1
+    }
+    unsafe {
+        let pid = GetCurrentProcessId();
+        EnumWindows(Some(cb), pid as LPARAM);
+    }
 }

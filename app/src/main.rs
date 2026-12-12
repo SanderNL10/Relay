@@ -10,8 +10,8 @@ slint::include_modules!();
 
 use engine::Engine;
 use slint::{
-    CloseRequestResponse, ComponentHandle, ModelRc, PhysicalPosition, SharedString, Timer,
-    TimerMode, VecModel,
+    CloseRequestResponse, ComponentHandle, LogicalSize, ModelRc, PhysicalPosition, SharedString,
+    Timer, TimerMode, VecModel,
 };
 use tray::{TrayEvent, TrayHandle};
 use std::cell::RefCell;
@@ -23,7 +23,10 @@ use types::{
     compute_macro_cycle_ms, format_hotkey, HotkeyBind, MacroStep, WindowInfo, STATE_BURST,
     STATE_CLICKING, STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING,
 };
-use win32_input::{current_modifiers, enumerate_windows, get_cursor_pos, is_vk_down};
+use win32_input::{
+    apply_rounded_corners_to_own_windows, current_modifiers, enumerate_windows, get_cursor_pos,
+    is_vk_down,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PickMode {
@@ -116,21 +119,30 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     let doc = eng.macro_doc.lock().unwrap().clone();
     let live = eng.live_stats();
 
+    if let Ok(bench) = eng.bench.lock() {
+        if bench.running {
+            let rem = bench.live_remaining_sec();
+            ui.set_bench_btn_label(format!("{:.1}s...", rem).into());
+            ui.set_bench_status_text(format!("Testing CPU & timer ({:.1}s left)", rem).into());
+        }
+    }
+
     ui.set_hud_enabled(cfg.safety.hud_enabled);
 
     // CPU Recommended Speed Benchmark
     let bench = *eng.bench.lock().unwrap();
     ui.set_bench_running(bench.running);
     if bench.running {
-        ui.set_bench_btn_label(format!("{:.1}s...", bench.remaining_sec).into());
-        ui.set_bench_status_text(format!("Measuring timer jitter ({:.1}s left)", bench.remaining_sec).into());
+        let rem = bench.live_remaining_sec();
+        ui.set_bench_btn_label(format!("{:.1}s...", rem).into());
+        ui.set_bench_status_text(format!("Testing CPU & timer ({:.1}s left)", rem).into());
         ui.set_bench_rec_cps(0);
     } else if bench.done {
         ui.set_bench_btn_label("CPU test".into());
         ui.set_bench_status_text(
             format!(
-                "Safe max {:.0} CPS · {:.2} ms jitter",
-                bench.recommended_cps, bench.avg_jitter_ms
+                "CPU max {:.0} CPS · {:.0}% load · {:.2} ms jitter",
+                bench.recommended_cps, bench.cpu_load_pct, bench.avg_jitter_ms
             )
             .into(),
         );
@@ -149,7 +161,7 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         format!(
             "{:.1} ms · {}",
             1000.0 / eff,
-            if cl.humanize { "Humanized" } else { "Fixed" }
+            if cl.humanize { "Humanized" } else { "Steady" }
         )
         .into(),
     );
@@ -197,6 +209,10 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         })
         .collect();
     ui.set_multi_points(ModelRc::new(VecModel::from(pts)));
+    let mp_len = cl.multi_points.len();
+    ui.set_multi_points_label(
+        format!("{mp_len} {}", if mp_len == 1 { "point" } else { "points" }).into(),
+    );
 
     let tgt_name = match cl.target_mode {
         2 => format!("Multi ({} pts)", cl.multi_points.len()),
@@ -216,9 +232,17 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     // Macro
     let pb = &doc.playback;
     let (cycle_ms, segs) = compute_macro_cycle_ms(&doc);
+    ui.set_macro_badge(
+        if doc.steps.is_empty() {
+            String::new()
+        } else {
+            doc.steps.len().to_string()
+        }
+        .into(),
+    );
     ui.set_macro_header_meta(
         format!(
-            "{} steps · ~{} ms · floor {} ms",
+            "{} steps · ~{} ms · anti-freeze {} ms",
             doc.steps.len(),
             cycle_ms,
             pb.min_safety_delay_ms
@@ -353,7 +377,7 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     ui.set_corner_failsafe(cfg.safety.corner_flick_failsafe);
     ui.set_target_window_title(
         if cfg.safety.target_title.is_empty() {
-            "Select target window".into()
+            "Click to cycle open windows".into()
         } else {
             cfg.safety.target_title.clone().into()
         },
@@ -366,15 +390,55 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     let saved: Vec<SavedMacroItem> = st
         .saved_macros
         .iter()
-        .map(|n| SavedMacroItem { name: n.clone().into() })
+        .map(|n| {
+            let step_count = storage::load_named_macro(n)
+                .map(|m| m.steps.len())
+                .unwrap_or(0);
+            SavedMacroItem {
+                name: n.clone().into(),
+                meta: format!("{step_count} {}", if step_count == 1 { "step" } else { "steps" }).into(),
+                active: doc.name == *n,
+            }
+        })
         .collect();
+    let preset_lbl = if st.saved_macros.iter().any(|n| n == &doc.name) {
+        format!("Preset: {}", doc.name)
+    } else if st.saved_macros.is_empty() {
+        "Load preset (none saved)".to_string()
+    } else {
+        format!("Load preset ({} saved)", st.saved_macros.len())
+    };
+    ui.set_active_preset_label(preset_lbl.into());
     ui.set_saved_macros(ModelRc::new(VecModel::from(saved)));
+    ui.set_hud_show_status(cfg.hud.show_status);
+    ui.set_hud_show_clicks(cfg.hud.show_clicks);
+    ui.set_hud_show_cps(cfg.hud.show_cps);
+    ui.set_hud_show_clicker_btn(cfg.hud.show_clicker_btn);
+    ui.set_hud_show_play_btn(cfg.hud.show_play_btn);
+    ui.set_hud_show_rec_btn(cfg.hud.show_rec_btn);
+    ui.set_hud_show_open_btn(cfg.hud.show_open_btn);
+
+    if let Some(hud) = st.hud.as_ref() {
+        apply_hud_layout(hud, &cfg.hud);
+        hud.set_hk_clicker(
+            format_hotkey(cfg.hotkeys.clicker_toggle.vk, cfg.hotkeys.clicker_toggle.modifiers)
+                .into(),
+        );
+    }
 
     sync_live(ui, eng, st);
 }
 
 fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     let live = eng.live_stats();
+
+    if let Ok(bench) = eng.bench.lock() {
+        if bench.running {
+            let rem = bench.live_remaining_sec();
+            ui.set_bench_btn_label(format!("{:.1}s...", rem).into());
+            ui.set_bench_status_text(format!("Testing CPU & timer ({:.1}s left)", rem).into());
+        }
+    }
 
     ui.set_status_label(live.state_label().into());
     let kind = match live.state {
@@ -404,11 +468,32 @@ fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     ui.set_macro_play_label(if play { "Stop" } else { "Play" }.into());
 
     if let Some(hud) = st.hud.as_ref() {
+        let hud_cfg = eng.config.lock().unwrap().hud;
         hud.set_status_kind(kind);
-        hud.set_metrics_text(format!("{} clicks · {:.1} CPS", live.click_count, live.actual_cps).into());
-        hud.set_is_running(click_active || play);
+        let metrics = match (hud_cfg.show_clicks, hud_cfg.show_cps) {
+            (true, true) => format!("{} clicks · {:.1} CPS", live.click_count, live.actual_cps),
+            (true, false) => format!("{} clicks", live.click_count),
+            (false, true) => format!("{:.1} CPS", live.actual_cps),
+            (false, false) => String::new(),
+        };
+        hud.set_metrics_text(metrics.into());
+        hud.set_is_running(click_active);
+        hud.set_is_playing(play);
         hud.set_is_recording(rec);
     }
+}
+
+fn apply_hud_layout(hud: &FloatingBarWindow, cfg: &types::HudConfig) {
+    let w = cfg.bar_width();
+    hud.set_show_status(cfg.show_status);
+    hud.set_show_metrics(cfg.show_clicks || cfg.show_cps);
+    hud.set_show_clicker_btn(cfg.show_clicker_btn);
+    hud.set_show_play_btn(cfg.show_play_btn);
+    hud.set_show_rec_btn(cfg.show_rec_btn);
+    hud.set_show_open_btn(cfg.show_open_btn);
+    hud.set_bar_width(w);
+    hud.window().set_size(LogicalSize::new(w, 44.0));
+    apply_rounded_corners_to_own_windows();
 }
 
 fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st: &mut UiState, show: bool) {
@@ -416,13 +501,21 @@ fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st: &mut UiSta
         if st.hud.is_none() {
             if let Ok(hud) = FloatingBarWindow::new() {
                 let e1 = eng.clone();
-                hud.on_toggle_clicker(move || e1.toggle_clicker());
+                hud.on_toggle_clicker(move || e1.toggle_clicker_with_min_delay(2));
+                let e_play = eng.clone();
+                hud.on_toggle_play(move || e_play.toggle_macro_play());
                 let e2 = eng.clone();
                 hud.on_toggle_record(move || e2.toggle_macro_record());
                 let uw = ui_weak.clone();
                 hud.on_open_main(move || {
                     if let Some(m) = uw.upgrade() {
                         let _ = m.show();
+                    }
+                });
+                let uw_close = ui_weak.clone();
+                hud.on_close_hud(move || {
+                    if let Some(m) = uw_close.upgrade() {
+                        m.invoke_toggle_hud();
                     }
                 });
                 let hw = hud.as_weak();
@@ -436,12 +529,17 @@ fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st: &mut UiSta
                         ));
                     }
                 });
+                let hud_cfg = eng.config.lock().unwrap().hud;
+                apply_hud_layout(&hud, &hud_cfg);
                 hud.window().set_position(PhysicalPosition::new(40, 40));
                 st.hud = Some(hud);
             }
         }
         if let Some(h) = st.hud.as_ref() {
+            let hud_cfg = eng.config.lock().unwrap().hud;
+            apply_hud_layout(h, &hud_cfg);
             let _ = h.show();
+            apply_rounded_corners_to_own_windows();
         }
     } else if let Some(h) = st.hud.as_ref() {
         let _ = h.hide();
@@ -462,6 +560,49 @@ fn main() {
     if hud_on_start {
         ensure_hud(ui.as_weak(), eng.clone(), &mut state.borrow_mut(), true);
         sync_live(&ui, &eng, &state.borrow());
+    }
+
+    // Custom Topbar window controls (drag, minimize, close)
+    {
+        let uw = ui.as_weak();
+        ui.on_window_drag(move |dx, dy| {
+            if let Some(u) = uw.upgrade() {
+                let pos = u.window().position();
+                let sf = u.window().scale_factor();
+                u.window().set_position(PhysicalPosition::new(
+                    pos.x + (dx * sf) as i32,
+                    pos.y + (dy * sf) as i32,
+                ));
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        ui.on_window_minimize(move || {
+            if let Some(u) = uw.upgrade() {
+                u.window().set_minimized(true);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        let tr = tray.clone();
+        ui.on_window_close(move || {
+            let to_tray = e.config.lock().unwrap().safety.minimize_to_tray;
+            if let Some(h) = st.borrow().hud.as_ref() {
+                let _ = h.hide();
+            }
+            if to_tray {
+                if let Some(u) = uw.upgrade() {
+                    let _ = u.hide();
+                }
+            } else {
+                tr.shutdown();
+                let _ = slint::quit_event_loop();
+            }
+        });
     }
 
     // App closed = NO bar (and hide to tray when minimize_to_tray is enabled)
@@ -527,6 +668,40 @@ fn main() {
             }
         });
     }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_toggle_hud_widget(move |slot| {
+            let blocked = {
+                let mut c = e.config.lock().unwrap();
+                let enabled = c.hud.enabled_count();
+                let target = match slot {
+                    0 => &mut c.hud.show_status,
+                    1 => &mut c.hud.show_clicks,
+                    2 => &mut c.hud.show_cps,
+                    3 => &mut c.hud.show_clicker_btn,
+                    4 => &mut c.hud.show_play_btn,
+                    5 => &mut c.hud.show_rec_btn,
+                    6 => &mut c.hud.show_open_btn,
+                    _ => return,
+                };
+                if *target && enabled <= 1 {
+                    true
+                } else {
+                    *target = !*target;
+                    storage::save_config(&c);
+                    false
+                }
+            };
+            if let Some(u) = uw.upgrade() {
+                if blocked {
+                    show_toast(&u, &mut st.borrow_mut(), "Keep at least one widget on the bar");
+                }
+                sync_all(&u, &e, &st.borrow(), false);
+            }
+        });
+    }
 
     // Wire Clicker Callbacks
     {
@@ -560,7 +735,8 @@ fn main() {
                     storage::save_config(&c);
                 }
                 if let Some(u) = uw.upgrade() {
-                    sync_all(&u, &e, &st.borrow(), true);
+                    u.set_cps_text(format!("{:.1}", cps).into());
+                    sync_all(&u, &e, &st.borrow(), false);
                 }
             }
         });
@@ -803,8 +979,24 @@ fn main() {
         });
     }
     {
+        let uw = ui.as_weak();
         let e = eng.clone();
-        ui.on_toggle_clicker(move || e.toggle_clicker());
+        let st = state.clone();
+        ui.on_toggle_clicker(move || {
+            let needs_grace = {
+                let c = e.config.lock().unwrap();
+                e.state.load(Ordering::Relaxed) == STATE_IDLE
+                    && c.clicker.target_mode == 0
+                    && c.clicker.start_delay_sec == 0
+                    && !c.safety.background_window_mode
+            };
+            if needs_grace {
+                if let Some(u) = uw.upgrade() {
+                    show_toast(&u, &mut st.borrow_mut(), "Move cursor to target — starting in 2s (or press F6)");
+                }
+            }
+            e.toggle_clicker_with_min_delay(2);
+        });
     }
 
     // Wire Macro Callbacks
@@ -1544,15 +1736,24 @@ fn main() {
 
             // 4. Live stats & engine dirty updates
             let active = e.state.load(Ordering::Relaxed) != STATE_IDLE;
+            let bench_running = e.bench.lock().map(|b| b.running).unwrap_or(false);
             let dirty = e.dirty_ui.swap(false, Ordering::Relaxed);
             if dirty {
                 sync_all(&u, &e, &s, false);
-            } else if active {
+            } else if active || bench_running {
                 sync_live(&u, &e, &s);
             }
         });
     }
 
+    // Apply rounded corners once the winit event loop has mapped the window
+    let round_timer = Timer::default();
+    round_timer.start(TimerMode::SingleShot, Duration::from_millis(60), || {
+        apply_rounded_corners_to_own_windows();
+    });
+
+    let _ = ui.show();
+    apply_rounded_corners_to_own_windows();
     let _ = ui.run();
     if let Some(h) = state.borrow().hud.as_ref() {
         let _ = h.hide();
@@ -1623,7 +1824,7 @@ mod headless_ui_tests {
         use std::sync::atomic::AtomicUsize;
 
         let win = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
-        win.set_size(PhysicalSize::new(760, 620));
+        win.set_size(PhysicalSize::new(760, 672));
         let clock_ms = Rc::new(std::cell::Cell::new(0u64));
         let _ = slint::platform::set_platform(Box::new(HeadlessPlatform {
             window: win.clone(),
@@ -1654,6 +1855,10 @@ mod headless_ui_tests {
         // Verify real pointer click & hover interactions headless
         let clicker_toggles = Arc::new(AtomicUsize::new(0));
         let hud_toggles = Arc::new(AtomicUsize::new(0));
+        let hud_widget_toggles = Arc::new(AtomicUsize::new(0));
+        let win_minimizes = Arc::new(AtomicUsize::new(0));
+        let win_closes = Arc::new(AtomicUsize::new(0));
+        let win_drag_sum = Arc::new(std::sync::Mutex::new((0.0f32, 0.0f32)));
         {
             let c = clicker_toggles.clone();
             ui.on_toggle_clicker(move || { c.fetch_add(1, Ordering::Relaxed); });
@@ -1662,8 +1867,28 @@ mod headless_ui_tests {
             let h = hud_toggles.clone();
             ui.on_toggle_hud(move || { h.fetch_add(1, Ordering::Relaxed); });
         }
+        {
+            let hw = hud_widget_toggles.clone();
+            ui.on_toggle_hud_widget(move |_| { hw.fetch_add(1, Ordering::Relaxed); });
+        }
+        {
+            let m = win_minimizes.clone();
+            ui.on_window_minimize(move || { m.fetch_add(1, Ordering::Relaxed); });
+        }
+        {
+            let cl = win_closes.clone();
+            ui.on_window_close(move || { cl.fetch_add(1, Ordering::Relaxed); });
+        }
+        {
+            let d = win_drag_sum.clone();
+            ui.on_window_drag(move |dx, dy| {
+                let mut g = d.lock().unwrap();
+                g.0 += dx;
+                g.1 += dy;
+            });
+        }
 
-        let mut buf = vec![Rgb8Pixel::default(); 760 * 620];
+        let mut buf = vec![Rgb8Pixel::default(); 760 * 672];
         let draw_into = |target: &mut [Rgb8Pixel], stride: usize| {
             // Advance headless animation clock past 150ms transitions so settled frame renders
             clock_ms.set(clock_ms.get() + 250);
@@ -1681,24 +1906,45 @@ mod headless_ui_tests {
         // Initial layout pass so hit-testing geometry is computed
         draw_into(&mut buf, 760);
 
-        // Click "Start [F6]" primary CTA in bottom-right footer (x=670, y=592)
-        click_at(670.0, 592.0);
+        // Drag custom topbar from (300, 16) to (360, 40) and verify delta
+        win.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(300.0, 16.0) });
+        win.dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(300.0, 16.0), button: PointerEventButton::Left });
+        win.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(360.0, 40.0) });
+        win.dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(360.0, 40.0), button: PointerEventButton::Left });
+        {
+            let (dx, dy) = *win_drag_sum.lock().unwrap();
+            assert!((dx - 60.0).abs() < 1.0 && (dy - 24.0).abs() < 1.0, "Topbar drag delta mismatch: ({dx}, {dy})");
+        }
+
+        // Click custom topbar minimize (x=698, y=16) and close (x=738, y=16)
+        click_at(698.0, 16.0);
+        assert_eq!(win_minimizes.load(Ordering::Relaxed), 1, "Topbar minimize click did not fire");
+        click_at(738.0, 16.0);
+        assert_eq!(win_closes.load(Ordering::Relaxed), 1, "Topbar close click did not fire");
+
+        // Click "Start [F6]" primary CTA in bottom-right footer (x=670, y=644)
+        click_at(670.0, 644.0);
         assert_eq!(clicker_toggles.load(Ordering::Relaxed), 1, "Start CTA click did not fire");
 
-        // Click "Floating bar" switch in sidebar footer (x=136, y=592)
-        click_at(136.0, 592.0);
+        // Click "Floating bar" switch in sidebar footer (x=136, y=644)
+        click_at(136.0, 644.0);
         assert_eq!(hud_toggles.load(Ordering::Relaxed), 1, "Floating bar switch click did not fire");
 
-        // Click "Macro" sidebar row (x=86, y=110)
-        click_at(86.0, 110.0);
+        // Click "Macro" sidebar row (x=86, y=94)
+        click_at(86.0, 94.0);
         assert_eq!(ui.get_active_tab(), 1, "Macro sidebar click did not switch tab");
 
-        // Click "Settings" sidebar row (x=86, y=146)
-        click_at(86.0, 146.0);
+        // Click "Settings" sidebar row (x=86, y=130)
+        click_at(86.0, 130.0);
         assert_eq!(ui.get_active_tab(), 2, "Settings sidebar click did not switch tab");
+        draw_into(&mut buf, 760);
 
-        // Click back to "Auto Clicker" sidebar row (x=86, y=74)
-        click_at(86.0, 74.0);
+        // Click "Status" floating-bar widget toggle pill in Settings (x=226, y=524)
+        click_at(226.0, 524.0);
+        assert_eq!(hud_widget_toggles.load(Ordering::Relaxed), 1, "Floating bar widget toggle did not fire");
+
+        // Click back to "Auto Clicker" sidebar row (x=86, y=58)
+        click_at(86.0, 58.0);
         assert_eq!(ui.get_active_tab(), 0, "Clicker sidebar click did not switch tab");
 
         if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
@@ -1713,7 +1959,7 @@ mod headless_ui_tests {
             ] {
                 ui.set_active_tab(tab);
                 draw_into(&mut buf, 760);
-                save_rgb_bmp(&p.join(name), 760, 620, &buf);
+                save_rgb_bmp(&p.join(name), 760, 672, &buf);
             }
 
             // 2. Live Clicker Running + ON green switch + Toast
@@ -1727,7 +1973,7 @@ mod headless_ui_tests {
             ui.set_hud_enabled(true);
             ui.set_toast_text("Applied recommended 65 CPS".into());
             draw_into(&mut buf, 760);
-            save_rgb_bmp(&p.join("mac_04_clicker_running.bmp"), 760, 620, &buf);
+            save_rgb_bmp(&p.join("mac_04_clicker_running.bmp"), 760, 672, &buf);
 
             // 3. Live Macro Recording + Freeze Warning
             ui.set_active_tab(1);
@@ -1739,30 +1985,32 @@ mod headless_ui_tests {
             ui.set_macro_freeze_warn(true);
             ui.set_capture_keys_active(true);
             draw_into(&mut buf, 760);
-            save_rgb_bmp(&p.join("mac_05_macro_recording.bmp"), 760, 620, &buf);
+            save_rgb_bmp(&p.join("mac_05_macro_recording.bmp"), 760, 672, &buf);
 
             // 4. FloatingBarWindow: Idle, Running, Recording + click test
-            win.set_size(PhysicalSize::new(396, 44));
+            let bw = 462u32;
+            win.set_size(PhysicalSize::new(bw, 44));
             let bar = FloatingBarWindow::new().unwrap();
+            bar.set_bar_width(bw as f32);
             let bar_clicks = Arc::new(AtomicUsize::new(0));
             {
                 let bc = bar_clicks.clone();
                 bar.on_toggle_clicker(move || { bc.fetch_add(1, Ordering::Relaxed); });
             }
-            let mut bar_buf = vec![Rgb8Pixel::default(); 396 * 44];
+            let mut bar_buf = vec![Rgb8Pixel::default(); (bw * 44) as usize];
 
             bar.set_metrics_text("11 clicks · 0.0 CPS".into());
-            draw_into(&mut bar_buf, 396);
-            save_rgb_bmp(&p.join("mac_06_bar_idle.bmp"), 396, 44, &bar_buf);
+            draw_into(&mut bar_buf, bw as usize);
+            save_rgb_bmp(&p.join("mac_06_bar_idle.bmp"), bw, 44, &bar_buf);
 
-            click_at(232.0, 22.0);
+            click_at(248.0, 22.0);
             assert_eq!(bar_clicks.load(Ordering::Relaxed), 1, "FloatingBar Start click did not fire");
 
             bar.set_status_kind(1);
             bar.set_is_running(true);
             bar.set_metrics_text("142 clicks · 49.8 CPS".into());
-            draw_into(&mut bar_buf, 396);
-            save_rgb_bmp(&p.join("mac_07_bar_running.bmp"), 396, 44, &bar_buf);
+            draw_into(&mut bar_buf, bw as usize);
+            save_rgb_bmp(&p.join("mac_07_bar_running.bmp"), bw, 44, &bar_buf);
         }
         eng.shutdown();
     }

@@ -209,12 +209,97 @@ impl Default for SafetyConfig {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HudConfig {
+    pub show_status: bool,
+    pub show_clicks: bool,
+    pub show_cps: bool,
+    pub show_clicker_btn: bool,
+    pub show_play_btn: bool,
+    pub show_rec_btn: bool,
+    pub show_open_btn: bool,
+}
+
+impl Default for HudConfig {
+    fn default() -> Self {
+        Self {
+            show_status: true,
+            show_clicks: true,
+            show_cps: true,
+            show_clicker_btn: true,
+            show_play_btn: false,
+            show_rec_btn: true,
+            show_open_btn: true,
+        }
+    }
+}
+
+impl HudConfig {
+    pub fn enabled_count(&self) -> usize {
+        [
+            self.show_status,
+            self.show_clicks,
+            self.show_cps,
+            self.show_clicker_btn,
+            self.show_play_btn,
+            self.show_rec_btn,
+            self.show_open_btn,
+        ]
+        .into_iter()
+        .filter(|&b| b)
+        .count()
+    }
+
+    /// Logical width (px) of the floating bar for the currently enabled widgets.
+    pub fn bar_width(&self) -> f32 {
+        // Base: left 10px + right 6px padding + 8px drag grip + 24px close '×' + 2 gaps
+        let mut w: f32 = 64.0;
+        let mut items: usize = 0;
+        if self.show_status {
+            w += 8.0;
+            items += 1;
+        }
+        if self.show_clicks && self.show_cps {
+            w += 154.0;
+            items += 1;
+        } else if self.show_clicks {
+            w += 84.0;
+            items += 1;
+        } else if self.show_cps {
+            w += 72.0;
+            items += 1;
+        }
+        if self.show_clicker_btn {
+            w += 78.0; // "Start [F6]"
+            items += 1;
+        }
+        if self.show_play_btn {
+            w += 54.0;
+            items += 1;
+        }
+        if self.show_rec_btn {
+            w += 56.0;
+            items += 1;
+        }
+        if self.show_open_btn {
+            w += 54.0;
+            items += 1;
+        }
+        if items > 1 {
+            w += ((items - 1) as f32) * 8.0;
+        }
+        w.max(120.0)
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
     pub clicker: ClickerConfig,
     pub hotkeys: HotkeysConfig,
     pub safety: SafetyConfig,
+    pub hud: HudConfig,
 }
 
 #[derive(Clone, Debug)]

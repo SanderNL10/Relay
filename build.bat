@@ -2,7 +2,7 @@
 setlocal
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 
-pushd "%~dp0"
+pushd "%~dp0app"
 cargo test
 if errorlevel 1 (
     popd
@@ -15,7 +15,7 @@ if errorlevel 1 (
 )
 popd
 
-copy /Y "%~dp0target\release\Relay.exe" "%~dp0Relay.exe" >nul
+copy /Y "%~dp0app\target\release\Relay.exe" "%~dp0Relay.exe" >nul
 echo.
 echo [OK] Built pure Rust native Relay.exe in %~dp0
 endlocal

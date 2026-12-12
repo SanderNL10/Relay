@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/banner.svg" width="100%" alt="Relay — Hyper-fast, zero-focus, 100% local auto clicker & macro studio for Windows 10 & 11" />
+  <img src="app/assets/banner.svg" width="100%" alt="Relay — Hyper-fast, zero-focus, 100% local auto clicker & macro studio for Windows 10 & 11" />
 
   <br /><br />
 
@@ -36,7 +36,7 @@
   </p>
 
   <br />
-  <img src="assets/preview.png" width="660" alt="Relay desktop interface" />
+  <img src="app/assets/preview.png" width="660" alt="Relay desktop interface" />
 </div>
 
 ---
@@ -52,7 +52,7 @@
 ## Highlights
 
 <div align="center">
-  <img src="assets/features-grid.svg" width="100%" alt="Relay feature overview: CPU Speed Test, Zero-Focus Background Mode, Anti-Freeze Macro Studio, Pure Rust Native Engine" />
+  <img src="app/assets/features-grid.svg" width="100%" alt="Relay feature overview: CPU Speed Test, Zero-Focus Background Mode, Anti-Freeze Macro Studio, Pure Rust Native Engine" />
 </div>
 
 <br />
@@ -138,19 +138,17 @@ Everything is saved locally as plain JSON inside `%APPDATA%\Relay\` (your machin
 ## Project Layout
 
 ```text
-├── src/
-│   ├── main.rs          # UI wiring, event loop, headless UI tests
-│   ├── engine.rs        # Auto-clicker, macro recorder/player, anti-freeze, CPU benchmark
-│   ├── types.rs         # Config & macro schema, cycle calculator, hotkey formatting
-│   ├── storage.rs       # %APPDATA%\Relay\ JSON persistence
-│   ├── tray.rs          # Native Win32 Shell_NotifyIconW system tray
-│   └── win32_input.rs   # Win32 SendInput, PostMessageW, high-resolution timer
-├── ui/
-│   └── app.slint        # Minimal true-dark Slint interface & Floating bar
-├── assets/              # App icon, logo, and screenshots
-├── build.rs             # Slint compilation & Windows icon resource embedding
-├── Cargo.toml           # Rust crate & release size/LTO profile
-└── build.bat            # Runs unit + headless UI tests and builds Relay.exe
+├── Relay.exe            # Portable standalone app
+├── build.bat            # Runs unit + headless UI tests and builds Relay.exe
+├── README.txt           # Quick-start guide
+├── README.md            # GitHub overview
+├── LICENSE              # License
+└── app/                 # Rust crate, Slint UI, and assets
+    ├── src/             # Engine, UI wiring, Win32 input, tray, storage
+    ├── ui/app.slint     # Minimal true-dark Slint interface & Floating bar
+    ├── assets/          # App icon, logo, and screenshots
+    ├── build.rs         # Slint compilation & Windows icon embedding
+    └── Cargo.toml       # Rust crate & release LTO profile
 ```
 
 ## Build from Source
