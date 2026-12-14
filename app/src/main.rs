@@ -1987,7 +1987,19 @@ fn main() {
                 return;
             }
             let saved = {
+                let (mh, hud_cfg) = {
+                    let c = e.config.lock().unwrap();
+                    (
+                        types::MacroHotkeys {
+                            record: c.hotkeys.macro_record,
+                            play: c.hotkeys.macro_play,
+                        },
+                        c.hud,
+                    )
+                };
                 let mut doc = e.macro_doc.lock().unwrap();
+                doc.hotkeys = Some(mh);
+                doc.hud = Some(hud_cfg);
                 let saved = storage::save_named_macro(&nm, &doc);
                 doc.name = saved.clone();
                 storage::save_last_macro(&doc);
@@ -2021,6 +2033,17 @@ fn main() {
             }
             if let Some((name, _)) = s.saved_macros.get(idx as usize).cloned() {
                 if let Some(loaded) = storage::load_named_macro(&name) {
+                    if loaded.hotkeys.is_some() || loaded.hud.is_some() {
+                        let mut c = e.config.lock().unwrap();
+                        if let Some(mh) = loaded.hotkeys {
+                            c.hotkeys.macro_record = mh.record;
+                            c.hotkeys.macro_play = mh.play;
+                        }
+                        if let Some(h) = loaded.hud {
+                            c.hud = h;
+                        }
+                        storage::save_config(&c);
+                    }
                     *e.macro_doc.lock().unwrap() = loaded.clone();
                     storage::save_last_macro(&loaded);
                     s.selected_step = None;
@@ -2827,13 +2850,7 @@ mod headless_ui_tests {
         assert_eq!(*win_selected.lock().unwrap(), Some(0), "Target window dropdown item click did not fire");
         assert!(!ui.get_win_menu_open(), "Target window dropdown did not close after selection");
 
-        // Switch to Settings -> Floating Bar (subtab 2) and click "Status" toggle pill
-        ui.set_settings_subtab(2);
-        draw_into(&mut buf, 760);
-        click_at(226.0, 248.0);
-        assert_eq!(hud_widget_toggles.load(Ordering::Relaxed), 1, "Floating bar widget toggle did not fire");
-
-        // Switch to Settings -> Updates (subtab 3) with mock update available & verify callbacks
+        // Switch to Settings -> Updates (subtab 1) with mock update available & verify callbacks
         let update_actions = Arc::new(AtomicUsize::new(0));
         let update_notify_toggles = Arc::new(AtomicUsize::new(0));
         {
@@ -2848,7 +2865,7 @@ mod headless_ui_tests {
         ui.set_update_latest_tag("v2.4.0".into());
         ui.set_update_btn_label("Click to update (v2.4.0)".into());
         ui.set_update_status_text("New release v2.4.0 is ready on GitHub".into());
-        ui.set_settings_subtab(3);
+        ui.set_settings_subtab(1);
         draw_into(&mut buf, 760);
         click_at(280.0, 204.0);
         assert_eq!(update_actions.load(Ordering::Relaxed), 1, "Update button click did not fire");
@@ -2868,13 +2885,17 @@ mod headless_ui_tests {
             ui.set_whats_new_open(false);
             ui.set_changelog_detail_mode(0);
             sync_update_ui(&ui, &st);
-
-            ui.set_settings_subtab(2);
-            draw_into(&mut buf, 760);
-            save_rgb_bmp(&p.join("mac_10_settings_bar.bmp"), 760, 672, &buf);
         }
         ui.set_settings_subtab(0);
         ui.set_update_available(false);
+
+        // Test Floating Bar widget toggle inside Macro -> Controls & Bar (subtab 3)
+        ui.set_active_tab(1);
+        ui.set_macro_subtab(3);
+        draw_into(&mut buf, 760);
+        click_at(226.0, 338.0);
+        assert_eq!(hud_widget_toggles.load(Ordering::Relaxed), 1, "Floating bar widget toggle did not fire");
+        ui.set_macro_subtab(0);
 
         // Click back to "Auto Clicker" sidebar row (x=86, y=58)
         click_at(86.0, 58.0);

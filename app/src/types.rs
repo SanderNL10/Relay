@@ -128,12 +128,30 @@ impl Default for MacroPlayback {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MacroHotkeys {
+    pub record: HotkeyBind,
+    pub play: HotkeyBind,
+}
+
+impl Default for MacroHotkeys {
+    fn default() -> Self {
+        Self {
+            record: HotkeyBind { vk: 0x76, modifiers: 0 }, // F7
+            play: HotkeyBind { vk: 0x77, modifiers: 0 },   // F8
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MacroDoc {
     pub name: String,
     pub steps: Vec<MacroStep>,
     pub playback: MacroPlayback,
+    pub hotkeys: Option<MacroHotkeys>,
+    pub hud: Option<HudConfig>,
 }
 
 impl Default for MacroDoc {
@@ -142,11 +160,13 @@ impl Default for MacroDoc {
             name: "Untitled".to_string(),
             steps: Vec::new(),
             playback: MacroPlayback::default(),
+            hotkeys: None,
+            hud: None,
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HotkeyBind {
     pub vk: u32,

@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Relay</h1>
   <p><strong>Fast, lightweight native Rust auto clicker &amp; macro studio for Windows 10 &amp; 11.</strong><br />
-  Standalone Windows app · ~2.5 MB idle RAM · Zero setup wizard · Safe in-app updates</p>
+  Standalone Windows app · ~7 MB RAM · Zero setup wizard · Safe in-app updates</p>
 
   <p>
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/badge/Download-GitHub_Releases-18181B?style=flat-square&logo=github&logoColor=white" alt="Download GitHub Releases" /></a>
@@ -22,9 +22,9 @@
 
 | | |
 | :--- | :--- |
-| **Ultra-low memory** | Native Rust + Slint software renderer with automatic working-set trimming (~2.3 MB resident RAM at idle). |
+| **Ultra-low memory** | Native Rust + Slint software renderer with automatic working-set trimming (~7 MB in Task Manager). |
 | **Zero setup wizard** | Single standalone `Relay.exe` (~9 MB) — no installer wizard, no Electron, no .NET, no WebView2. |
-| **Clutter-free navigation** | Clean sub-tabs in **Macro** (`Steps` · `Speed & Repeat` · `Saved`) and **Settings** (`General` · `Hotkeys` · `Floating Bar` · `Updates`), plus an interactive **Click Test Pad**. |
+| **Clutter-free navigation** | Clean sub-tabs in **Auto Clicker** (`Clicker` · `Options & Bar`), **Macro** (`Steps` · `Speed & Repeat` · `Saved` · `Controls & Bar`), and **Settings** (`General` · `Updates`), with per-macro saved hotkeys & Floating Bar layouts. |
 | **Safe, in-app updates** | Optional `+1` badge, **Simple / Advanced** changelogs, live download progress bar, two-click confirmation, SHA-256 verification, and auto-restart. |
 | **Real Windows app** | Automatically registers in **Windows Search**, **Start Menu**, and **Installed Apps** (per-user, no admin required, clean uninstall, toggleable in Settings). |
 
@@ -55,7 +55,7 @@
   <img src="app/assets/demo-floating-bar.gif" alt="Relay customizable floating bar" />
 </p>
 
-- **Floating Bar HUD:** Always-on-top draggable mini bar that remembers its screen position. Toggle individual widgets (`Status`, `Clicks`, `CPS`, `Click`, `Play`, `Rec`, `Open`) with a live preview in **Settings → Floating Bar**.
+- **Floating Bar HUD:** Always-on-top draggable mini bar that remembers its screen position. Customize widgets (`Status`, `Clicks`, `Speed`, `Click`, `Play`, `Rec`, `Main`) directly inside **Auto Clicker → Options & Bar** or **Macro → Controls & Bar** (saved per macro preset).
 - **Background Window Targeting:** Select any open window under **Settings → General** to send clicks and macros without stealing focus (`PostMessageW`).
 - **Built-in Safety:** Corner-flick failsafe enabled by default, global `Shift + Esc` emergency stop, duplicate-hotkey protection, two-click destructive confirmations, and optional minimize-to-tray.
 
@@ -63,7 +63,7 @@
 
 ## Default Hotkeys
 
-Every hotkey can be rebound under **Settings → Hotkeys** (`Esc` cancels).
+Every hotkey can be rebound directly in **Auto Clicker → Options & Bar**, **Macro → Controls & Bar** (saved per macro), or **Settings → General** (`Esc` cancels).
 
 | Action | Default |
 | :--- | :--- |
