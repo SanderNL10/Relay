@@ -507,7 +507,13 @@ fn sync_update_ui(ui: &MainWindow, st: &UiState) {
     } else {
         notes.simple
     };
-    let items: Vec<SharedString> = list.into_iter().map(SharedString::from).collect();
+    let items: Vec<ChangelogItem> = list
+        .into_iter()
+        .map(|e| ChangelogItem {
+            label: e.label.into(),
+            detail: e.detail.into(),
+        })
+        .collect();
     ui.set_changelog_items(ModelRc::new(VecModel::from(items)));
 }
 
@@ -2168,6 +2174,11 @@ fn main() {
             if let Some(u) = uw.upgrade() {
                 u.set_whats_new_open(false);
             }
+        });
+    }
+    {
+        ui.on_open_github_repo(move || {
+            win_app::open_url("https://github.com/SanderNL10/Relay");
         });
     }
     {

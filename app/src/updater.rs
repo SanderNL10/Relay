@@ -21,10 +21,16 @@ const MAX_DOWNLOAD_BYTES: usize = 50 * 1024 * 1024; // 50 MB safety cap
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChangelogEntry {
+    pub label: String,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChangelogNotes {
     pub version: String,
-    pub simple: Vec<String>,
-    pub advanced: Vec<String>,
+    pub simple: Vec<ChangelogEntry>,
+    pub advanced: Vec<ChangelogEntry>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,28 +41,35 @@ pub struct ReleaseInfo {
     pub changelog: ChangelogNotes,
 }
 
+fn entry(label: &str, detail: &str) -> ChangelogEntry {
+    ChangelogEntry {
+        label: label.to_string(),
+        detail: detail.to_string(),
+    }
+}
+
 pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            "Much lower memory usage — runs super light in the background".into(),
-            "Cleaner navigation — Macro and Settings are split into simple tabs".into(),
-            "Bright white selected buttons so active options stand out clearly".into(),
-            "Safe manual updates with a +1 badge and pre-update changelogs".into(),
-            "Recognized Windows app — shows up in Windows Search & Start Menu".into(),
+            entry("Way less RAM", "Runs super light in the background (~2.5 MB idle)"),
+            entry("Easier to use", "Plain-English labels and clean sub-tabs in Macro & Settings"),
+            entry("Click Test Pad", "Test your click speed or F6 right inside Auto Clicker"),
+            entry("In-app updates", "Optional +1 badge, live progress bar, and auto-restart"),
+            entry("Real Windows app", "Shows up in Windows Search, Start Menu & Installed Apps"),
         ],
         advanced: vec![
-            "Idle RAM dropped by 91% (25.1 MB -> 2.3 MB) by releasing unused memory after startup, minimize, and CPU test, and unloading the Floating Bar when off".into(),
-            "Macro split into Steps, Playback, and Presets tabs, adding +110 px of vertical space to the step editor".into(),
-            "Settings split into General, Hotkeys, Floating Bar, and Updates with zero scrolling and fixed dropdown alignment".into(),
-            "Stopped re-reading saved macro files on every click and stopped rebuilding the cadence bar unless CPS actually changes".into(),
-            "Manual GitHub Releases updater with two-click confirmation, URL lock to SanderNL10/Relay, executable check, and SHA-256 verification".into(),
-            "Registers Start Menu shortcut, Windows Search entry, App Paths, and Installed Apps uninstall support (per-user, no admin needed)".into(),
+            entry("91% less idle RAM", "Dropped from 25.1 MB to ~2.5 MB via automatic memory trimming and unloading hidden Floating Bar buffers"),
+            entry("Cleaner layout", "Macro split into Steps / Speed & Repeat / Saved (+110 px step list); Settings split into 4 zero-scroll tabs"),
+            entry("Zero-lag UI", "Stopped re-reading saved macro files on every click and removed the old preview scope widget"),
+            entry("Click Test Pad", "Interactive pad with rolling 1-second speed counter and one-click reset"),
+            entry("Verified updater", "Downloads Relay.exe directly from SanderNL10/Relay with two-click confirmation, live MB progress bar, and SHA-256 check"),
+            entry("Windows integration", "Registers Start Menu shortcut, Windows Search, App Paths, and Installed Apps uninstall support (no admin needed)"),
         ],
     }
 }
 
-fn clean_bullet(line: &str) -> Option<String> {
+fn clean_bullet(line: &str) -> Option<ChangelogEntry> {
     let trimmed = line.trim();
     let body = trimmed
         .strip_prefix("- ")
@@ -67,14 +80,20 @@ fn clean_bullet(line: &str) -> Option<String> {
         || clean.starts_with("SHA-256")
         || clean.starts_with("Built automatically from commit")
     {
-        None
-    } else {
-        Some(clean)
+        return None;
     }
+    if let Some((left, right)) = clean.split_once(": ") {
+        let l = left.trim();
+        let r = right.trim();
+        if !l.is_empty() && l.len() <= 32 && !r.is_empty() {
+            return Some(entry(l, r));
+        }
+    }
+    Some(entry("", &clean))
 }
 
 /// Parses GitHub release notes into Simple and Advanced bullet lists.
-/// Supports `### Simple` / `### Advanced` headings and falls back cleanly for plain bullet lists.
+/// Supports `### Simple` / `### Advanced` headings and `**Label:** detail` lead-ins.
 pub fn parse_release_changelog(tag: &str, body: &str) -> ChangelogNotes {
     let mut simple = Vec::new();
     let mut advanced = Vec::new();
@@ -104,7 +123,7 @@ pub fn parse_release_changelog(tag: &str, body: &str) -> ChangelogNotes {
 
     if simple.is_empty() && advanced.is_empty() {
         if general.is_empty() {
-            let fallback = format!("New release {tag} is available on GitHub.");
+            let fallback = entry("Update ready", &format!("Release {tag} is available on GitHub"));
             simple.push(fallback.clone());
             advanced.push(fallback);
         } else {
@@ -549,22 +568,28 @@ mod tests {
     fn parses_simple_and_advanced_release_notes() {
         let body = "\
 ### Simple
-- Performance boosts
+- **Speed boost:** Faster and lighter
 - Cleaner settings layout
 
 ### Advanced
-- Idle RAM cut by 91% (25.1 MB -> 2.3 MB)
-- Settings split into 4 zero-scroll tabs
+- **91% less RAM:** Idle RAM cut from 25.1 MB to 2.3 MB
+- **Settings tabs:** Split into 4 zero-scroll tabs
 
 **SHA-256 (`Relay.exe`):** `0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef`";
         let notes = parse_release_changelog("v2.4.0", body);
         assert_eq!(notes.version, "v2.4.0");
-        assert_eq!(notes.simple, vec!["Performance boosts", "Cleaner settings layout"]);
+        assert_eq!(
+            notes.simple,
+            vec![
+                entry("Speed boost", "Faster and lighter"),
+                entry("", "Cleaner settings layout")
+            ]
+        );
         assert_eq!(
             notes.advanced,
             vec![
-                "Idle RAM cut by 91% (25.1 MB -> 2.3 MB)",
-                "Settings split into 4 zero-scroll tabs"
+                entry("91% less RAM", "Idle RAM cut from 25.1 MB to 2.3 MB"),
+                entry("Settings tabs", "Split into 4 zero-scroll tabs")
             ]
         );
     }

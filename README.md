@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Relay</h1>
-  <p><strong>Fast, minimal native Rust auto clicker &amp; macro studio for Windows 10 &amp; 11.</strong><br />
-  Single portable <code>.exe</code> · ~2.3 MB idle RAM · Zero runtime dependencies · Safe opt-in updates</p>
+  <p><strong>Fast, lightweight native Rust auto clicker &amp; macro studio for Windows 10 &amp; 11.</strong><br />
+  Standalone Windows app · ~2.5 MB idle RAM · Zero setup wizard · Safe in-app updates</p>
 
   <p>
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/badge/Download-GitHub_Releases-18181B?style=flat-square&logo=github&logoColor=white" alt="Download GitHub Releases" /></a>
@@ -23,10 +23,10 @@
 | | |
 | :--- | :--- |
 | **Ultra-low memory** | Native Rust + Slint software renderer with automatic working-set trimming (~2.3 MB resident RAM at idle). |
-| **Zero bloat** | Single portable `Relay.exe` (~9 MB). No installer, no Electron, no .NET, no WebView2. |
-| **Clutter-free navigation** | Clean sub-tabs in **Macro** (`Steps` · `Playback` · `Presets`) and **Settings** (`General` · `Hotkeys` · `Floating Bar` · `Updates`). |
-| **Safe, manual updates** | Optional `+1` badge, pre-update & post-update **Simple / Advanced** changelogs, two-click confirmation, and SHA-256 verification. |
-| **Recognized Windows app** | Automatically registers in **Windows Search**, **Start Menu**, and **Installed Apps** (per-user, no admin required, toggleable in Settings). |
+| **Zero setup wizard** | Single standalone `Relay.exe` (~9 MB) — no installer wizard, no Electron, no .NET, no WebView2. |
+| **Clutter-free navigation** | Clean sub-tabs in **Macro** (`Steps` · `Speed & Repeat` · `Saved`) and **Settings** (`General` · `Hotkeys` · `Floating Bar` · `Updates`), plus an interactive **Click Test Pad**. |
+| **Safe, in-app updates** | Optional `+1` badge, **Simple / Advanced** changelogs, live download progress bar, two-click confirmation, SHA-256 verification, and auto-restart. |
+| **Real Windows app** | Automatically registers in **Windows Search**, **Start Menu**, and **Installed Apps** (per-user, no admin required, clean uninstall, toggleable in Settings). |
 
 ---
 

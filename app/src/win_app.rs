@@ -12,7 +12,8 @@ use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
     KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
-use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+use windows_sys::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW};
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::updater::CURRENT_VERSION;
 
@@ -30,6 +31,21 @@ pub fn set_app_user_model_id() {
     let id = wide(APP_USER_MODEL_ID);
     unsafe {
         let _ = SetCurrentProcessExplicitAppUserModelID(id.as_ptr());
+    }
+}
+
+pub fn open_url(url: &str) {
+    let op = wide("open");
+    let target = wide(url);
+    unsafe {
+        ShellExecuteW(
+            ptr::null_mut(),
+            op.as_ptr(),
+            target.as_ptr(),
+            ptr::null(),
+            ptr::null(),
+            SW_SHOWNORMAL,
+        );
     }
 }
 

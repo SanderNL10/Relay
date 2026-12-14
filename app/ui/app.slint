@@ -30,6 +30,11 @@ export struct TimelineSegItem {
     weight: float,
 }
 
+export struct ChangelogItem {
+    label: string,
+    detail: string,
+}
+
 // Precision Graphite Palette (quiet tinted dark surfaces + crisp pure white active controls)
 global Mac {
     out property <color> sidebar: #111215;
@@ -648,7 +653,7 @@ export component MainWindow inherits Window {
     in-out property <string> update-btn-label: "Check for updates";
     in-out property <int> changelog-detail-mode: 0; // 0=Simple, 1=Advanced
     in-out property <string> changelog-heading: "What's new in v2.3.0";
-    in-out property <[string]> changelog-items: [];
+    in-out property <[ChangelogItem]> changelog-items: [];
     in-out property <bool> whats-new-open: false;
     in-out property <string> whats-new-version: "v2.3.0";
     in-out property <string> hk-clicker: "F6";
@@ -753,6 +758,7 @@ export component MainWindow inherits Window {
     callback set-changelog-detail-mode(int);
     callback open-whats-new();
     callback close-whats-new();
+    callback open-github-repo();
     callback update-action();
     callback tab-changed();
     callback normalize-inputs();
@@ -2351,6 +2357,14 @@ export component MainWindow inherits Window {
                                     font-sz: 12px;
                                     clicked => { root.open-whats-new(); }
                                 }
+                                MacBtn {
+                                    height: 30px;
+                                    min-width: 108px;
+                                    ghost: true;
+                                    text: "GitHub source";
+                                    font-sz: 12px;
+                                    clicked => { root.open-github-repo(); }
+                                }
                                 if root.update-confirm-armed : Text {
                                     text: "Safe download · Relay will restart";
                                     font-size: 11px;
@@ -2419,13 +2433,22 @@ export component MainWindow inherits Window {
                                                 border-radius: 2.5px;
                                                 background: #FFFFFF;
                                             }
-                                            Text {
+                                            VerticalLayout {
                                                 horizontal-stretch: 1;
-                                                text: item;
-                                                font-size: 12px;
-                                                font-weight: 500;
-                                                color: Mac.label;
-                                                wrap: word-wrap;
+                                                spacing: 1px;
+                                                if item.label != "" : Text {
+                                                    text: item.label;
+                                                    font-size: 12px;
+                                                    font-weight: 600;
+                                                    color: #FFFFFF;
+                                                }
+                                                Text {
+                                                    text: item.detail;
+                                                    font-size: 11.5px;
+                                                    font-weight: 400;
+                                                    color: Mac.label-sec;
+                                                    wrap: word-wrap;
+                                                }
                                             }
                                         }
                                     }
@@ -2623,13 +2646,22 @@ export component MainWindow inherits Window {
                                     border-radius: 2.5px;
                                     background: #FFFFFF;
                                 }
-                                Text {
+                                VerticalLayout {
                                     horizontal-stretch: 1;
-                                    text: item;
-                                    font-size: 12.5px;
-                                    font-weight: 500;
-                                    color: Mac.label;
-                                    wrap: word-wrap;
+                                    spacing: 1px;
+                                    if item.label != "" : Text {
+                                        text: item.label;
+                                        font-size: 12.5px;
+                                        font-weight: 600;
+                                        color: #FFFFFF;
+                                    }
+                                    Text {
+                                        text: item.detail;
+                                        font-size: 12px;
+                                        font-weight: 400;
+                                        color: Mac.label-sec;
+                                        wrap: word-wrap;
+                                    }
                                 }
                             }
                         }
