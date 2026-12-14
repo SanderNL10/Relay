@@ -8,7 +8,7 @@ use windows_sys::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
     WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
     WinHttpSetTimeouts, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
-    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+    WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
 };
 use windows_sys::Win32::Security::Cryptography::{
     BCryptCloseAlgorithmProvider, BCryptCreateHash, BCryptDestroyHash, BCryptFinishHash,
@@ -130,6 +130,11 @@ pub enum UpdateEvent {
         manual: bool,
         result: Result<Option<ReleaseInfo>, String>,
     },
+    Progress {
+        pct: f32,
+        downloaded_bytes: usize,
+        total_bytes: usize,
+    },
     DownloadDone(Result<PathBuf, String>),
 }
 
@@ -198,6 +203,18 @@ impl Drop for WinHttpGuard {
 }
 
 fn https_get(url: &str, accept: Option<&str>, max_bytes: usize) -> Result<Vec<u8>, String> {
+    https_get_with_progress(url, accept, max_bytes, |_, _| {})
+}
+
+fn https_get_with_progress<F>(
+    url: &str,
+    accept: Option<&str>,
+    max_bytes: usize,
+    mut on_progress: F,
+) -> Result<Vec<u8>, String>
+where
+    F: FnMut(usize, usize),
+{
     let (host, port, path) = parse_https_url(url)?;
     let ua = wide(&format!("Relay/{CURRENT_VERSION}"));
     let session = unsafe {
@@ -272,7 +289,22 @@ fn https_get(url: &str, accept: Option<&str>, max_bytes: usize) -> Result<Vec<u8
         return Err(format!("GitHub returned HTTP {status}"));
     }
 
-    let mut out = Vec::new();
+    let mut content_len: u32 = 0;
+    let mut cl_size = std::mem::size_of::<u32>() as u32;
+    let has_len = unsafe {
+        WinHttpQueryHeaders(
+            req,
+            WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+            ptr::null(),
+            &mut content_len as *mut u32 as *mut c_void,
+            &mut cl_size,
+            ptr::null_mut(),
+        )
+    } != 0;
+    let total_bytes = if has_len { content_len as usize } else { 0 };
+
+    let mut out = Vec::with_capacity(total_bytes.min(max_bytes));
+    let mut last_reported: usize = 0;
     loop {
         let mut avail: u32 = 0;
         if unsafe { WinHttpQueryDataAvailable(req, &mut avail) } == 0 {
@@ -300,10 +332,15 @@ fn https_get(url: &str, accept: Option<&str>, max_bytes: usize) -> Result<Vec<u8
             return Err("Failed while downloading data".to_string());
         }
         out.truncate(start + read as usize);
+        if out.len().saturating_sub(last_reported) >= 128 * 1024 || (total_bytes > 0 && out.len() >= total_bytes) {
+            last_reported = out.len();
+            on_progress(out.len(), total_bytes);
+        }
         if read == 0 {
             break;
         }
     }
+    on_progress(out.len(), total_bytes.max(out.len()));
     Ok(out)
 }
 
@@ -404,13 +441,18 @@ pub fn check_latest_release() -> Result<Option<ReleaseInfo>, String> {
     }))
 }
 
-/// Downloads `Relay.exe` from the official GitHub Release, verifies PE magic bytes and
-/// SHA-256 (when provided in release notes), and writes it to `Relay.exe.new` beside the running binary.
-pub fn download_and_stage_update(info: &ReleaseInfo) -> Result<PathBuf, String> {
+/// Downloads `Relay.exe` from the official GitHub Release, reporting progress, verifies PE
+/// magic bytes and SHA-256 (when provided), and writes it to `Relay.exe.new` beside the binary.
+pub fn download_and_stage_update<F>(info: &ReleaseInfo, mut on_progress: F) -> Result<PathBuf, String>
+where
+    F: FnMut(usize, usize),
+{
     if !is_allowed_download_url(&info.download_url) {
         return Err("Blocked unexpected download URL".to_string());
     }
-    let bytes = https_get(&info.download_url, None, MAX_DOWNLOAD_BYTES)?;
+    let bytes = https_get_with_progress(&info.download_url, None, MAX_DOWNLOAD_BYTES, |dl, tot| {
+        on_progress(dl, tot);
+    })?;
     if bytes.len() < 64 * 1024 || &bytes[0..2] != b"MZ" {
         return Err("Downloaded file is not a valid Windows executable".to_string());
     }

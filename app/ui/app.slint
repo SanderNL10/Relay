@@ -642,6 +642,7 @@ export component MainWindow inherits Window {
     in-out property <bool> update-available: false;
     in-out property <string> update-latest-tag: "";
     in-out property <bool> update-busy: false;
+    in-out property <float> update-progress: 0.0;
     in-out property <bool> update-confirm-armed: false;
     in-out property <string> update-status-text: "No update checked yet";
     in-out property <string> update-btn-label: "Check for updates";
@@ -2355,6 +2356,22 @@ export component MainWindow inherits Window {
                                     font-size: 11px;
                                     color: Mac.label-sec;
                                     vertical-alignment: center;
+                                }
+                            }
+
+                            if root.update-busy && root.update-available : Rectangle {
+                                height: 6px;
+                                border-radius: 3px;
+                                background: Mac.well;
+                                clip: true;
+                                Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: parent.width * clamp(root.update-progress, 0.04, 1.0);
+                                    height: parent.height;
+                                    border-radius: 3px;
+                                    background: #FFFFFF;
+                                    animate width { duration: 120ms; }
                                 }
                             }
                         }

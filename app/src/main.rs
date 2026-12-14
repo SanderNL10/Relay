@@ -2193,12 +2193,21 @@ fn main() {
                 s.update_confirm_until = None;
                 s.update_busy = true;
                 s.update_status = format!("Downloading {}...", info.tag);
+                u.set_update_progress(0.0);
                 sync_update_ui(&u, &s);
                 let tx = s.update_tx.clone();
                 let _ = std::thread::Builder::new()
                     .stack_size(64 * 1024)
                     .spawn(move || {
-                        let res = updater::download_and_stage_update(&info);
+                        let tx_p = tx.clone();
+                        let res = updater::download_and_stage_update(&info, move |dl, tot| {
+                            let pct = if tot > 0 { (dl as f32 / tot as f32).clamp(0.0, 1.0) } else { 0.5 };
+                            let _ = tx_p.send(UpdateEvent::Progress {
+                                pct,
+                                downloaded_bytes: dl,
+                                total_bytes: tot,
+                            });
+                        });
                         let _ = tx.send(UpdateEvent::DownloadDone(res));
                     });
             } else {
@@ -2320,8 +2329,29 @@ fn main() {
                         }
                         sync_update_ui(&u, &s);
                     }
+                    UpdateEvent::Progress {
+                        pct,
+                        downloaded_bytes,
+                        total_bytes,
+                    } => {
+                        u.set_update_progress(pct);
+                        let dl_mb = downloaded_bytes as f64 / (1024.0 * 1024.0);
+                        s.update_status = if total_bytes > 0 {
+                            let tot_mb = total_bytes as f64 / (1024.0 * 1024.0);
+                            format!(
+                                "Downloading... {:.1} / {:.1} MB ({:.0}%)",
+                                dl_mb,
+                                tot_mb,
+                                (pct * 100.0).round()
+                            )
+                        } else {
+                            format!("Downloading... {:.1} MB", dl_mb)
+                        };
+                        u.set_update_status_text(s.update_status.as_str().into());
+                    }
                     UpdateEvent::DownloadDone(res) => {
                         s.update_busy = false;
+                        u.set_update_progress(0.0);
                         match res {
                             Ok(staged) => {
                                 match updater::apply_staged_update_and_relaunch(&staged) {
