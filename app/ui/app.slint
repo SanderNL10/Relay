@@ -349,119 +349,135 @@ component MacSegmented inherits Rectangle {
         animate x { duration: 190ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
 
-    HorizontalLayout {
-        padding: 2px;
-        spacing: 0px;
+    // Segments placed at exact seg-w slots so text is always dead-center inside the pill
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: seg-w;
+        height: root.height - 4px;
+        border-radius: 5px;
+        background: (current != 0 && ta0.has-hover) ? #FFFFFF0C : transparent;
+        animate background { duration: 130ms; }
+        ta0 := TouchArea { mouse-cursor: pointer; clicked => { root.select(0); } }
+        Text {
+            width: 100%;
+            height: 100%;
+            text: root.a;
+            font-size: 12px;
+            font-weight: current == 0 ? 700 : 600;
+            color: current == 0 ? #09090B : (ta0.has-hover ? #FFFFFF : Mac.label-sec);
+            animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
 
-        Rectangle {
-            horizontal-stretch: 1;
-            border-radius: 5px;
-            background: (current != 0 && ta0.has-hover) ? #FFFFFF0C : transparent;
-            animate background { duration: 130ms; }
-            ta0 := TouchArea { mouse-cursor: pointer; clicked => { root.select(0); } }
+    Rectangle {
+        x: 2px + seg-w;
+        y: 2px;
+        width: seg-w;
+        height: root.height - 4px;
+        border-radius: 5px;
+        background: (current != 1 && ta1.has-hover) ? #FFFFFF0C : transparent;
+        animate background { duration: 130ms; }
+        ta1 := TouchArea { mouse-cursor: pointer; clicked => { root.select(1); } }
+        HorizontalLayout {
+            width: 100%;
+            height: 100%;
+            alignment: center;
+            spacing: 5px;
             Text {
-                text: root.a;
+                text: root.b;
                 font-size: 12px;
-                font-weight: current == 0 ? 700 : 600;
-                color: current == 0 ? #09090B : (ta0.has-hover ? #FFFFFF : Mac.label-sec);
+                font-weight: current == 1 ? 700 : 600;
+                color: current == 1 ? #09090B : (ta1.has-hover ? #FFFFFF : Mac.label-sec);
                 animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                horizontal-alignment: center;
                 vertical-alignment: center;
             }
-        }
-
-        Rectangle {
-            horizontal-stretch: 1;
-            border-radius: 5px;
-            background: (current != 1 && ta1.has-hover) ? #FFFFFF0C : transparent;
-            animate background { duration: 130ms; }
-            ta1 := TouchArea { mouse-cursor: pointer; clicked => { root.select(1); } }
-            HorizontalLayout {
-                alignment: center;
-                spacing: 5px;
-                Text {
-                    text: root.b;
-                    font-size: 12px;
-                    font-weight: current == 1 ? 700 : 600;
-                    color: current == 1 ? #09090B : (ta1.has-hover ? #FFFFFF : Mac.label-sec);
-                    animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    vertical-alignment: center;
-                }
-                if root.b-badge != "" : Rectangle {
-                    height: 15px;
-                    min-width: 18px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 7.5px;
-                    background: current == 1 ? #09090B : #FFFFFF;
-                    HorizontalLayout {
-                        padding-left: 4px;
-                        padding-right: 4px;
-                        Text {
-                            text: root.b-badge;
-                            font-family: "Cascadia Mono";
-                            font-size: 9.5px;
-                            font-weight: 700;
-                            color: current == 1 ? #FFFFFF : #09090B;
-                            vertical-alignment: center;
-                            horizontal-alignment: center;
-                        }
+            if root.b-badge != "" : Rectangle {
+                height: 15px;
+                min-width: 18px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 7.5px;
+                background: current == 1 ? #09090B : #FFFFFF;
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    Text {
+                        text: root.b-badge;
+                        font-family: "Cascadia Mono";
+                        font-size: 9.5px;
+                        font-weight: 700;
+                        color: current == 1 ? #FFFFFF : #09090B;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
                     }
                 }
             }
         }
+    }
 
-        if root.c != "" : Rectangle {
-            horizontal-stretch: 1;
-            border-radius: 5px;
-            background: (current != 2 && ta2.has-hover) ? #FFFFFF0C : transparent;
-            animate background { duration: 130ms; }
-            ta2 := TouchArea { mouse-cursor: pointer; clicked => { root.select(2); } }
+    if root.c != "" : Rectangle {
+        x: 2px + seg-w * 2;
+        y: 2px;
+        width: seg-w;
+        height: root.height - 4px;
+        border-radius: 5px;
+        background: (current != 2 && ta2.has-hover) ? #FFFFFF0C : transparent;
+        animate background { duration: 130ms; }
+        ta2 := TouchArea { mouse-cursor: pointer; clicked => { root.select(2); } }
+        Text {
+            width: 100%;
+            height: 100%;
+            text: root.c;
+            font-size: 12px;
+            font-weight: current == 2 ? 700 : 600;
+            color: current == 2 ? #09090B : (ta2.has-hover ? #FFFFFF : Mac.label-sec);
+            animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.d != "" : Rectangle {
+        x: 2px + seg-w * 3;
+        y: 2px;
+        width: seg-w;
+        height: root.height - 4px;
+        border-radius: 5px;
+        background: (current != 3 && ta3.has-hover) ? #FFFFFF0C : transparent;
+        animate background { duration: 130ms; }
+        ta3 := TouchArea { mouse-cursor: pointer; clicked => { root.select(3); } }
+        HorizontalLayout {
+            width: 100%;
+            height: 100%;
+            alignment: center;
+            spacing: 5px;
             Text {
-                text: root.c;
+                text: root.d;
                 font-size: 12px;
-                font-weight: current == 2 ? 700 : 600;
-                color: current == 2 ? #09090B : (ta2.has-hover ? #FFFFFF : Mac.label-sec);
+                font-weight: current == 3 ? 700 : 600;
+                color: current == 3 ? #09090B : (ta3.has-hover ? #FFFFFF : Mac.label-sec);
                 animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                horizontal-alignment: center;
                 vertical-alignment: center;
             }
-        }
-
-        if root.d != "" : Rectangle {
-            horizontal-stretch: 1;
-            border-radius: 5px;
-            background: (current != 3 && ta3.has-hover) ? #FFFFFF0C : transparent;
-            animate background { duration: 130ms; }
-            ta3 := TouchArea { mouse-cursor: pointer; clicked => { root.select(3); } }
-            HorizontalLayout {
-                alignment: center;
-                spacing: 5px;
-                Text {
-                    text: root.d;
-                    font-size: 12px;
-                    font-weight: current == 3 ? 700 : 600;
-                    color: current == 3 ? #09090B : (ta3.has-hover ? #FFFFFF : Mac.label-sec);
-                    animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    vertical-alignment: center;
-                }
-                if root.d-badge != "" : Rectangle {
-                    height: 15px;
-                    min-width: 18px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 7.5px;
-                    background: current == 3 ? #09090B : #FFFFFF;
-                    HorizontalLayout {
-                        padding-left: 4px;
-                        padding-right: 4px;
-                        Text {
-                            text: root.d-badge;
-                            font-family: "Cascadia Mono";
-                            font-size: 9.5px;
-                            font-weight: 700;
-                            color: current == 3 ? #FFFFFF : #09090B;
-                            vertical-alignment: center;
-                            horizontal-alignment: center;
-                        }
+            if root.d-badge != "" : Rectangle {
+                height: 15px;
+                min-width: 18px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 7.5px;
+                background: current == 3 ? #09090B : #FFFFFF;
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    Text {
+                        text: root.d-badge;
+                        font-family: "Cascadia Mono";
+                        font-size: 9.5px;
+                        font-weight: 700;
+                        color: current == 3 ? #FFFFFF : #09090B;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
                     }
                 }
             }
@@ -801,7 +817,7 @@ export component MainWindow inherits Window {
     in-out property <bool> clear-macro-armed: false;
 
     // Settings & Updates Properties
-    in-out property <string> app-version: "v2.3.1";
+    in-out property <string> app-version: "v2.3.2";
     in-out property <bool> update-notify-enabled: true;
     in-out property <bool> whats-new-after-update: true;
     in-out property <bool> windows-app-registered: true;
