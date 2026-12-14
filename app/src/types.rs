@@ -193,6 +193,9 @@ pub struct SafetyConfig {
     pub anti_afk_interval_sec: u32,
     pub hud_enabled: bool,
     pub update_notifications: bool,
+    pub show_whats_new_after_update: bool,
+    pub last_seen_version: String,
+    pub windows_app_registered: bool,
 }
 
 impl Default for SafetyConfig {
@@ -207,6 +210,9 @@ impl Default for SafetyConfig {
             anti_afk_interval_sec: 60,
             hud_enabled: false,
             update_notifications: true,
+            show_whats_new_after_update: true,
+            last_seen_version: String::new(),
+            windows_app_registered: true,
         }
     }
 }

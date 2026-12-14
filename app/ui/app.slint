@@ -631,12 +631,19 @@ export component MainWindow inherits Window {
     // Settings & Updates Properties
     in-out property <string> app-version: "v2.3.0";
     in-out property <bool> update-notify-enabled: true;
+    in-out property <bool> whats-new-after-update: true;
+    in-out property <bool> windows-app-registered: true;
     in-out property <bool> update-available: false;
     in-out property <string> update-latest-tag: "";
     in-out property <bool> update-busy: false;
     in-out property <bool> update-confirm-armed: false;
     in-out property <string> update-status-text: "No update checked yet";
     in-out property <string> update-btn-label: "Check for updates";
+    in-out property <int> changelog-detail-mode: 0; // 0=Simple, 1=Advanced
+    in-out property <string> changelog-heading: "What's new in v2.3.0";
+    in-out property <[string]> changelog-items: [];
+    in-out property <bool> whats-new-open: false;
+    in-out property <string> whats-new-version: "v2.3.0";
     in-out property <string> hk-clicker: "F6";
     in-out property <string> hk-record: "F7";
     in-out property <string> hk-play: "F8";
@@ -732,6 +739,11 @@ export component MainWindow inherits Window {
     callback delete-saved-macro(int);
     callback toggle-hud-widget(int);
     callback toggle-update-notify();
+    callback toggle-whats-new-after-update();
+    callback toggle-windows-app();
+    callback set-changelog-detail-mode(int);
+    callback open-whats-new();
+    callback close-whats-new();
     callback update-action();
     callback tab-changed();
     callback normalize-inputs();
@@ -2001,7 +2013,6 @@ export component MainWindow inherits Window {
                 padding-top: 16px;
                 padding-bottom: 16px;
                 spacing: 12px;
-                alignment: start;
 
                 HorizontalLayout {
                     alignment: space-between;
@@ -2026,6 +2037,7 @@ export component MainWindow inherits Window {
 
                 // SUB-TAB 0: GENERAL (Safety, Background Window, Anti-AFK)
                 if root.settings-subtab == 0 : VerticalLayout {
+                    vertical-stretch: 1;
                     spacing: 12px;
                     alignment: start;
 
@@ -2074,6 +2086,16 @@ export component MainWindow inherits Window {
                                     MacSwitch { y: (parent.height - self.height) / 2; checked: root.bg-mode; toggled => { root.toggle-bg-mode(); } }
                                 }
                             }
+                            MacDivider {}
+                            HorizontalLayout {
+                                height: 44px; padding-left: 14px; padding-right: 12px; alignment: space-between;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text { text: "Windows Search & Start Menu"; font-size: 13px; font-weight: 600; color: Mac.label; }
+                                    Text { text: "Register Relay as a Windows app in Search & Installed Apps"; font-size: 11px; color: Mac.label-sec; }
+                                }
+                                MacSwitch { y: (parent.height - self.height) / 2; checked: root.windows-app-registered; toggled => { root.toggle-windows-app(); } }
+                            }
                         }
                     }
 
@@ -2108,6 +2130,7 @@ export component MainWindow inherits Window {
 
                 // SUB-TAB 1: HOTKEYS
                 if root.settings-subtab == 1 : VerticalLayout {
+                    vertical-stretch: 1;
                     spacing: 12px;
                     alignment: start;
 
@@ -2149,6 +2172,7 @@ export component MainWindow inherits Window {
 
                 // SUB-TAB 2: FLOATING BAR
                 if root.settings-subtab == 2 : VerticalLayout {
+                    vertical-stretch: 1;
                     spacing: 12px;
                     alignment: start;
 
@@ -2251,23 +2275,22 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // SUB-TAB 3: UPDATES (Manual, verified GitHub Releases updater)
+                // SUB-TAB 3: UPDATES (Manual, verified GitHub Releases updater + Simple/Advanced Changelog)
                 if root.settings-subtab == 3 : VerticalLayout {
-                    spacing: 12px;
-                    alignment: start;
+                    vertical-stretch: 1;
+                    spacing: 10px;
 
-                    Text { text: "VERSION & UPDATES"; font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px; color: Mac.label-sec; }
                     MacGroup {
                         VerticalLayout {
-                            padding: 16px;
-                            spacing: 12px;
+                            padding: 14px;
+                            spacing: 10px;
 
                             HorizontalLayout {
                                 alignment: space-between;
                                 VerticalLayout {
-                                    spacing: 3px;
-                                    Text { text: "Relay " + root.app-version; font-size: 16px; font-weight: 700; color: Mac.label; }
-                                    Text { text: root.update-status-text; font-size: 12px; font-weight: 500; color: root.update-available ? Mac.green : Mac.label-sec; }
+                                    spacing: 2px;
+                                    Text { text: "Relay " + root.app-version; font-size: 15px; font-weight: 700; color: Mac.label; }
+                                    Text { text: root.update-status-text; font-size: 11.5px; font-weight: 500; color: root.update-available ? Mac.green : Mac.label-sec; }
                                 }
                                 if root.update-available : Rectangle {
                                     height: 22px;
@@ -2283,11 +2306,11 @@ export component MainWindow inherits Window {
                             }
 
                             HorizontalLayout {
-                                spacing: 10px;
+                                spacing: 8px;
                                 alignment: start;
                                 MacBtn {
-                                    height: 32px;
-                                    min-width: 170px;
+                                    height: 30px;
+                                    min-width: 164px;
                                     text: root.update-btn-label;
                                     primary: root.update-available && !root.update-confirm-armed;
                                     running: root.update-confirm-armed;
@@ -2295,9 +2318,16 @@ export component MainWindow inherits Window {
                                     font-sz: 12.5px;
                                     clicked => { root.update-action(); }
                                 }
+                                MacBtn {
+                                    height: 30px;
+                                    min-width: 96px;
+                                    text: "What's new";
+                                    font-sz: 12px;
+                                    clicked => { root.open-whats-new(); }
+                                }
                                 if root.update-confirm-armed : Text {
-                                    text: "Downloads verified Relay.exe from GitHub & restarts";
-                                    font-size: 11.5px;
+                                    text: "Verified via SHA-256 · restarts Relay";
+                                    font-size: 11px;
                                     color: Mac.label-sec;
                                     vertical-alignment: center;
                                 }
@@ -2305,27 +2335,85 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    Text { text: "PREFERENCES & SAFETY"; font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px; color: Mac.label-sec; }
+                    // Changelog preview (pre-update or current release) with Simple / Advanced toggle
+                    MacGroup {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                alignment: space-between;
+                                Text { text: root.changelog-heading; font-size: 12.5px; font-weight: 700; color: Mac.label; vertical-alignment: center; }
+                                MacSegmented {
+                                    width: 170px;
+                                    height: 24px;
+                                    a: "Simple";
+                                    b: "Advanced";
+                                    current: root.changelog-detail-mode;
+                                    select(i) => { root.set-changelog-detail-mode(i); }
+                                }
+                            }
+
+                            Rectangle {
+                                vertical-stretch: 1;
+                                border-radius: 7px;
+                                background: Mac.well;
+                                border-width: 1px;
+                                border-color: Mac.group-border;
+                                clip: true;
+
+                                ScrollView {
+                                    VerticalLayout {
+                                        padding: 10px;
+                                        spacing: 7px;
+                                        alignment: start;
+
+                                        for item in root.changelog-items : HorizontalLayout {
+                                            spacing: 8px;
+                                            alignment: start;
+                                            Rectangle {
+                                                width: 5px;
+                                                height: 5px;
+                                                y: 6px;
+                                                border-radius: 2.5px;
+                                                background: #FFFFFF;
+                                            }
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: item;
+                                                font-size: 12px;
+                                                font-weight: 500;
+                                                color: Mac.label;
+                                                wrap: word-wrap;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     MacGroup {
                         VerticalLayout {
                             HorizontalLayout {
-                                height: 48px; padding-left: 14px; padding-right: 12px; alignment: space-between;
+                                height: 42px; padding-left: 14px; padding-right: 12px; alignment: space-between;
                                 VerticalLayout {
                                     alignment: center;
-                                    Text { text: "Update notifications"; font-size: 13px; font-weight: 600; color: Mac.label; }
-                                    Text { text: "Show a +1 badge on Settings when a new GitHub release is out"; font-size: 11px; color: Mac.label-sec; }
+                                    Text { text: "Update notifications"; font-size: 12.5px; font-weight: 600; color: Mac.label; }
+                                    Text { text: "Show a +1 badge when a GitHub release is out (off = 100% offline)"; font-size: 10.5px; color: Mac.label-sec; }
                                 }
                                 MacSwitch { y: (parent.height - self.height) / 2; checked: root.update-notify-enabled; toggled => { root.toggle-update-notify(); } }
                             }
                             MacDivider {}
                             HorizontalLayout {
-                                padding: 14px;
-                                Text {
-                                    text: "Manual & safe by design: Relay never downloads or installs updates automatically. Every download is restricted to github.com/SanderNL10/Relay and verified with SHA-256. Turn off notifications for 100% offline use.";
-                                    font-size: 11.5px;
-                                    color: Mac.label-sec;
-                                    wrap: word-wrap;
+                                height: 42px; padding-left: 14px; padding-right: 12px; alignment: space-between;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text { text: "Show What's New after updating"; font-size: 12.5px; font-weight: 600; color: Mac.label; }
+                                    Text { text: "Open the changelog popup once after installing a new version"; font-size: 10.5px; color: Mac.label-sec; }
                                 }
+                                MacSwitch { y: (parent.height - self.height) / 2; checked: root.whats-new-after-update; toggled => { root.toggle-whats-new-after-update(); } }
                             }
                         }
                     }
@@ -2422,6 +2510,108 @@ export component MainWindow inherits Window {
                                 overflow: elide;
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // Automatic / On-Demand "What's New" Modal Popup (Simple / Advanced toggle)
+    if root.whats-new-open : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #000000A8;
+
+        TouchArea {
+            clicked => { root.close-whats-new(); }
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 520px;
+            height: 430px;
+            border-radius: 12px;
+            background: #141418;
+            border-width: 1px;
+            border-color: #FFFFFF26;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000090;
+
+            TouchArea {} // absorb clicks inside modal card
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "What's New in Relay " + root.whats-new-version; font-size: 16px; font-weight: 700; color: Mac.label; vertical-alignment: center; }
+                    }
+                    MacBtn { width: 26px; height: 26px; compact: true; ghost: true; font-sz: 13px; text: "×"; clicked => { root.close-whats-new(); } }
+                }
+
+                MacSegmented {
+                    height: 28px;
+                    a: "Simple";
+                    b: "Advanced";
+                    current: root.changelog-detail-mode;
+                    select(i) => { root.set-changelog-detail-mode(i); }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 8px;
+                    background: Mac.well;
+                    border-width: 1px;
+                    border-color: Mac.group-border;
+                    clip: true;
+
+                    ScrollView {
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 9px;
+                            alignment: start;
+
+                            for item in root.changelog-items : HorizontalLayout {
+                                spacing: 9px;
+                                alignment: start;
+                                Rectangle {
+                                    width: 5px;
+                                    height: 5px;
+                                    y: 6px;
+                                    border-radius: 2.5px;
+                                    background: #FFFFFF;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: item;
+                                    font-size: 12.5px;
+                                    font-weight: 500;
+                                    color: Mac.label;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        MacSwitch { y: (parent.height - self.height) / 2; checked: root.whats-new-after-update; toggled => { root.toggle-whats-new-after-update(); } }
+                        Text { text: "Show automatically after updates"; font-size: 12px; color: Mac.label-sec; vertical-alignment: center; }
+                    }
+                    MacBtn {
+                        width: 96px;
+                        height: 30px;
+                        primary: true;
+                        font-sz: 12.5px;
+                        text: "Got it";
+                        clicked => { root.close-whats-new(); }
                     }
                 }
             }

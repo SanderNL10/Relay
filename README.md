@@ -25,7 +25,8 @@
 | **Ultra-low memory** | Native Rust + Slint software renderer with automatic working-set trimming (~2.3 MB resident RAM at idle). |
 | **Zero bloat** | Single portable `Relay.exe` (~9 MB). No installer, no Electron, no .NET, no WebView2. |
 | **Clutter-free navigation** | Clean sub-tabs in **Macro** (`Steps` · `Playback` · `Presets`) and **Settings** (`General` · `Hotkeys` · `Floating Bar` · `Updates`). |
-| **Safe, manual updates** | Optional `+1` badge when a new GitHub Release is out. Downloads only on explicit two-click confirmation and verifies SHA-256. |
+| **Safe, manual updates** | Optional `+1` badge, pre-update & post-update **Simple / Advanced** changelogs, two-click confirmation, and SHA-256 verification. |
+| **Recognized Windows app** | Automatically registers in **Windows Search**, **Start Menu**, and **Installed Apps** (per-user, no admin required, toggleable in Settings). |
 
 ---
 

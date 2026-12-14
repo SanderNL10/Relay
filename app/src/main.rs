@@ -6,6 +6,7 @@ mod tray;
 mod types;
 mod updater;
 mod win32_input;
+mod win_app;
 
 slint::include_modules!();
 
@@ -169,6 +170,8 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     ui.set_hud_enabled(cfg.safety.hud_enabled);
     ui.set_app_version(format!("v{}", updater::CURRENT_VERSION).into());
     ui.set_update_notify_enabled(cfg.safety.update_notifications);
+    ui.set_whats_new_after_update(cfg.safety.show_whats_new_after_update);
+    ui.set_windows_app_registered(cfg.safety.windows_app_registered);
     sync_update_ui(ui, st);
 
     // CPU Recommended Speed Benchmark
@@ -521,6 +524,26 @@ fn sync_update_ui(ui: &MainWindow, st: &UiState) {
         "Check for updates".to_string()
     };
     ui.set_update_btn_label(btn_label.into());
+
+    let notes = st
+        .update_available
+        .as_ref()
+        .map(|r| r.changelog.clone())
+        .unwrap_or_else(updater::current_version_changelog);
+    let heading = if has_upd {
+        format!("What's new in {} (before updating)", notes.version)
+    } else {
+        format!("What's new in {}", notes.version)
+    };
+    ui.set_changelog_heading(heading.into());
+    ui.set_whats_new_version(notes.version.into());
+    let list = if ui.get_changelog_detail_mode() == 1 {
+        notes.advanced
+    } else {
+        notes.simple
+    };
+    let items: Vec<SharedString> = list.into_iter().map(SharedString::from).collect();
+    ui.set_changelog_items(ModelRc::new(VecModel::from(items)));
 }
 
 fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
@@ -679,7 +702,29 @@ fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st: &mut UiSta
 }
 
 fn main() {
-    let cfg = storage::load_config();
+    if std::env::args().any(|a| a.eq_ignore_ascii_case("--uninstall")) {
+        let _ = win_app::unregister_windows_app();
+        return;
+    }
+    win_app::set_app_user_model_id();
+
+    let mut cfg = storage::load_config();
+    let just_updated = !cfg.safety.last_seen_version.is_empty()
+        && cfg.safety.last_seen_version != updater::CURRENT_VERSION;
+    let show_whats_new_now = just_updated && cfg.safety.show_whats_new_after_update;
+    if cfg.safety.last_seen_version != updater::CURRENT_VERSION {
+        cfg.safety.last_seen_version = updater::CURRENT_VERSION.to_string();
+        storage::save_config(&cfg);
+    }
+
+    if cfg.safety.windows_app_registered {
+        if let Ok(exe) = std::env::current_exe() {
+            if !win_app::is_dev_or_test_binary(&exe) {
+                let _ = win_app::register_windows_app(&exe);
+            }
+        }
+    }
+
     let hud_on_start = cfg.safety.hud_enabled;
     let notify_updates_on_start = cfg.safety.update_notifications;
     let doc = types::MacroDoc::default();
@@ -690,6 +735,9 @@ fn main() {
     let tray = Rc::new(TrayHandle::spawn());
 
     sync_all(&ui, &eng, &state.borrow(), true);
+    if show_whats_new_now {
+        ui.set_whats_new_open(true);
+    }
     if hud_on_start {
         ensure_hud(ui.as_weak(), eng.clone(), &mut state.borrow_mut(), true);
         sync_live(&ui, &eng, &state.borrow());
@@ -2056,6 +2104,88 @@ fn main() {
     }
     {
         let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_toggle_whats_new_after_update(move || {
+            let enabled = {
+                let mut c = e.config.lock().unwrap();
+                c.safety.show_whats_new_after_update = !c.safety.show_whats_new_after_update;
+                storage::save_config(&c);
+                c.safety.show_whats_new_after_update
+            };
+            if let Some(u) = uw.upgrade() {
+                let mut s = st.borrow_mut();
+                show_toast(
+                    &u,
+                    &mut s,
+                    if enabled {
+                        "What's New will show after updates"
+                    } else {
+                        "Post-update popup turned off"
+                    },
+                );
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_toggle_windows_app(move || {
+            let target = {
+                let mut c = e.config.lock().unwrap();
+                c.safety.windows_app_registered = !c.safety.windows_app_registered;
+                storage::save_config(&c);
+                c.safety.windows_app_registered
+            };
+            let msg = if target {
+                match std::env::current_exe().ok().map(|p| win_app::register_windows_app(&p)) {
+                    Some(Ok(())) => "Registered in Windows Search & Start Menu".to_string(),
+                    Some(Err(err)) => err,
+                    None => "Could not locate Relay.exe".to_string(),
+                }
+            } else {
+                let _ = win_app::unregister_windows_app();
+                "Removed from Windows Search & Start Menu".to_string()
+            };
+            if let Some(u) = uw.upgrade() {
+                let mut s = st.borrow_mut();
+                show_toast(&u, &mut s, msg);
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let st = state.clone();
+        ui.on_set_changelog_detail_mode(move |mode| {
+            if let Some(u) = uw.upgrade() {
+                u.set_changelog_detail_mode(mode.clamp(0, 1));
+                sync_update_ui(&u, &st.borrow());
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let st = state.clone();
+        ui.on_open_whats_new(move || {
+            if let Some(u) = uw.upgrade() {
+                sync_update_ui(&u, &st.borrow());
+                u.set_whats_new_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        ui.on_close_whats_new(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_whats_new_open(false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
         let st = state.clone();
         ui.on_update_action(move || {
             let Some(u) = uw.upgrade() else {
@@ -2671,7 +2801,7 @@ mod headless_ui_tests {
         click_at(226.0, 240.0);
         assert_eq!(hud_widget_toggles.load(Ordering::Relaxed), 1, "Floating bar widget toggle did not fire");
 
-        // Switch to Settings -> Updates (subtab 3) with mock update available & verify callback
+        // Switch to Settings -> Updates (subtab 3) with mock update available & verify callbacks
         let update_actions = Arc::new(AtomicUsize::new(0));
         let update_notify_toggles = Arc::new(AtomicUsize::new(0));
         {
@@ -2688,14 +2818,25 @@ mod headless_ui_tests {
         ui.set_update_status_text("New release v2.4.0 is ready on GitHub".into());
         ui.set_settings_subtab(3);
         draw_into(&mut buf, 760);
-        click_at(280.0, 224.0);
+        click_at(280.0, 204.0);
         assert_eq!(update_actions.load(Ordering::Relaxed), 1, "Update button click did not fire");
-        click_at(700.0, 326.0);
+        click_at(700.0, 588.0);
         assert_eq!(update_notify_toggles.load(Ordering::Relaxed), 1, "Update notify switch click did not fire");
         if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
             let p = std::path::PathBuf::from(&dir);
             let _ = std::fs::create_dir_all(&p);
             save_rgb_bmp(&p.join("mac_09_settings_updates.bmp"), 760, 672, &buf);
+
+            // Render What's New modal in Advanced mode
+            ui.set_changelog_detail_mode(1);
+            sync_update_ui(&ui, &st);
+            ui.set_whats_new_open(true);
+            draw_into(&mut buf, 760);
+            save_rgb_bmp(&p.join("mac_11_whats_new_modal.bmp"), 760, 672, &buf);
+            ui.set_whats_new_open(false);
+            ui.set_changelog_detail_mode(0);
+            sync_update_ui(&ui, &st);
+
             ui.set_settings_subtab(2);
             draw_into(&mut buf, 760);
             save_rgb_bmp(&p.join("mac_10_settings_bar.bmp"), 760, 672, &buf);

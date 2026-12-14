@@ -1,0 +1,273 @@
+use std::ffi::c_void;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::ptr;
+
+use windows_sys::core::GUID;
+use windows_sys::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED,
+};
+use windows_sys::Win32::System::Registry::{
+    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
+    KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
+};
+use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+
+use crate::updater::CURRENT_VERSION;
+
+pub const APP_USER_MODEL_ID: &str = "SanderNL10.Relay";
+
+const CLSID_SHELL_LINK: GUID = GUID::from_u128(0x00021401_0000_0000_C000_000000000046);
+const IID_ISHELL_LINK_W: GUID = GUID::from_u128(0x000214F9_0000_0000_C000_000000000046);
+const IID_IPERSIST_FILE: GUID = GUID::from_u128(0x0000010b_0000_0000_C000_000000000046);
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+pub fn set_app_user_model_id() {
+    let id = wide(APP_USER_MODEL_ID);
+    unsafe {
+        let _ = SetCurrentProcessExplicitAppUserModelID(id.as_ptr());
+    }
+}
+
+pub fn start_menu_shortcut_path() -> Option<PathBuf> {
+    let appdata = std::env::var_os("APPDATA")?;
+    Some(
+        PathBuf::from(appdata)
+            .join("Microsoft")
+            .join("Windows")
+            .join("Start Menu")
+            .join("Programs")
+            .join("Relay.lnk"),
+    )
+}
+
+pub fn is_dev_or_test_binary(exe: &Path) -> bool {
+    let lower = exe.to_string_lossy().to_ascii_lowercase();
+    lower.contains("\\target\\debug\\") || lower.contains("\\deps\\")
+}
+
+// Minimal COM vtables for IShellLinkW and IPersistFile (zero external crates).
+#[repr(C)]
+struct IUnknownVtbl {
+    query_interface: unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> i32,
+    add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+    release: unsafe extern "system" fn(*mut c_void) -> u32,
+}
+
+#[repr(C)]
+struct IShellLinkWVtbl {
+    base: IUnknownVtbl,
+    get_path: *const c_void,
+    get_id_list: *const c_void,
+    set_id_list: *const c_void,
+    get_description: *const c_void,
+    set_description: unsafe extern "system" fn(*mut c_void, *const u16) -> i32,
+    get_working_directory: *const c_void,
+    set_working_directory: unsafe extern "system" fn(*mut c_void, *const u16) -> i32,
+    get_arguments: *const c_void,
+    set_arguments: *const c_void,
+    get_hotkey: *const c_void,
+    set_hotkey: *const c_void,
+    get_show_cmd: *const c_void,
+    set_show_cmd: *const c_void,
+    get_icon_location: *const c_void,
+    set_icon_location: unsafe extern "system" fn(*mut c_void, *const u16, i32) -> i32,
+    set_relative_path: *const c_void,
+    resolve: *const c_void,
+    set_path: unsafe extern "system" fn(*mut c_void, *const u16) -> i32,
+}
+
+#[repr(C)]
+struct IPersistFileVtbl {
+    base: IUnknownVtbl,
+    get_class_id: *const c_void,
+    is_dirty: *const c_void,
+    load: *const c_void,
+    save: unsafe extern "system" fn(*mut c_void, *const u16, i32) -> i32,
+    save_completed: *const c_void,
+    get_cur_file: *const c_void,
+}
+
+fn create_shortcut_lnk(lnk_path: &Path, target_exe: &Path, work_dir: &Path) -> Result<(), String> {
+    if let Some(parent) = lnk_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    unsafe {
+        let hr_init = CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
+        let did_init = hr_init == 0 || hr_init == 1;
+
+        let mut link_ptr: *mut c_void = ptr::null_mut();
+        let hr = CoCreateInstance(
+            &CLSID_SHELL_LINK,
+            ptr::null_mut(),
+            CLSCTX_INPROC_SERVER,
+            &IID_ISHELL_LINK_W,
+            &mut link_ptr,
+        );
+        if hr < 0 || link_ptr.is_null() {
+            if did_init {
+                CoUninitialize();
+            }
+            return Err(format!("CoCreateInstance(ShellLink) failed: 0x{hr:08x}"));
+        }
+
+        let vtbl = &*(*(link_ptr as *const *const IShellLinkWVtbl));
+        let target_w = wide(&target_exe.to_string_lossy());
+        let dir_w = wide(&work_dir.to_string_lossy());
+        let desc_w = wide("Relay — Auto Clicker & Macro Studio");
+
+        (vtbl.set_path)(link_ptr, target_w.as_ptr());
+        (vtbl.set_working_directory)(link_ptr, dir_w.as_ptr());
+        (vtbl.set_description)(link_ptr, desc_w.as_ptr());
+        (vtbl.set_icon_location)(link_ptr, target_w.as_ptr(), 0);
+
+        let mut pf_ptr: *mut c_void = ptr::null_mut();
+        let hr_qi = (vtbl.base.query_interface)(link_ptr, &IID_IPERSIST_FILE, &mut pf_ptr);
+        let save_res = if hr_qi >= 0 && !pf_ptr.is_null() {
+            let pf_vtbl = &*(*(pf_ptr as *const *const IPersistFileVtbl));
+            let lnk_w = wide(&lnk_path.to_string_lossy());
+            let hr_save = (pf_vtbl.save)(pf_ptr, lnk_w.as_ptr(), 1);
+            (pf_vtbl.base.release)(pf_ptr);
+            if hr_save >= 0 {
+                Ok(())
+            } else {
+                Err(format!("IPersistFile::Save failed: 0x{hr_save:08x}"))
+            }
+        } else {
+            Err(format!("QueryInterface(IPersistFile) failed: 0x{hr_qi:08x}"))
+        };
+
+        (vtbl.base.release)(link_ptr);
+        if did_init {
+            CoUninitialize();
+        }
+        save_res
+    }
+}
+
+fn reg_set_sz(hkey: HKEY, name: Option<&str>, value: &str) {
+    let val_w = wide(value);
+    let name_w = name.map(wide);
+    let name_ptr = name_w.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null());
+    unsafe {
+        RegSetValueExW(
+            hkey,
+            name_ptr,
+            0,
+            REG_SZ,
+            val_w.as_ptr() as *const u8,
+            (val_w.len() * 2) as u32,
+        );
+    }
+}
+
+fn reg_set_dword(hkey: HKEY, name: &str, value: u32) {
+    let name_w = wide(name);
+    unsafe {
+        RegSetValueExW(
+            hkey,
+            name_w.as_ptr(),
+            0,
+            REG_DWORD,
+            &value as *const u32 as *const u8,
+            std::mem::size_of::<u32>() as u32,
+        );
+    }
+}
+
+fn reg_open_or_create(subkey: &str) -> Result<HKEY, String> {
+    let sub_w = wide(subkey);
+    let mut hkey: HKEY = ptr::null_mut();
+    let res = unsafe {
+        RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            sub_w.as_ptr(),
+            0,
+            ptr::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            ptr::null(),
+            &mut hkey,
+            ptr::null_mut(),
+        )
+    };
+    if res != 0 || hkey.is_null() {
+        return Err(format!("Registry create failed ({subkey}): {res}"));
+    }
+    Ok(hkey)
+}
+
+/// Registers Relay as a recognized per-user Windows application:
+/// - Start Menu shortcut (immediately indexed by Windows Search)
+/// - `App Paths\Relay.exe` (Win+R / shell launch)
+/// - `Uninstall\Relay` (Windows Settings -> Apps -> Installed apps with `--uninstall`)
+pub fn register_windows_app(exe_path: &Path) -> Result<(), String> {
+    let work_dir = exe_path.parent().unwrap_or_else(|| Path::new("."));
+    let lnk = start_menu_shortcut_path().ok_or_else(|| "APPDATA not set".to_string())?;
+    create_shortcut_lnk(&lnk, exe_path, work_dir)?;
+
+    let exe_str = exe_path.to_string_lossy().to_string();
+    let dir_str = work_dir.to_string_lossy().to_string();
+    let size_kb = fs::metadata(exe_path)
+        .map(|m| (m.len() / 1024).max(1) as u32)
+        .unwrap_or(9400);
+
+    // 1. App Paths
+    if let Ok(hk) = reg_open_or_create(r"Software\Microsoft\Windows\CurrentVersion\App Paths\Relay.exe") {
+        reg_set_sz(hk, None, &exe_str);
+        reg_set_sz(hk, Some("Path"), &dir_str);
+        unsafe { RegCloseKey(hk) };
+    }
+
+    // 2. Installed Apps (HKCU Uninstall)
+    if let Ok(hk) = reg_open_or_create(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Relay") {
+        reg_set_sz(hk, Some("DisplayName"), "Relay");
+        reg_set_sz(hk, Some("DisplayVersion"), CURRENT_VERSION);
+        reg_set_sz(hk, Some("Publisher"), "SanderNL10");
+        reg_set_sz(hk, Some("DisplayIcon"), &format!("{exe_str},0"));
+        reg_set_sz(hk, Some("InstallLocation"), &dir_str);
+        reg_set_sz(hk, Some("UninstallString"), &format!("\"{exe_str}\" --uninstall"));
+        reg_set_sz(hk, Some("URLInfoAbout"), "https://github.com/SanderNL10/Relay");
+        reg_set_dword(hk, "EstimatedSize", size_kb);
+        reg_set_dword(hk, "NoModify", 1);
+        reg_set_dword(hk, "NoRepair", 1);
+        unsafe { RegCloseKey(hk) };
+    }
+
+    Ok(())
+}
+
+/// Removes Start Menu shortcut and per-user Windows App / Installed Apps registry entries.
+pub fn unregister_windows_app() -> Result<(), String> {
+    if let Some(lnk) = start_menu_shortcut_path() {
+        if lnk.exists() {
+            let _ = fs::remove_file(lnk);
+        }
+    }
+    for sub in [
+        r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Relay",
+        r"Software\Microsoft\Windows\CurrentVersion\App Paths\Relay.exe",
+    ] {
+        let sub_w = wide(sub);
+        unsafe {
+            RegDeleteTreeW(HKEY_CURRENT_USER, sub_w.as_ptr());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_dev_and_test_binaries() {
+        assert!(is_dev_or_test_binary(Path::new(r"C:\repo\app\target\debug\deps\Relay-abc.exe")));
+        assert!(is_dev_or_test_binary(Path::new(r"C:\repo\app\target\debug\Relay.exe")));
+        assert!(!is_dev_or_test_binary(Path::new(r"C:\Users\Sander\Downloads\Relay\Relay.exe")));
+    }
+}
