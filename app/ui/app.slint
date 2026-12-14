@@ -1120,13 +1120,16 @@ export component MainWindow inherits Window {
             background: Mac.seam;
         }
 
-        // RIGHT: Main macOS Workspace Pane
-        VerticalLayout {
+        // RIGHT: Main Workspace Pane (Rectangle locks exact full width/height for every tab)
+        Rectangle {
             horizontal-stretch: 1;
+            vertical-stretch: 1;
+            background: transparent;
 
             // TAB 0: AUTO CLICKER
             if active-tab == 0 : VerticalLayout {
-                vertical-stretch: 1;
+                width: parent.width;
+                height: parent.height;
 
                 VerticalLayout {
                     vertical-stretch: 1;
@@ -1568,9 +1571,10 @@ export component MainWindow inherits Window {
                 }
             }
 
-            // TAB 1: MACRO WORKBENCH (Steps | Speed & Repeat | Saved)
+            // TAB 1: MACRO WORKBENCH (Steps | Speed & Repeat | Saved | Controls & Bar)
             if active-tab == 1 : VerticalLayout {
-                vertical-stretch: 1;
+                width: parent.width;
+                height: parent.height;
 
                 VerticalLayout {
                     vertical-stretch: 1;
@@ -2211,9 +2215,10 @@ export component MainWindow inherits Window {
                 }
             }
 
-            // TAB 2: SETTINGS (Clean 4-section sub-navigation — zero scroll clutter)
+            // TAB 2: SETTINGS (Clean 2-section sub-navigation — General | Updates)
             if active-tab == 2 : VerticalLayout {
-                vertical-stretch: 1;
+                width: parent.width;
+                height: parent.height;
                 padding-left: 20px;
                 padding-right: 20px;
                 padding-top: 16px;
