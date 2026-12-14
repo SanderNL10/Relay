@@ -59,6 +59,8 @@ struct UiState {
     hud: Option<FloatingBarWindow>,
     test_pad_clicks: u32,
     test_pad_times: std::collections::VecDeque<Instant>,
+    test_pad_last_click: Option<Instant>,
+    test_pad_flash_until: Option<Instant>,
     update_available: Option<ReleaseInfo>,
     update_busy: bool,
     update_confirm_until: Option<Instant>,
@@ -100,6 +102,8 @@ impl UiState {
             hud: None,
             test_pad_clicks: 0,
             test_pad_times: std::collections::VecDeque::with_capacity(64),
+            test_pad_last_click: None,
+            test_pad_flash_until: None,
             update_available: None,
             update_busy: false,
             update_confirm_until: None,
@@ -157,8 +161,9 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         ui.set_bench_rec_cps(0);
     } else if bench.done {
         ui.set_bench_btn_label("Speed test".into());
+        let ms = 1000.0 / bench.recommended_cps.max(1.0);
         ui.set_bench_status_text(
-            format!("Safe max: {:.0} clicks/s (smooth)", bench.recommended_cps).into(),
+            format!("Safe max: {:.0} clicks/s ({:.0} ms · smooth)", bench.recommended_cps, ms).into(),
         );
         ui.set_bench_rec_cps(bench.recommended_cps as i32);
     } else {
@@ -1156,6 +1161,9 @@ fn main() {
         ui.on_test_pad_clicked(move || {
             let now = Instant::now();
             let mut s = st.borrow_mut();
+            let delta_ms = s.test_pad_last_click.map(|prev| now.duration_since(prev).as_secs_f64() * 1000.0);
+            s.test_pad_last_click = Some(now);
+            s.test_pad_flash_until = Some(now + Duration::from_millis(85));
             s.test_pad_clicks = s.test_pad_clicks.saturating_add(1);
             s.test_pad_times.push_back(now);
             let cutoff = now - Duration::from_secs(1);
@@ -1166,6 +1174,15 @@ fn main() {
             if let Some(u) = uw.upgrade() {
                 u.set_test_pad_clicks(s.test_pad_clicks as i32);
                 u.set_test_pad_cps(format!("{:.1}", cps).into());
+                if let Some(ms) = delta_ms {
+                    let ms_str = if ms >= 100.0 {
+                        format!("{:.0} ms", ms)
+                    } else {
+                        format!("{:.1} ms", ms)
+                    };
+                    u.set_test_pad_ms(ms_str.into());
+                }
+                u.set_test_pad_flash(true);
             }
         });
     }
@@ -1176,9 +1193,13 @@ fn main() {
             let mut s = st.borrow_mut();
             s.test_pad_clicks = 0;
             s.test_pad_times.clear();
+            s.test_pad_last_click = None;
+            s.test_pad_flash_until = None;
             if let Some(u) = uw.upgrade() {
                 u.set_test_pad_clicks(0);
                 u.set_test_pad_cps("0.0".into());
+                u.set_test_pad_ms("".into());
+                u.set_test_pad_flash(false);
             }
         });
     }
@@ -2307,6 +2328,12 @@ fn main() {
                 if now_t >= until {
                     s.update_confirm_until = None;
                     sync_update_ui(&u, &s);
+                }
+            }
+            if let Some(until) = s.test_pad_flash_until {
+                if now_t >= until {
+                    s.test_pad_flash_until = None;
+                    u.set_test_pad_flash(false);
                 }
             }
 

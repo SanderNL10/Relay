@@ -595,6 +595,8 @@ export component MainWindow inherits Window {
     in-out property <string> clicker-cta-label: "Start";
     in-out property <int> test-pad-clicks: 0;
     in-out property <string> test-pad-cps: "0.0";
+    in-out property <string> test-pad-ms: "";
+    in-out property <bool> test-pad-flash: false;
 
     // Macro Properties
     in-out property <bool> macro-timing-open: false;
@@ -1033,10 +1035,10 @@ export component MainWindow inherits Window {
                             width: 244px;
                             height: 48px;
                             border-radius: 8px;
-                            background: tpad-ta.pressed ? #262A34 : tpad-ta.has-hover ? #1F222A : Mac.well;
+                            background: root.test-pad-flash ? #FFFFFF28 : tpad-ta.pressed ? #FFFFFF20 : tpad-ta.has-hover ? #1F222A : Mac.well;
                             border-width: 1px;
-                            border-color: tpad-ta.pressed ? #FFFFFF55 : (root.test-pad-clicks > 0 ? #FFFFFF22 : #FFFFFF12);
-                            animate background, border-color { duration: 100ms; }
+                            border-color: root.test-pad-flash ? #FFFFFFAA : tpad-ta.pressed ? #FFFFFF70 : (root.test-pad-clicks > 0 ? #FFFFFF22 : #FFFFFF12);
+                            animate background, border-color { duration: 90ms; easing: ease-out; }
 
                             tpad-ta := TouchArea {
                                 mouse-cursor: pointer;
@@ -1057,12 +1059,15 @@ export component MainWindow inherits Window {
                                         font-family: root.test-pad-clicks > 0 ? "Cascadia Mono" : "";
                                         font-size: 12.5px;
                                         font-weight: 600;
-                                        color: Mac.label;
+                                        color: root.test-pad-flash ? #FFFFFF : Mac.label;
                                     }
                                     Text {
-                                        text: root.test-pad-clicks == 0 ? "Try your speed or test " + root.hk-clicker : "Click again to keep testing";
+                                        text: root.test-pad-clicks == 0 ? ("Try your speed or test " + root.hk-clicker)
+                                            : root.test-pad-ms != "" ? (root.test-pad-ms + " between clicks")
+                                            : "Click again to measure ms";
+                                        font-family: root.test-pad-ms != "" ? "Cascadia Mono" : "";
                                         font-size: 11px;
-                                        color: Mac.label-sec;
+                                        color: root.test-pad-flash ? #EDEEF2 : Mac.label-sec;
                                     }
                                 }
 
