@@ -1757,13 +1757,12 @@ export component MainWindow inherits Window {
                     if root.macro-subtab == 1 : VerticalLayout {
                         vertical-stretch: 1;
                         spacing: 12px;
-                        alignment: start;
 
                         Text { text: "REPEAT & SPEED"; font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px; color: Mac.label-sec; }
                         MacGroup {
                             VerticalLayout {
                                 HorizontalLayout {
-                                    height: 44px; padding-left: 14px; padding-right: 12px; spacing: 10px; alignment: space-between;
+                                    height: 48px; padding-left: 14px; padding-right: 12px; spacing: 10px; alignment: space-between;
                                     Text { text: "Repeat mode"; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
                                     HorizontalLayout {
                                         spacing: 8px;
@@ -1787,7 +1786,7 @@ export component MainWindow inherits Window {
                                 }
                                 MacDivider {}
                                 HorizontalLayout {
-                                    height: 44px; padding-left: 14px; padding-right: 12px; alignment: space-between;
+                                    height: 48px; padding-left: 14px; padding-right: 12px; alignment: space-between;
                                     VerticalLayout {
                                         alignment: center;
                                         Text { text: "Playback speed"; font-size: 13px; font-weight: 600; color: Mac.label; }
@@ -1801,7 +1800,7 @@ export component MainWindow inherits Window {
                                 }
                                 MacDivider {}
                                 HorizontalLayout {
-                                    height: 44px; padding-left: 14px; padding-right: 12px; alignment: space-between;
+                                    height: 48px; padding-left: 14px; padding-right: 12px; alignment: space-between;
                                     VerticalLayout {
                                         alignment: center;
                                         Text { text: "Humanize timing"; font-size: 13px; font-weight: 600; color: Mac.label; }
@@ -1851,28 +1850,68 @@ export component MainWindow inherits Window {
                                     MacBtn { width: 46px; height: 24px; compact: true; mono: true; font-sz: 11.5px; text: "120"; selected: root.macro-gap-preset == 120; clicked => { root.set-macro-gap-preset(120); } }
                                     MacBtn { width: 46px; height: 24px; compact: true; mono: true; font-sz: 11.5px; text: "300"; selected: root.macro-gap-preset == 300; clicked => { root.set-macro-gap-preset(300); } }
                                 }
+                            }
+                        }
+
+                        // Cycle Timeline card fills remaining vertical workspace cleanly
+                        MacGroup {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 10px;
+                                alignment: space-between;
+
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    Text { text: "CYCLE TIMELINE"; font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px; color: Mac.label-sec; vertical-alignment: center; }
+                                    Text { text: root.macro-header-meta; font-family: "Cascadia Mono"; font-size: 11px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                }
 
                                 Rectangle {
-                                    height: 6px;
-                                    border-radius: 3px;
+                                    height: 22px;
+                                    border-radius: 6px;
                                     background: Mac.well;
+                                    border-width: 1px;
+                                    border-color: Mac.group-border;
                                     clip: true;
                                     HorizontalLayout {
-                                        padding: 1px;
+                                        padding: 3px;
                                         spacing: 2px;
                                         for seg in root.timeline-segs : Rectangle {
                                             horizontal-stretch: seg.weight;
-                                            border-radius: 2px;
-                                            background: seg.kind == 0 ? Mac.blue : seg.kind == 2 ? Mac.label-ter : #FFFFFF20;
+                                            border-radius: 3px;
+                                            background: seg.kind == 0 ? Mac.blue : seg.kind == 2 ? Mac.label-ter : #FFFFFF24;
                                         }
                                     }
                                 }
 
-                                if root.macro-freeze-warn : Text {
-                                    text: "Anti-freeze is 0 ms — set 5 ms+ to prevent input lockups";
-                                    font-size: 11.5px;
-                                    font-weight: 600;
-                                    color: Mac.amber;
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    HorizontalLayout {
+                                        spacing: 14px;
+                                        HorizontalLayout {
+                                            spacing: 5px;
+                                            Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 2px; background: Mac.blue; }
+                                            Text { text: "Key / click hold"; font-size: 11px; color: Mac.label-sec; vertical-alignment: center; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 5px;
+                                            Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 2px; background: #FFFFFF28; }
+                                            Text { text: "Step gap"; font-size: 11px; color: Mac.label-sec; vertical-alignment: center; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 5px;
+                                            Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 2px; background: Mac.label-ter; }
+                                            Text { text: "Loop pause"; font-size: 11px; color: Mac.label-sec; vertical-alignment: center; }
+                                        }
+                                    }
+                                    if root.macro-freeze-warn : Text {
+                                        text: "Anti-freeze is 0 ms (set 5 ms+)";
+                                        font-size: 11px;
+                                        font-weight: 700;
+                                        color: Mac.amber;
+                                        vertical-alignment: center;
+                                    }
                                 }
                             }
                         }

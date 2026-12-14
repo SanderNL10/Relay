@@ -2862,6 +2862,14 @@ mod headless_ui_tests {
                 draw_into(&mut buf, 760);
                 save_rgb_bmp(&p.join(name), 760, 672, &buf);
             }
+            ui.set_active_tab(1);
+            ui.set_macro_subtab(1);
+            draw_into(&mut buf, 760);
+            save_rgb_bmp(&p.join("mac_12_macro_playback.bmp"), 760, 672, &buf);
+            ui.set_macro_subtab(2);
+            draw_into(&mut buf, 760);
+            save_rgb_bmp(&p.join("mac_13_macro_presets.bmp"), 760, 672, &buf);
+            ui.set_macro_subtab(0);
 
             // 2. Live Clicker Running + ON green switch + Toast
             ui.set_active_tab(0);
