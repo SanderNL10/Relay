@@ -56,7 +56,7 @@
 </p>
 
 - **Floating Bar HUD:** Always-on-top draggable mini bar that remembers its screen position. Toggle individual widgets (`Status`, `Clicks`, `CPS`, `Click`, `Play`, `Rec`, `Open`) with a live preview in **Settings → Floating Bar**.
-- **Background Window Targeting:** Select any open window under **Settings → General** to send clicks, macros, and periodic anti-AFK keys without stealing focus (`PostMessageW`).
+- **Background Window Targeting:** Select any open window under **Settings → General** to send clicks and macros without stealing focus (`PostMessageW`).
 - **Built-in Safety:** Corner-flick failsafe enabled by default, global `Shift + Esc` emergency stop, duplicate-hotkey protection, two-click destructive confirmations, and optional minimize-to-tray.
 
 ---

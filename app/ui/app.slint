@@ -662,7 +662,6 @@ export component MainWindow inherits Window {
     in-out property <string> hk-record: "F7";
     in-out property <string> hk-play: "F8";
     in-out property <string> hk-stop: "Shift+Esc";
-    in-out property <string> hk-afk: "Space";
     in-out property <int> rebinding-slot: -1;
     in-out property <bool> minimize-to-tray: false;
     in-out property <bool> corner-failsafe: true;
@@ -671,8 +670,6 @@ export component MainWindow inherits Window {
     in-out property <bool> win-menu-open: false;
     in-out property <[WindowItem]> open-windows: [];
     in-out property <bool> bg-mode: false;
-    in-out property <bool> afk-enabled: false;
-    in-out property <string> afk-sec-text: "60";
     in-out property <string> macro-save-name: "";
     in-out property <[SavedMacroItem]> saved-macros: [];
     in-out property <bool> hud-show-status: true;
@@ -748,8 +745,6 @@ export component MainWindow inherits Window {
     callback clear-target-window();
     callback refresh-windows();
     callback toggle-bg-mode();
-    callback toggle-afk();
-    callback set-afk-sec(string);
     callback save-macro(string);
     callback load-macro(int);
     callback delete-saved-macro(int);
@@ -2117,44 +2112,6 @@ export component MainWindow inherits Window {
                                         Text { text: "Let you open Relay directly from Windows Search"; font-size: 11px; color: Mac.label-sec; }
                                     }
                                     MacSwitch { y: (parent.height - self.height) / 2; checked: root.windows-app-registered; toggled => { root.toggle-windows-app(); } }
-                                }
-                            }
-                        }
-                    }
-
-                    VerticalLayout {
-                        spacing: 8px;
-                        SectionLabel { text: "Stay awake (anti-AFK)"; }
-                        MacGroup {
-                            VerticalLayout {
-                                HorizontalLayout {
-                                    height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                                    VerticalLayout {
-                                        alignment: center;
-                                        Text { text: "Prevent AFK kick"; font-size: 13px; font-weight: 500; color: Mac.label; }
-                                        Text { text: "Tap a key every few seconds while Relay isn't clicking"; font-size: 11px; color: Mac.label-sec; }
-                                    }
-                                    MacSwitch { y: (parent.height - self.height) / 2; checked: root.afk-enabled; toggled => { root.toggle-afk(); } }
-                                }
-                                MacDivider {}
-                                Rectangle {
-                                    height: 40px;
-                                    opacity: root.afk-enabled ? 1.0 : 0.45;
-                                    animate opacity { duration: 150ms; }
-                                    HorizontalLayout {
-                                        padding-left: 14px; padding-right: 14px; spacing: 16px; alignment: start;
-                                        HorizontalLayout {
-                                            spacing: 6px;
-                                            Text { text: "Every"; font-size: 12px; color: Mac.label-sec; vertical-alignment: center; }
-                                            MacInput { width: 52px; y: (parent.height - self.height) / 2; text <=> root.afk-sec-text; edited(v) => { root.set-afk-sec(v); } accepted(v) => { root.set-afk-sec(v); root.normalize-inputs(); } }
-                                            Text { text: "sec"; font-size: 12px; color: Mac.label-sec; vertical-alignment: center; }
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 6px;
-                                            Text { text: "Key"; font-size: 12px; color: Mac.label-sec; vertical-alignment: center; }
-                                            MacBtn { width: 84px; height: 24px; compact: true; mono: true; font-sz: 11.5px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 4 ? "Press key" : root.hk-afk; selected: root.rebinding-slot == 4; clicked => { root.rebind-hotkey(4); } }
-                                        }
-                                    }
                                 }
                             }
                         }

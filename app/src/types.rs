@@ -166,7 +166,6 @@ pub struct HotkeysConfig {
     pub macro_record: HotkeyBind,
     pub macro_play: HotkeyBind,
     pub emergency_stop: HotkeyBind,
-    pub anti_afk_key: HotkeyBind,
 }
 
 impl Default for HotkeysConfig {
@@ -176,7 +175,6 @@ impl Default for HotkeysConfig {
             macro_record: HotkeyBind { vk: 0x76, modifiers: 0 },   // F7
             macro_play: HotkeyBind { vk: 0x77, modifiers: 0 },     // F8
             emergency_stop: HotkeyBind { vk: 0x1B, modifiers: 2 }, // Shift+Esc
-            anti_afk_key: HotkeyBind { vk: 0x20, modifiers: 0 },   // Space
         }
     }
 }
@@ -189,8 +187,6 @@ pub struct SafetyConfig {
     pub background_window_mode: bool,
     pub target_hwnd: isize,
     pub target_title: String,
-    pub anti_afk_enabled: bool,
-    pub anti_afk_interval_sec: u32,
     pub hud_enabled: bool,
     pub update_notifications: bool,
     pub show_whats_new_after_update: bool,
@@ -206,8 +202,6 @@ impl Default for SafetyConfig {
             background_window_mode: false,
             target_hwnd: 0,
             target_title: String::new(),
-            anti_afk_enabled: false,
-            anti_afk_interval_sec: 60,
             hud_enabled: false,
             update_notifications: true,
             show_whats_new_after_update: true,

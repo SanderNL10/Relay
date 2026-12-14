@@ -529,7 +529,6 @@ impl Engine {
                 let mut prev_rec = false;
                 let mut prev_play = false;
                 let mut prev_stop = false;
-                let mut last_afk = Instant::now();
 
                 while !eng.shutdown.load(Ordering::Relaxed) {
                     if eng.suppress_hotkeys.load(Ordering::Relaxed) {
@@ -542,15 +541,9 @@ impl Engine {
                     }
 
                     // Copy only scalar fields — zero heap allocation per poll
-                    let (hk, clicker_trig, afk_on, afk_sec, target_hwnd) = {
+                    let (hk, clicker_trig) = {
                         let c = eng.config.lock().unwrap();
-                        (
-                            c.hotkeys.clone(),
-                            c.clicker.trigger_mode,
-                            c.safety.anti_afk_enabled,
-                            c.safety.anti_afk_interval_sec,
-                            c.safety.target_hwnd,
-                        )
+                        (c.hotkeys.clone(), c.clicker.trigger_mode)
                     };
                     let mods = current_modifiers();
 
@@ -594,18 +587,6 @@ impl Engine {
                     prev_click = d_click;
                     prev_rec = d_rec;
                     prev_play = d_play;
-
-                    if afk_on
-                        && eng.state.load(Ordering::Relaxed) == STATE_IDLE
-                        && last_afk.elapsed().as_secs() >= afk_sec.max(5) as u64
-                    {
-                        last_afk = Instant::now();
-                        if target_hwnd != 0 {
-                            post_bg_key(target_hwnd, hk.anti_afk_key.vk);
-                        } else {
-                            press_key_combo(hk.anti_afk_key.vk, hk.anti_afk_key.modifiers, 20, &eng.shutdown);
-                        }
-                    }
 
                     std::thread::sleep(Duration::from_millis(15));
                 }

@@ -408,7 +408,6 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     ui.set_hk_record(format_hotkey(cfg.hotkeys.macro_record.vk, cfg.hotkeys.macro_record.modifiers).into());
     ui.set_hk_play(format_hotkey(cfg.hotkeys.macro_play.vk, cfg.hotkeys.macro_play.modifiers).into());
     ui.set_hk_stop(format_hotkey(cfg.hotkeys.emergency_stop.vk, cfg.hotkeys.emergency_stop.modifiers).into());
-    ui.set_hk_afk(format_hotkey(cfg.hotkeys.anti_afk_key.vk, cfg.hotkeys.anti_afk_key.modifiers).into());
     ui.set_rebinding_slot(st.rebinding_slot.map(|v| v as i32).unwrap_or(-1));
     ui.set_minimize_to_tray(cfg.safety.minimize_to_tray);
     ui.set_corner_failsafe(cfg.safety.corner_flick_failsafe);
@@ -421,10 +420,6 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         },
     );
     ui.set_bg_mode(cfg.safety.background_window_mode);
-    ui.set_afk_enabled(cfg.safety.anti_afk_enabled);
-    if update_text_fields {
-        ui.set_afk_sec_text(cfg.safety.anti_afk_interval_sec.to_string().into());
-    }
     let saved: Vec<SavedMacroItem> = st
         .saved_macros
         .iter()
@@ -1983,31 +1978,6 @@ fn main() {
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
-        ui.on_toggle_afk(move || {
-            {
-                let mut c = e.config.lock().unwrap();
-                c.safety.anti_afk_enabled = !c.safety.anti_afk_enabled;
-                storage::save_config(&c);
-            }
-            if let Some(u) = uw.upgrade() {
-                sync_all(&u, &e, &st.borrow(), false);
-            }
-        });
-    }
-    {
-        let e = eng.clone();
-        ui.on_set_afk_sec(move |s| {
-            if let Ok(v) = s.trim().parse::<u32>() {
-                let mut c = e.config.lock().unwrap();
-                c.safety.anti_afk_interval_sec = v.clamp(5, 3600);
-                storage::save_config(&c);
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
         ui.on_save_macro(move |name| {
             let nm = name.trim().to_string();
             if nm.is_empty() {
@@ -2553,8 +2523,7 @@ fn main() {
                                             0 => c.hotkeys.clicker_toggle = bind,
                                             1 => c.hotkeys.macro_record = bind,
                                             2 => c.hotkeys.macro_play = bind,
-                                            3 => c.hotkeys.emergency_stop = bind,
-                                            _ => c.hotkeys.anti_afk_key = bind,
+                                            _ => c.hotkeys.emergency_stop = bind,
                                         }
                                         storage::save_config(&c);
                                     }
