@@ -335,21 +335,35 @@ component MacSegmented inherits Rectangle {
     border-width: 1px;
     border-color: #FFFFFF10;
 
+    property <int> seg-count: root.d != "" ? 4 : root.c != "" ? 3 : 2;
+    property <length> seg-w: (root.width - 4px) / seg-count;
+
+    // Smoothly sliding white active pill
+    Rectangle {
+        x: 2px + clamp(root.current, 0, seg-count - 1) * seg-w;
+        y: 2px;
+        width: seg-w;
+        height: root.height - 4px;
+        border-radius: 5px;
+        background: #FFFFFF;
+        animate x { duration: 190ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
+
     HorizontalLayout {
         padding: 2px;
-        spacing: 2px;
+        spacing: 0px;
 
         Rectangle {
             horizontal-stretch: 1;
             border-radius: 5px;
-            background: current == 0 ? #FFFFFF : (ta0.has-hover ? #FFFFFF0C : transparent);
-            animate background { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            background: (current != 0 && ta0.has-hover) ? #FFFFFF0C : transparent;
+            animate background { duration: 130ms; }
             ta0 := TouchArea { mouse-cursor: pointer; clicked => { root.select(0); } }
             Text {
                 text: root.a;
                 font-size: 12px;
-                font-weight: current == 0 ? 700 : 500;
-                color: current == 0 ? #09090B : (ta0.has-hover ? #D4D4DC : Mac.label-sec);
+                font-weight: current == 0 ? 700 : 600;
+                color: current == 0 ? #09090B : (ta0.has-hover ? #FFFFFF : Mac.label-sec);
                 animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 horizontal-alignment: center;
                 vertical-alignment: center;
@@ -359,8 +373,8 @@ component MacSegmented inherits Rectangle {
         Rectangle {
             horizontal-stretch: 1;
             border-radius: 5px;
-            background: current == 1 ? #FFFFFF : (ta1.has-hover ? #FFFFFF0C : transparent);
-            animate background { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            background: (current != 1 && ta1.has-hover) ? #FFFFFF0C : transparent;
+            animate background { duration: 130ms; }
             ta1 := TouchArea { mouse-cursor: pointer; clicked => { root.select(1); } }
             HorizontalLayout {
                 alignment: center;
@@ -399,14 +413,14 @@ component MacSegmented inherits Rectangle {
         if root.c != "" : Rectangle {
             horizontal-stretch: 1;
             border-radius: 5px;
-            background: current == 2 ? #FFFFFF : (ta2.has-hover ? #FFFFFF0C : transparent);
-            animate background { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            background: (current != 2 && ta2.has-hover) ? #FFFFFF0C : transparent;
+            animate background { duration: 130ms; }
             ta2 := TouchArea { mouse-cursor: pointer; clicked => { root.select(2); } }
             Text {
                 text: root.c;
                 font-size: 12px;
-                font-weight: current == 2 ? 700 : 500;
-                color: current == 2 ? #09090B : (ta2.has-hover ? #D4D4DC : Mac.label-sec);
+                font-weight: current == 2 ? 700 : 600;
+                color: current == 2 ? #09090B : (ta2.has-hover ? #FFFFFF : Mac.label-sec);
                 animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 horizontal-alignment: center;
                 vertical-alignment: center;
@@ -416,8 +430,8 @@ component MacSegmented inherits Rectangle {
         if root.d != "" : Rectangle {
             horizontal-stretch: 1;
             border-radius: 5px;
-            background: current == 3 ? #FFFFFF : (ta3.has-hover ? #FFFFFF0C : transparent);
-            animate background { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            background: (current != 3 && ta3.has-hover) ? #FFFFFF0C : transparent;
+            animate background { duration: 130ms; }
             ta3 := TouchArea { mouse-cursor: pointer; clicked => { root.select(3); } }
             HorizontalLayout {
                 alignment: center;
@@ -425,8 +439,8 @@ component MacSegmented inherits Rectangle {
                 Text {
                     text: root.d;
                     font-size: 12px;
-                    font-weight: current == 3 ? 700 : 500;
-                    color: current == 3 ? #09090B : (ta3.has-hover ? #D4D4DC : Mac.label-sec);
+                    font-weight: current == 3 ? 700 : 600;
+                    color: current == 3 ? #09090B : (ta3.has-hover ? #FFFFFF : Mac.label-sec);
                     animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     vertical-alignment: center;
                 }
@@ -453,6 +467,18 @@ component MacSegmented inherits Rectangle {
             }
         }
     }
+}
+
+component SubTabPane inherits Rectangle {
+    in property <bool> active: false;
+    width: 100%;
+    height: 100%;
+    x: 0px;
+    y: active ? 0px : 7px;
+    opacity: active ? 1.0 : 0.0;
+    visible: self.opacity > 0.01;
+    animate opacity { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate y { duration: 170ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 }
 
 component SidebarItem inherits Rectangle {
@@ -775,7 +801,7 @@ export component MainWindow inherits Window {
     in-out property <bool> clear-macro-armed: false;
 
     // Settings & Updates Properties
-    in-out property <string> app-version: "v2.3.0";
+    in-out property <string> app-version: "v2.3.1";
     in-out property <bool> update-notify-enabled: true;
     in-out property <bool> whats-new-after-update: true;
     in-out property <bool> windows-app-registered: true;
@@ -1233,10 +1259,17 @@ export component MainWindow inherits Window {
                         select(i) => { root.clicker-subtab = i; }
                     }
 
-                    // SUB-TAB 0: MAIN CLICKER CONTROLS
-                    if root.clicker-subtab == 0 : VerticalLayout {
+                    Rectangle {
                         vertical-stretch: 1;
-                        spacing: 14px;
+                        clip: true;
+
+                        // SUB-TAB 0: MAIN CLICKER CONTROLS
+                        SubTabPane {
+                            active: root.clicker-subtab == 0;
+                            VerticalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                spacing: 14px;
 
                         // Group 1: Click Speed
                         VerticalLayout {
@@ -1422,13 +1455,17 @@ export component MainWindow inherits Window {
                         }
 
                         Rectangle { vertical-stretch: 1; }
-                    }
+                            }
+                        }
 
-                    // SUB-TAB 1: OPTIONS, SHORTCUT & FLOATING BAR
-                    if root.clicker-subtab == 1 : VerticalLayout {
-                        vertical-stretch: 1;
-                        spacing: 12px;
-                        alignment: start;
+                        // SUB-TAB 1: OPTIONS, SHORTCUT & FLOATING BAR
+                        SubTabPane {
+                            active: root.clicker-subtab == 1;
+                            VerticalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                spacing: 12px;
+                                alignment: start;
 
                         VerticalLayout {
                             spacing: 6px;
@@ -1529,6 +1566,8 @@ export component MainWindow inherits Window {
                                 toggle-widget(i) => { root.toggle-hud-widget(i); }
                             }
                         }
+                            }
+                        }
                     }
                 }
 
@@ -1615,9 +1654,16 @@ export component MainWindow inherits Window {
                         select(i) => { root.macro-subtab = i; }
                     }
 
-                    // SUB-TAB 0: STEPS & INSPECTOR
-                    if root.macro-subtab == 0 : MacGroup {
+                    Rectangle {
                         vertical-stretch: 1;
+                        clip: true;
+
+                        // SUB-TAB 0: STEPS & INSPECTOR
+                        SubTabPane {
+                            active: root.macro-subtab == 0;
+                            MacGroup {
+                                width: parent.width;
+                                height: parent.height;
                         VerticalLayout {
                             padding: 12px;
                             spacing: 10px;
@@ -1874,11 +1920,15 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                        }
 
-                    // SUB-TAB 1: SPEED & REPEAT
-                    if root.macro-subtab == 1 : VerticalLayout {
-                        vertical-stretch: 1;
-                        spacing: 14px;
+                        // SUB-TAB 1: SPEED & REPEAT
+                        SubTabPane {
+                            active: root.macro-subtab == 1;
+                            VerticalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                spacing: 14px;
 
                         VerticalLayout {
                             spacing: 8px;
@@ -2042,11 +2092,15 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                        }
 
-                    // SUB-TAB 2: SAVED MACROS
-                    if root.macro-subtab == 2 : VerticalLayout {
-                        vertical-stretch: 1;
-                        spacing: 12px;
+                        // SUB-TAB 2: SAVED MACROS
+                        SubTabPane {
+                            active: root.macro-subtab == 2;
+                            VerticalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                spacing: 12px;
 
                         MacGroup {
                             VerticalLayout {
@@ -2133,12 +2187,16 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                        }
 
-                    // SUB-TAB 3: CONTROLS & BAR (saved per macro preset)
-                    if root.macro-subtab == 3 : VerticalLayout {
-                        vertical-stretch: 1;
-                        spacing: 12px;
-                        alignment: start;
+                        // SUB-TAB 3: CONTROLS & BAR (saved per macro preset)
+                        SubTabPane {
+                            active: root.macro-subtab == 3;
+                            VerticalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                spacing: 12px;
+                                alignment: start;
 
                         VerticalLayout {
                             spacing: 6px;
@@ -2178,6 +2236,8 @@ export component MainWindow inherits Window {
                                 toggle-hud => { root.toggle-hud(); }
                                 toggle-widget(i) => { root.toggle-hud-widget(i); }
                             }
+                        }
+                    }
                         }
                     }
                 }
@@ -2244,11 +2304,18 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // SUB-TAB 0: GENERAL (Safety, Window, Emergency Stop)
-                if root.settings-subtab == 0 : VerticalLayout {
+                Rectangle {
                     vertical-stretch: 1;
-                    spacing: 14px;
-                    alignment: start;
+                    clip: true;
+
+                    // SUB-TAB 0: GENERAL (Safety, Window, Emergency Stop)
+                    SubTabPane {
+                        active: root.settings-subtab == 0;
+                        VerticalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            spacing: 14px;
+                            alignment: start;
 
                     VerticalLayout {
                         spacing: 8px;
@@ -2320,12 +2387,16 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                }
+                        }
+                    }
 
-                // SUB-TAB 1: UPDATES (Manual, verified GitHub Releases updater + Simple/Advanced Changelog)
-                if root.settings-subtab == 1 : VerticalLayout {
-                    vertical-stretch: 1;
-                    spacing: 10px;
+                    // SUB-TAB 1: UPDATES (Manual, verified GitHub Releases updater + Simple/Advanced Changelog)
+                    SubTabPane {
+                        active: root.settings-subtab == 1;
+                        VerticalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            spacing: 10px;
 
                     MacGroup {
                         VerticalLayout {
@@ -2493,6 +2564,8 @@ export component MainWindow inherits Window {
                                 }
                                 MacSwitch { y: (parent.height - self.height) / 2; checked: root.whats-new-after-update; toggled => { root.toggle-whats-new-after-update(); } }
                             }
+                        }
+                    }
                         }
                     }
                 }

@@ -52,20 +52,18 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry("Super light (~7 MB RAM)", "Runs lean in Windows Task Manager with automatic memory trimming"),
-            entry("Easier to use", "Plain-English labels, crisper text, and clean sub-tabs"),
+            entry("Smooth tab animations", "Sliding pill indicator and gentle fade when switching sub-tabs"),
             entry("Per-macro controls", "Customize hotkeys & Floating Bar per Auto Clicker or saved Macro"),
-            entry("Click Test Pad", "Test your click speed & milliseconds right inside Auto Clicker"),
-            entry("In-app updates", "Optional +1 badge, live progress bar, and auto-restart"),
-            entry("Real Windows app", "Shows up in Windows Search, Start Menu & Installed Apps"),
+            entry("Crisper text", "Brighter, bolder labels across every tab so everything reads clearly"),
+            entry("Click Test Pad upgrade", "Now shows milliseconds between clicks with a crisp white click flash"),
+            entry("Full-width layout fix", "Macro Speed & Repeat now fills the full window width even with 0 steps"),
         ],
         advanced: vec![
-            entry("~7 MB Task Manager RAM", "Automatic working-set trimming on startup/minimize and unloading hidden Floating Bar memory"),
-            entry("Per-save shortcuts & bar", "Hotkeys and Floating Bar layout live inside Auto Clicker (Options & Bar) and Macro (Controls & Bar) and save per macro preset"),
-            entry("Cleaner navigation", "Settings slimmed to General & Updates; Macro split into Steps / Speed & Repeat / Saved / Controls & Bar"),
-            entry("Click Test Pad", "Interactive pad with live clicks/sec, millisecond interval readout, and 85 ms flash feedback"),
-            entry("Verified updater", "Downloads Relay.exe directly from SanderNL10/Relay with two-click confirmation, live MB progress bar, and SHA-256 check"),
-            entry("Windows integration", "Registers Start Menu shortcut, Windows Search, App Paths, and Installed Apps uninstall support (no admin needed)"),
+            entry("Sub-tab transitions", "190 ms sliding white pill on segmented tabs plus 150 ms opacity/rise transitions between sub-tab panes"),
+            entry("Per-save shortcuts & bar", "Hotkeys and Floating Bar widgets moved into Auto Clicker (Options & Bar) and Macro (Controls & Bar) and saved inside each macro preset"),
+            entry("Layout width lock", "Locked the right workspace pane to exact full width/height on every tab so 0-step macros never shrink or clip the footer"),
+            entry("Click Test Pad ms & flash", "Added live inter-click millisecond readout and 85 ms white border/fill flash feedback"),
+            entry("Leaner Settings", "Removed Anti-AFK bloat (-103 lines) and slimmed Settings to General & Updates (~7 MB Task Manager RAM)"),
         ],
     }
 }
