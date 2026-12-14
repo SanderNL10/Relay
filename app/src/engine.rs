@@ -125,6 +125,7 @@ impl Engine {
                 if eng.shutdown.load(Ordering::Relaxed) {
                     return;
                 }
+                crate::win32_input::trim_working_set();
                 if let Ok(mut b) = eng.bench.lock() {
                     b.running = false;
                     b.started_at = None;

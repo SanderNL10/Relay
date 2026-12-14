@@ -4,6 +4,7 @@ mod engine;
 mod storage;
 mod tray;
 mod types;
+mod updater;
 mod win32_input;
 
 slint::include_modules!();
@@ -17,15 +18,17 @@ use tray::{TrayEvent, TrayHandle};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use types::{
     compute_macro_cycle_ms, format_hotkey, HotkeyBind, MacroStep, WindowInfo, STATE_BURST,
     STATE_CLICKING, STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING,
 };
+use updater::{ReleaseInfo, UpdateEvent};
 use win32_input::{
     apply_rounded_corners_to_own_windows, current_modifiers, enumerate_windows, get_cursor_pos,
-    is_point_in_own_window, is_vk_down,
+    is_point_in_own_window, is_vk_down, trim_working_set,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -47,16 +50,36 @@ struct UiState {
     prev_keys: [bool; 256],
     windows: Vec<WindowInfo>,
     win_idx: usize,
-    saved_macros: Vec<String>,
+    saved_macros: Vec<(String, usize)>,
     toast_until: Option<Instant>,
     clear_confirm_until: Option<Instant>,
     delete_preset_confirm: Option<(usize, Instant)>,
     pick_minimized: bool,
     hud: Option<FloatingBarWindow>,
+    last_scope_cps_x10: std::cell::Cell<u32>,
+    update_available: Option<ReleaseInfo>,
+    update_busy: bool,
+    update_confirm_until: Option<Instant>,
+    update_status: String,
+    update_tx: Sender<UpdateEvent>,
+    update_rx: Receiver<UpdateEvent>,
+}
+
+fn load_saved_macro_summaries() -> Vec<(String, usize)> {
+    storage::list_named_macros()
+        .into_iter()
+        .map(|n| {
+            let count = storage::load_named_macro(&n)
+                .map(|m| m.steps.len())
+                .unwrap_or(0);
+            (n, count)
+        })
+        .collect()
 }
 
 impl UiState {
     fn new() -> Self {
+        let (update_tx, update_rx) = mpsc::channel();
         Self {
             selected_step: None,
             capture_keys: false,
@@ -67,13 +90,30 @@ impl UiState {
             prev_keys: [false; 256],
             windows: Vec::new(),
             win_idx: 0,
-            saved_macros: storage::list_named_macros(),
+            saved_macros: load_saved_macro_summaries(),
             toast_until: None,
             clear_confirm_until: None,
             delete_preset_confirm: None,
             pick_minimized: false,
             hud: None,
+            last_scope_cps_x10: std::cell::Cell::new(0),
+            update_available: None,
+            update_busy: false,
+            update_confirm_until: None,
+            update_status: "Up to date · manual updates only".to_string(),
+            update_tx,
+            update_rx,
         }
+    }
+
+    fn refresh_saved_macros(&mut self) {
+        self.saved_macros = load_saved_macro_summaries();
+    }
+
+    fn clear_window_cache(&mut self, ui: &MainWindow) {
+        self.windows.clear();
+        self.windows.shrink_to_fit();
+        ui.set_open_windows(ModelRc::default());
     }
 
     fn snapshot_keys(&mut self) {
@@ -126,15 +166,10 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     let doc = eng.macro_doc.lock().unwrap().clone();
     let live = eng.live_stats();
 
-    if let Ok(bench) = eng.bench.lock() {
-        if bench.running {
-            let rem = bench.live_remaining_sec();
-            ui.set_bench_btn_label(format!("{:.1}s...", rem).into());
-            ui.set_bench_status_text(format!("Testing CPU & timer ({:.1}s left)", rem).into());
-        }
-    }
-
     ui.set_hud_enabled(cfg.safety.hud_enabled);
+    ui.set_app_version(format!("v{}", updater::CURRENT_VERSION).into());
+    ui.set_update_notify_enabled(cfg.safety.update_notifications);
+    sync_update_ui(ui, st);
 
     // CPU Recommended Speed Benchmark
     let bench = *eng.bench.lock().unwrap();
@@ -420,23 +455,16 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     let saved: Vec<SavedMacroItem> = st
         .saved_macros
         .iter()
-        .map(|n| {
-            let step_count = storage::load_named_macro(n)
-                .map(|m| m.steps.len())
-                .unwrap_or(0);
-            SavedMacroItem {
-                name: n.clone().into(),
-                meta: format!("{step_count} {}", if step_count == 1 { "step" } else { "steps" }).into(),
-                active: doc.name == *n,
-            }
+        .map(|(n, step_count)| SavedMacroItem {
+            name: n.clone().into(),
+            meta: format!("{step_count} {}", if *step_count == 1 { "step" } else { "steps" }).into(),
+            active: doc.name == *n,
         })
         .collect();
-    let preset_lbl = if st.saved_macros.iter().any(|n| n == &doc.name) {
-        format!("Preset: {}", doc.name)
-    } else if st.saved_macros.is_empty() {
-        "Default (no saved presets)".to_string()
+    let preset_lbl = if st.saved_macros.iter().any(|(n, _)| n == &doc.name) {
+        doc.name.clone()
     } else {
-        format!("Default ({} saved)", st.saved_macros.len())
+        "Default (empty slot)".to_string()
     };
     ui.set_active_preset_label(preset_lbl.into());
     ui.set_saved_macros(ModelRc::new(VecModel::from(saved)));
@@ -465,6 +493,36 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     sync_live(ui, eng, st);
 }
 
+fn sync_update_ui(ui: &MainWindow, st: &UiState) {
+    let has_upd = st.update_available.is_some();
+    let armed = st.update_confirm_until.is_some();
+    ui.set_update_available(has_upd);
+    ui.set_update_latest_tag(
+        st.update_available
+            .as_ref()
+            .map(|r| r.tag.as_str())
+            .unwrap_or("")
+            .into(),
+    );
+    ui.set_update_busy(st.update_busy);
+    ui.set_update_confirm_armed(armed);
+    ui.set_update_status_text(st.update_status.as_str().into());
+    let btn_label = if st.update_busy {
+        if has_upd {
+            "Downloading...".to_string()
+        } else {
+            "Checking...".to_string()
+        }
+    } else if armed {
+        "Confirm update?".to_string()
+    } else if let Some(info) = st.update_available.as_ref() {
+        format!("Click to update ({})", info.tag)
+    } else {
+        "Check for updates".to_string()
+    };
+    ui.set_update_btn_label(btn_label.into());
+}
+
 fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     let live = eng.live_stats();
 
@@ -490,10 +548,14 @@ fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     ui.set_clicker_cta_label(if click_active { "Stop" } else { "Start" }.into());
 
     if live.state == STATE_CLICKING && live.actual_cps > 0.1 {
-        let (bars, mid_lbl, end_lbl) = build_scope_bars(live.actual_cps);
-        ui.set_scope_bars(ModelRc::new(VecModel::from(bars)));
-        ui.set_scope_mid_label(mid_lbl.into());
-        ui.set_scope_end_label(end_lbl.into());
+        let cps_x10 = (live.actual_cps * 10.0).round() as u32;
+        if cps_x10 != st.last_scope_cps_x10.get() {
+            st.last_scope_cps_x10.set(cps_x10);
+            let (bars, mid_lbl, end_lbl) = build_scope_bars(live.actual_cps);
+            ui.set_scope_bars(ModelRc::new(VecModel::from(bars)));
+            ui.set_scope_mid_label(mid_lbl.into());
+            ui.set_scope_end_label(end_lbl.into());
+        }
     }
 
     let top_stats = if live.state == STATE_COUNTDOWN {
@@ -609,14 +671,17 @@ fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st: &mut UiSta
             let _ = h.show();
             apply_rounded_corners_to_own_windows();
         }
-    } else if let Some(h) = st.hud.as_ref() {
+    } else if let Some(h) = st.hud.take() {
         let _ = h.hide();
+        drop(h);
+        trim_working_set();
     }
 }
 
 fn main() {
     let cfg = storage::load_config();
     let hud_on_start = cfg.safety.hud_enabled;
+    let notify_updates_on_start = cfg.safety.update_notifications;
     let doc = types::MacroDoc::default();
     let eng = Engine::new(cfg, doc);
 
@@ -628,6 +693,20 @@ fn main() {
     if hud_on_start {
         ensure_hud(ui.as_weak(), eng.clone(), &mut state.borrow_mut(), true);
         sync_live(&ui, &eng, &state.borrow());
+    }
+
+    // Opt-in startup update check (only runs when user has update notifications enabled)
+    if notify_updates_on_start {
+        let tx = state.borrow().update_tx.clone();
+        let _ = std::thread::Builder::new()
+            .stack_size(64 * 1024)
+            .spawn(move || {
+                let res = updater::check_latest_release();
+                let _ = tx.send(UpdateEvent::CheckDone {
+                    manual: false,
+                    result: res,
+                });
+            });
     }
 
     // Custom Topbar window controls (drag, minimize, close)
@@ -649,6 +728,7 @@ fn main() {
         ui.on_window_minimize(move || {
             if let Some(u) = uw.upgrade() {
                 u.window().set_minimized(true);
+                trim_working_set();
             }
         });
     }
@@ -662,6 +742,7 @@ fn main() {
             if to_tray {
                 if let Some(u) = uw.upgrade() {
                     let _ = u.hide();
+                    trim_working_set();
                 }
             } else {
                 if let Some(h) = st.borrow().hud.as_ref() {
@@ -681,6 +762,7 @@ fn main() {
         ui.window().on_close_requested(move || {
             let to_tray = e.config.lock().unwrap().safety.minimize_to_tray;
             if to_tray {
+                trim_working_set();
                 CloseRequestResponse::HideWindow
             } else {
                 if let Some(h) = st.borrow().hud.as_ref() {
@@ -1765,6 +1847,7 @@ fn main() {
             };
             if let Some(u) = uw.upgrade() {
                 u.set_win_menu_open(false);
+                s.clear_window_cache(&u);
                 show_toast(&u, &mut s, msg);
                 sync_all(&u, &e, &s, false);
             }
@@ -1824,11 +1907,13 @@ fn main() {
             s.pick_armed = false;
             s.clear_confirm_until = None;
             s.delete_preset_confirm = None;
+            s.update_confirm_until = None;
             e.suppress_hotkeys.store(false, Ordering::Relaxed);
             if let Some(u) = uw.upgrade() {
                 u.set_clear_macro_armed(false);
                 u.set_win_menu_open(false);
                 u.set_preset_menu_open(false);
+                s.clear_window_cache(&u);
                 sync_all(&u, &e, &s, false);
             }
         });
@@ -1878,7 +1963,7 @@ fn main() {
                 saved
             };
             let mut s = st.borrow_mut();
-            s.saved_macros = storage::list_named_macros();
+            s.refresh_saved_macros();
             if let Some(u) = uw.upgrade() {
                 u.set_macro_save_name("".into());
                 show_toast(&u, &mut s, format!("Saved preset \"{saved}\""));
@@ -1903,7 +1988,7 @@ fn main() {
                 }
                 return;
             }
-            if let Some(name) = s.saved_macros.get(idx as usize).cloned() {
+            if let Some((name, _)) = s.saved_macros.get(idx as usize).cloned() {
                 if let Some(loaded) = storage::load_named_macro(&name) {
                     *e.macro_doc.lock().unwrap() = loaded.clone();
                     storage::save_last_macro(&loaded);
@@ -1922,7 +2007,7 @@ fn main() {
         let st = state.clone();
         ui.on_delete_saved_macro(move |idx| {
             let mut s = st.borrow_mut();
-            let Some(name) = s.saved_macros.get(idx as usize).cloned() else {
+            let Some((name, _)) = s.saved_macros.get(idx as usize).cloned() else {
                 return;
             };
             let now = Instant::now();
@@ -1936,10 +2021,84 @@ fn main() {
             }
             s.delete_preset_confirm = None;
             storage::delete_named_macro(&name);
-            s.saved_macros = storage::list_named_macros();
+            s.refresh_saved_macros();
             if let Some(u) = uw.upgrade() {
                 show_toast(&u, &mut s, format!("Deleted \"{name}\""));
                 sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_toggle_update_notify(move || {
+            let enabled = {
+                let mut c = e.config.lock().unwrap();
+                c.safety.update_notifications = !c.safety.update_notifications;
+                storage::save_config(&c);
+                c.safety.update_notifications
+            };
+            if let Some(u) = uw.upgrade() {
+                let mut s = st.borrow_mut();
+                show_toast(
+                    &u,
+                    &mut s,
+                    if enabled {
+                        "Update notifications enabled"
+                    } else {
+                        "Update notifications off (100% offline)"
+                    },
+                );
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let st = state.clone();
+        ui.on_update_action(move || {
+            let Some(u) = uw.upgrade() else {
+                return;
+            };
+            let mut s = st.borrow_mut();
+            if s.update_busy {
+                return;
+            }
+            if let Some(info) = s.update_available.clone() {
+                let now = Instant::now();
+                let armed = matches!(s.update_confirm_until, Some(until) if now < until);
+                if !armed {
+                    s.update_confirm_until = Some(now + Duration::from_secs(6));
+                    show_toast(&u, &mut s, format!("Click again to download {} & restart", info.tag));
+                    sync_update_ui(&u, &s);
+                    return;
+                }
+                s.update_confirm_until = None;
+                s.update_busy = true;
+                s.update_status = format!("Downloading {} & verifying SHA-256...", info.tag);
+                sync_update_ui(&u, &s);
+                let tx = s.update_tx.clone();
+                let _ = std::thread::Builder::new()
+                    .stack_size(64 * 1024)
+                    .spawn(move || {
+                        let res = updater::download_and_stage_update(&info);
+                        let _ = tx.send(UpdateEvent::DownloadDone(res));
+                    });
+            } else {
+                s.update_busy = true;
+                s.update_status = "Checking GitHub Releases...".to_string();
+                sync_update_ui(&u, &s);
+                let tx = s.update_tx.clone();
+                let _ = std::thread::Builder::new()
+                    .stack_size(64 * 1024)
+                    .spawn(move || {
+                        let res = updater::check_latest_release();
+                        let _ = tx.send(UpdateEvent::CheckDone {
+                            manual: true,
+                            result: res,
+                        });
+                    });
             }
         });
     }
@@ -2006,6 +2165,71 @@ fn main() {
             if let Some((_, until)) = s.delete_preset_confirm {
                 if now_t >= until {
                     s.delete_preset_confirm = None;
+                }
+            }
+            if let Some(until) = s.update_confirm_until {
+                if now_t >= until {
+                    s.update_confirm_until = None;
+                    sync_update_ui(&u, &s);
+                }
+            }
+
+            // 1b. Updater background events
+            while let Ok(ev) = s.update_rx.try_recv() {
+                match ev {
+                    UpdateEvent::CheckDone { manual, result } => {
+                        s.update_busy = false;
+                        match result {
+                            Ok(Some(info)) => {
+                                s.update_status = format!("New release {} is ready on GitHub", info.tag);
+                                let tag = info.tag.clone();
+                                s.update_available = Some(info);
+                                if manual {
+                                    show_toast(&u, &mut s, format!("Update available: {tag}"));
+                                }
+                            }
+                            Ok(None) => {
+                                s.update_available = None;
+                                s.update_status = format!("Up to date (v{})", updater::CURRENT_VERSION);
+                                if manual {
+                                    show_toast(&u, &mut s, "You're on the latest version");
+                                }
+                            }
+                            Err(err) => {
+                                if manual {
+                                    s.update_status = err.clone();
+                                    show_toast(&u, &mut s, err);
+                                }
+                            }
+                        }
+                        sync_update_ui(&u, &s);
+                    }
+                    UpdateEvent::DownloadDone(res) => {
+                        s.update_busy = false;
+                        match res {
+                            Ok(staged) => {
+                                match updater::apply_staged_update_and_relaunch(&staged) {
+                                    Ok(()) => {
+                                        if let Some(h) = s.hud.as_ref() {
+                                            let _ = h.hide();
+                                        }
+                                        tr.shutdown();
+                                        let _ = slint::quit_event_loop();
+                                        return;
+                                    }
+                                    Err(err) => {
+                                        s.update_status = err.clone();
+                                        show_toast(&u, &mut s, err);
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                s.update_status = err.clone();
+                                show_toast(&u, &mut s, err);
+                            }
+                        }
+                        sync_update_ui(&u, &s);
+                    }
                 }
             }
 
@@ -2217,6 +2441,12 @@ fn main() {
         apply_rounded_corners_to_own_windows();
     });
 
+    // Trim unused startup working-set pages after initial paint settles
+    let trim_timer = Timer::default();
+    trim_timer.start(TimerMode::SingleShot, Duration::from_millis(1200), || {
+        trim_working_set();
+    });
+
     let _ = ui.show();
     apply_rounded_corners_to_own_windows();
     let _ = ui.run();
@@ -2414,12 +2644,9 @@ mod headless_ui_tests {
         assert_eq!(ui.get_active_tab(), 2, "Settings sidebar click did not switch tab");
         draw_into(&mut buf, 760);
 
-        // Click "Status" floating-bar widget toggle pill in Settings (x=226, y=600)
-        click_at(226.0, 600.0);
-        assert_eq!(hud_widget_toggles.load(Ordering::Relaxed), 1, "Floating bar widget toggle did not fire");
-
-        // Click "Target window" dropdown button in Settings (x=450, y=396)
-        click_at(450.0, 396.0);
+        // On Settings -> General (subtab 0), click "Target window" dropdown button (x=420, y=262)
+        assert_eq!(ui.get_settings_subtab(), 0);
+        click_at(420.0, 262.0);
         assert_eq!(win_picker_opens.load(Ordering::Relaxed), 1, "Target window picker click did not fire");
 
         // Open Target window dropdown with mock windows, render, and click first window item
@@ -2434,9 +2661,47 @@ mod headless_ui_tests {
             let _ = std::fs::create_dir_all(&p);
             save_rgb_bmp(&p.join("mac_08_win_dropdown.bmp"), 760, 672, &buf);
         }
-        click_at(400.0, 464.0);
+        click_at(400.0, 334.0);
         assert_eq!(*win_selected.lock().unwrap(), Some(0), "Target window dropdown item click did not fire");
         assert!(!ui.get_win_menu_open(), "Target window dropdown did not close after selection");
+
+        // Switch to Settings -> Floating Bar (subtab 2) and click "Status" toggle pill
+        ui.set_settings_subtab(2);
+        draw_into(&mut buf, 760);
+        click_at(226.0, 240.0);
+        assert_eq!(hud_widget_toggles.load(Ordering::Relaxed), 1, "Floating bar widget toggle did not fire");
+
+        // Switch to Settings -> Updates (subtab 3) with mock update available & verify callback
+        let update_actions = Arc::new(AtomicUsize::new(0));
+        let update_notify_toggles = Arc::new(AtomicUsize::new(0));
+        {
+            let ua = update_actions.clone();
+            ui.on_update_action(move || { ua.fetch_add(1, Ordering::Relaxed); });
+        }
+        {
+            let un = update_notify_toggles.clone();
+            ui.on_toggle_update_notify(move || { un.fetch_add(1, Ordering::Relaxed); });
+        }
+        ui.set_update_available(true);
+        ui.set_update_latest_tag("v2.4.0".into());
+        ui.set_update_btn_label("Click to update (v2.4.0)".into());
+        ui.set_update_status_text("New release v2.4.0 is ready on GitHub".into());
+        ui.set_settings_subtab(3);
+        draw_into(&mut buf, 760);
+        click_at(280.0, 224.0);
+        assert_eq!(update_actions.load(Ordering::Relaxed), 1, "Update button click did not fire");
+        click_at(700.0, 326.0);
+        assert_eq!(update_notify_toggles.load(Ordering::Relaxed), 1, "Update notify switch click did not fire");
+        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+            let p = std::path::PathBuf::from(&dir);
+            let _ = std::fs::create_dir_all(&p);
+            save_rgb_bmp(&p.join("mac_09_settings_updates.bmp"), 760, 672, &buf);
+            ui.set_settings_subtab(2);
+            draw_into(&mut buf, 760);
+            save_rgb_bmp(&p.join("mac_10_settings_bar.bmp"), 760, 672, &buf);
+        }
+        ui.set_settings_subtab(0);
+        ui.set_update_available(false);
 
         // Click back to "Auto Clicker" sidebar row (x=86, y=58)
         click_at(86.0, 58.0);

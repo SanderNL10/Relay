@@ -1,6 +1,6 @@
 [package]
 name = "relay"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2021"
 
 [[bin]]
@@ -21,6 +21,8 @@ windows-sys = { version = "0.59", features = [
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Media",
+    "Win32_Networking_WinHttp",
+    "Win32_Security_Cryptography",
     "Win32_System_LibraryLoader",
     "Win32_System_Performance",
     "Win32_System_ProcessStatus",

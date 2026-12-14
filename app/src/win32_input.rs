@@ -7,7 +7,8 @@ use windows_sys::Win32::Graphics::Dwm::{
 };
 use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, ScreenToClient, SetWindowRgn};
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
-use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetSystemTimes};
+use windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, GetSystemTimes};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE,
@@ -364,5 +365,13 @@ pub fn apply_rounded_corners_to_own_windows() {
     unsafe {
         let pid = GetCurrentProcessId();
         EnumWindows(Some(cb), pid as LPARAM);
+    }
+}
+
+/// Hints Windows to trim unused resident pages from this process's working set.
+/// Safe to call after startup, after temporary allocations (e.g. CPU bench), or on minimize.
+pub fn trim_working_set() {
+    unsafe {
+        K32EmptyWorkingSet(GetCurrentProcess());
     }
 }
