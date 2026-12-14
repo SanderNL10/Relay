@@ -334,10 +334,10 @@ impl LiveStats {
         match self.state {
             STATE_COUNTDOWN => "Starting",
             STATE_CLICKING => "Clicking",
-            STATE_BURST => "Burst",
+            STATE_BURST => "Quick burst",
             STATE_RECORDING => "Recording",
             STATE_PLAYING => "Playing",
-            _ => "Idle",
+            _ => "Ready",
         }
     }
 }

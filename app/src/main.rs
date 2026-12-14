@@ -57,7 +57,8 @@ struct UiState {
     delete_preset_confirm: Option<(usize, Instant)>,
     pick_minimized: bool,
     hud: Option<FloatingBarWindow>,
-    last_scope_cps_x10: std::cell::Cell<u32>,
+    test_pad_clicks: u32,
+    test_pad_times: std::collections::VecDeque<Instant>,
     update_available: Option<ReleaseInfo>,
     update_busy: bool,
     update_confirm_until: Option<Instant>,
@@ -97,11 +98,12 @@ impl UiState {
             delete_preset_confirm: None,
             pick_minimized: false,
             hud: None,
-            last_scope_cps_x10: std::cell::Cell::new(0),
+            test_pad_clicks: 0,
+            test_pad_times: std::collections::VecDeque::with_capacity(64),
             update_available: None,
             update_busy: false,
             update_confirm_until: None,
-            update_status: "Up to date · manual updates only".to_string(),
+            update_status: "You're up to date".to_string(),
             update_tx,
             update_rx,
         }
@@ -133,35 +135,6 @@ fn show_toast(ui: &MainWindow, st: &mut UiState, msg: impl Into<String>) {
     st.toast_until = Some(Instant::now() + Duration::from_millis(2600));
 }
 
-fn build_scope_bars(eff_cps: f64) -> (Vec<ScopeBarItem>, String, String) {
-    let eff_ms = 1000.0 / eff_cps.max(0.1);
-    let win_ms = if eff_ms >= 500.0 {
-        (eff_ms * 4.0).min(10000.0)
-    } else if eff_ms <= 20.0 {
-        200.0
-    } else {
-        1000.0
-    };
-    let pulses = ((win_ms / eff_ms) as usize).clamp(1, 32);
-    let mut bars = Vec::with_capacity(pulses);
-    for i in 0..pulses {
-        let tm = (i as f64 + 0.5) * eff_ms;
-        let x_frac = (tm / win_ms) as f32;
-        let w_frac = (26.0 / win_ms).clamp(0.012, 0.06) as f32;
-        if x_frac + w_frac <= 0.99 {
-            bars.push(ScopeBarItem { x_frac, w_frac });
-        }
-    }
-    let fmt = |v: f64| {
-        if win_ms >= 1000.0 {
-            format!("{:.1}s", v / 1000.0)
-        } else {
-            format!("{:.0}ms", v)
-        }
-    };
-    (bars, fmt(win_ms * 0.5), fmt(win_ms))
-}
-
 fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: bool) {
     let cfg = eng.config.lock().unwrap().clone();
     let doc = eng.macro_doc.lock().unwrap().clone();
@@ -174,27 +147,23 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     ui.set_windows_app_registered(cfg.safety.windows_app_registered);
     sync_update_ui(ui, st);
 
-    // CPU Recommended Speed Benchmark
+    // PC Speed Check
     let bench = *eng.bench.lock().unwrap();
     ui.set_bench_running(bench.running);
     if bench.running {
         let rem = bench.live_remaining_sec();
         ui.set_bench_btn_label(format!("{:.1}s...", rem).into());
-        ui.set_bench_status_text(format!("Testing CPU & timer ({:.1}s left)", rem).into());
+        ui.set_bench_status_text(format!("Checking your PC speed ({:.1}s left)", rem).into());
         ui.set_bench_rec_cps(0);
     } else if bench.done {
-        ui.set_bench_btn_label("CPU test".into());
+        ui.set_bench_btn_label("Speed test".into());
         ui.set_bench_status_text(
-            format!(
-                "CPU max {:.0} CPS · {:.0}% load · {:.2} ms jitter",
-                bench.recommended_cps, bench.cpu_load_pct, bench.avg_jitter_ms
-            )
-            .into(),
+            format!("Safe max: {:.0} clicks/s (smooth)", bench.recommended_cps).into(),
         );
         ui.set_bench_rec_cps(bench.recommended_cps as i32);
     } else {
-        ui.set_bench_btn_label("CPU test".into());
-        ui.set_bench_status_text("Test CPU to find safe max CPS".into());
+        ui.set_bench_btn_label("Speed test".into());
+        ui.set_bench_status_text("Find the fastest smooth speed for your PC".into());
         ui.set_bench_rec_cps(0);
     }
 
@@ -204,16 +173,12 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     ui.set_hero_cps(format!("{:.1}", eff).into());
     ui.set_hero_sub(
         format!(
-            "{:.1} ms · {}",
+            "every {:.0} ms · {}",
             1000.0 / eff,
-            if cl.humanize { "Humanized" } else { "Steady" }
+            if cl.humanize { "Natural pace" } else { "Steady" }
         )
         .into(),
     );
-    let (bars, mid_lbl, end_lbl) = build_scope_bars(eff);
-    ui.set_scope_bars(ModelRc::new(VecModel::from(bars)));
-    ui.set_scope_mid_label(mid_lbl.into());
-    ui.set_scope_end_label(end_lbl.into());
 
     if update_text_fields {
         ui.set_cps_text(format!("{:.1}", cl.cps).into());
@@ -259,19 +224,19 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     ui.set_multi_points_label(
         format!(
             "{mp_len} {} (in order)",
-            if mp_len == 1 { "pt" } else { "pts" }
+            if mp_len == 1 { "spot" } else { "spots" }
         )
         .into(),
     );
 
     let tgt_name = match cl.target_mode {
-        2 => format!("Multi ({} pts)", cl.multi_points.len()),
-        1 => format!("Fixed ({}, {})", cl.fixed_x, cl.fixed_y),
-        _ => "Current cursor".to_string(),
+        2 => format!("{} spots", cl.multi_points.len()),
+        1 => format!("One spot ({}, {})", cl.fixed_x, cl.fixed_y),
+        _ => "At mouse".to_string(),
     };
     ui.set_clicker_footer_sub(
         format!(
-            "{} · {:.1} CPS · {}",
+            "{} click · {:.1}/s · {}",
             ["Left", "Right", "Middle"][cl.button.min(2) as usize],
             eff,
             tgt_name
@@ -445,7 +410,7 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     ui.set_target_window_set(cfg.safety.target_hwnd != 0);
     ui.set_target_window_title(
         if cfg.safety.target_title.is_empty() {
-            "None (foreground)".into()
+            "Any window (wherever I click)".into()
         } else {
             cfg.safety.target_title.clone().into()
         },
@@ -553,7 +518,7 @@ fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
         if bench.running {
             let rem = bench.live_remaining_sec();
             ui.set_bench_btn_label(format!("{:.1}s...", rem).into());
-            ui.set_bench_status_text(format!("Testing CPU & timer ({:.1}s left)", rem).into());
+            ui.set_bench_status_text(format!("Checking your PC speed ({:.1}s left)", rem).into());
         }
     }
 
@@ -570,21 +535,10 @@ fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     ui.set_clicker_running(click_active);
     ui.set_clicker_cta_label(if click_active { "Stop" } else { "Start" }.into());
 
-    if live.state == STATE_CLICKING && live.actual_cps > 0.1 {
-        let cps_x10 = (live.actual_cps * 10.0).round() as u32;
-        if cps_x10 != st.last_scope_cps_x10.get() {
-            st.last_scope_cps_x10.set(cps_x10);
-            let (bars, mid_lbl, end_lbl) = build_scope_bars(live.actual_cps);
-            ui.set_scope_bars(ModelRc::new(VecModel::from(bars)));
-            ui.set_scope_mid_label(mid_lbl.into());
-            ui.set_scope_end_label(end_lbl.into());
-        }
-    }
-
     let top_stats = if live.state == STATE_COUNTDOWN {
         format!("Starting in {} s", live.countdown_sec)
     } else {
-        format!("{} clicks · {:.1} CPS", live.click_count, live.actual_cps)
+        format!("{} clicks · {:.1}/s", live.click_count, live.actual_cps)
     };
     ui.set_clicker_footer_top(top_stats.into());
 
@@ -1187,6 +1141,38 @@ fn main() {
             }
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let st = state.clone();
+        ui.on_test_pad_clicked(move || {
+            let now = Instant::now();
+            let mut s = st.borrow_mut();
+            s.test_pad_clicks = s.test_pad_clicks.saturating_add(1);
+            s.test_pad_times.push_back(now);
+            let cutoff = now - Duration::from_secs(1);
+            while matches!(s.test_pad_times.front(), Some(&t) if t < cutoff) {
+                s.test_pad_times.pop_front();
+            }
+            let cps = s.test_pad_times.len() as f64;
+            if let Some(u) = uw.upgrade() {
+                u.set_test_pad_clicks(s.test_pad_clicks as i32);
+                u.set_test_pad_cps(format!("{:.1}", cps).into());
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let st = state.clone();
+        ui.on_reset_test_pad(move || {
+            let mut s = st.borrow_mut();
+            s.test_pad_clicks = 0;
+            s.test_pad_times.clear();
+            if let Some(u) = uw.upgrade() {
+                u.set_test_pad_clicks(0);
+                u.set_test_pad_cps("0.0".into());
             }
         });
     }
@@ -2206,7 +2192,7 @@ fn main() {
                 }
                 s.update_confirm_until = None;
                 s.update_busy = true;
-                s.update_status = format!("Downloading {} & verifying SHA-256...", info.tag);
+                s.update_status = format!("Downloading {}...", info.tag);
                 sync_update_ui(&u, &s);
                 let tx = s.update_tx.clone();
                 let _ = std::thread::Builder::new()
@@ -2217,7 +2203,7 @@ fn main() {
                     });
             } else {
                 s.update_busy = true;
-                s.update_status = "Checking GitHub Releases...".to_string();
+                s.update_status = "Checking for updates...".to_string();
                 sync_update_ui(&u, &s);
                 let tx = s.update_tx.clone();
                 let _ = std::thread::Builder::new()
@@ -2761,22 +2747,31 @@ mod headless_ui_tests {
         click_at(670.0, 644.0);
         assert_eq!(clicker_toggles.load(Ordering::Relaxed), 1, "Start CTA click did not fire");
 
+        // Click interactive Click Test Pad in top-right of Auto Clicker (x=610, y=72)
+        let test_pad_hits = Arc::new(AtomicUsize::new(0));
+        {
+            let tp = test_pad_hits.clone();
+            ui.on_test_pad_clicked(move || { tp.fetch_add(1, Ordering::Relaxed); });
+        }
+        click_at(610.0, 72.0);
+        assert_eq!(test_pad_hits.load(Ordering::Relaxed), 1, "Click Test Pad click did not fire");
+
         // Click "Floating bar" switch in sidebar footer (x=136, y=644)
         click_at(136.0, 644.0);
         assert_eq!(hud_toggles.load(Ordering::Relaxed), 1, "Floating bar switch click did not fire");
 
-        // Click "Macro" sidebar row (x=86, y=94)
-        click_at(86.0, 94.0);
+        // Click "Macro" sidebar row (x=86, y=98)
+        click_at(86.0, 98.0);
         assert_eq!(ui.get_active_tab(), 1, "Macro sidebar click did not switch tab");
 
-        // Click "Settings" sidebar row (x=86, y=130)
-        click_at(86.0, 130.0);
+        // Click "Settings" sidebar row (x=86, y=138)
+        click_at(86.0, 138.0);
         assert_eq!(ui.get_active_tab(), 2, "Settings sidebar click did not switch tab");
         draw_into(&mut buf, 760);
 
-        // On Settings -> General (subtab 0), click "Target window" dropdown button (x=420, y=262)
+        // On Settings -> General (subtab 0), click "Target window" dropdown button (x=420, y=268)
         assert_eq!(ui.get_settings_subtab(), 0);
-        click_at(420.0, 262.0);
+        click_at(420.0, 268.0);
         assert_eq!(win_picker_opens.load(Ordering::Relaxed), 1, "Target window picker click did not fire");
 
         // Open Target window dropdown with mock windows, render, and click first window item
@@ -2798,7 +2793,7 @@ mod headless_ui_tests {
         // Switch to Settings -> Floating Bar (subtab 2) and click "Status" toggle pill
         ui.set_settings_subtab(2);
         draw_into(&mut buf, 760);
-        click_at(226.0, 240.0);
+        click_at(226.0, 248.0);
         assert_eq!(hud_widget_toggles.load(Ordering::Relaxed), 1, "Floating bar widget toggle did not fire");
 
         // Switch to Settings -> Updates (subtab 3) with mock update available & verify callbacks
