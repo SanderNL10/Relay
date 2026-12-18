@@ -3,6 +3,6 @@
   <g transform="translate(140, 210) scale(9)">
     <path d="M 7.19 4.50 Q 7.30 3.00 8.33 4.09 L 17.77 14.01 Q 18.80 15.10 17.30 15.10 L 13.25 15.10 Q 11.90 15.10 10.87 15.97 L 7.14 19.13 Q 6.00 20.10 6.11 18.60 Z" fill="#FFFFFF"/>
   </g>
-  <text x="390" y="310" fill="#FFFFFF" font-family="Segoe UI, -apple-system, sans-serif" font-size="96" font-weight="700" letter-spacing="-2">Relay Auto Clicker</text>
+  <text x="390" y="310" fill="#FFFFFF" font-family="Segoe UI, -apple-system, sans-serif" font-size="78" font-weight="700" letter-spacing="-2">Relay Auto Clicker &amp; Macro</text>
   <text x="394" y="376" fill="#9A9AA6" font-family="Segoe UI, -apple-system, sans-serif" font-size="32" font-weight="500">Free auto clicker &amp; macro recorder for Windows 10/11</text>
 </svg>
