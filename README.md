@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Relay</h1>
   <p><strong>Fast, lightweight native Rust auto clicker &amp; macro studio for Windows 10 &amp; 11.</strong><br />
-  Standalone Windows app · ~7 MB RAM · Zero setup wizard · Safe in-app updates</p>
+  Auto clicker and macro recorder for Windows 10 and 11 · any speed, any spot</p>
 
   <p>
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/badge/Download-GitHub_Releases-18181B?style=flat-square&logo=github&logoColor=white" alt="Download GitHub Releases" /></a>
@@ -20,10 +20,21 @@
 
 ---
 
-## Why Relay?
+## What Relay does
 
 | | |
 | :--- | :--- |
+| **Auto clicker** | Set clicks per second or the ms between clicks. Left, right or middle; single, double or hold. Press `F6` to start and stop. |
+| **Where to click** | Where your mouse is, at one spot, or at many spots you place in one go on a dimmed screen. |
+| **Speed test** | A built-in test shows the fastest safe speed for your PC. The only limit is your hardware. |
+| **Macros in plain words** | Record with `F7`, or build steps yourself: Press E, Click "Buy", Wait 150 ms, Type text. |
+| **Repeat** | Once, a set number of times, for some seconds, or until you stop with the Play key. |
+| **Saved macros** | Save any macro and give it its own play key. |
+| **Background mode** | Run clicks or macros in one chosen window while you use another. |
+| **Floating bar & stops** | A small always-on-top bar with status and Start/Stop. `Shift+Esc` or a flick to a screen corner stops everything. |
+| **Portable** | One `Relay.exe`, no installer. Optional Start Menu and Windows Search entry. |
+
+--- | :--- |
 | **Ultra-low memory** | Native Rust + Slint software renderer with automatic working-set trimming (~7 MB in Task Manager). |
 | **Zero setup wizard** | Single standalone `Relay.exe` (~13 MB) — no installer wizard, no Electron, no .NET, no WebView2. |
 | **Clutter-free navigation** | Clean sub-tabs in **Auto Clicker** (`Clicker` · `Options & Bar`), **Macro** (`Steps` · `Speed & Repeat` · `Saved` · `Controls & Bar`), and **Settings** (`General` · `Updates`), with per-macro saved hotkeys & Floating Bar layouts. |
@@ -76,14 +87,9 @@ Every hotkey can be rebound directly in **Auto Clicker → Options & Bar**, **Ma
 
 ---
 
-## Privacy, Security & Manual Updates
+## Updates
 
-- **Zero telemetry, zero ads:** All settings and macros stay locally in `%APPDATA%\Relay\`.
-- **Manual, opt-in updates (`Settings → Updates`):**
-  - When **Update notifications** is ON, Relay performs a single read-only check against GitHub Releases on startup and displays a `+1` badge on **Settings** if a newer version exists.
-  - Turn **Update notifications** OFF for **100% offline** operation (zero network requests).
-  - Relay **never** auto-downloads or auto-installs. Updating requires explicit two-click confirmation, restricts downloads strictly to `https://github.com/SanderNL10/Relay/releases/download/.../Relay.exe`, validates the Windows PE header, and verifies the release's **SHA-256** checksum using native Windows Cryptography (`BCrypt`).
-- **Reproducible CI builds:** Every GitHub Release is built directly from this repository on GitHub Actions with its SHA-256 hash published in the release notes.
+Relay checks GitHub Releases for a new version and asks before it downloads. It only downloads `Relay.exe` from this repository's releases, checks the EXE header and the **SHA-256** from the release notes, then restarts. Turn update checks off in `Settings → Updates`.
 
 > Windows SmartScreen may warn on unsigned binaries (*More info → Run anyway*). You can audit the source or build `Relay.exe` yourself in one step below.
 
