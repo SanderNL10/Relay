@@ -1,7 +1,8 @@
 <div align="center">
-  <h1>Relay</h1>
-  <p><strong>Fast, lightweight native Rust auto clicker &amp; macro studio for Windows 10 &amp; 11.</strong><br />
-  Auto clicker and macro recorder for Windows 10 and 11 · any speed, any spot</p>
+  <h1>Relay Auto Clicker</h1>
+  <p><strong>Free auto clicker and macro recorder for Windows 10 &amp; 11.</strong><br />
+  Click up to 1000 times a second, at one spot or many, with one key (<code>F6</code>). Record or build macros in plain words.<br />
+  For Roblox, Minecraft and other games, and for repetitive office work. One portable <code>Relay.exe</code>.</p>
 
   <p>
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/badge/Download-GitHub_Releases-18181B?style=flat-square&logo=github&logoColor=white" alt="Download GitHub Releases" /></a>
@@ -33,13 +34,6 @@
 | **Background mode** | Run clicks or macros in one chosen window while you use another. |
 | **Floating bar & stops** | A small always-on-top bar with status and Start/Stop. `Shift+Esc` or a flick to a screen corner stops everything. |
 | **Portable** | One `Relay.exe`, no installer. Optional Start Menu and Windows Search entry. |
-
---- | :--- |
-| **Ultra-low memory** | Native Rust + Slint software renderer with automatic working-set trimming (~7 MB in Task Manager). |
-| **Zero setup wizard** | Single standalone `Relay.exe` (~13 MB) — no installer wizard, no Electron, no .NET, no WebView2. |
-| **Clutter-free navigation** | Clean sub-tabs in **Auto Clicker** (`Clicker` · `Options & Bar`), **Macro** (`Steps` · `Speed & Repeat` · `Saved` · `Controls & Bar`), and **Settings** (`General` · `Updates`), with per-macro saved hotkeys & Floating Bar layouts. |
-| **Safe, in-app updates** | Optional `+1` badge, **Simple / Advanced** changelogs, live download progress bar, two-click confirmation, SHA-256 verification, and auto-restart. |
-| **Real Windows app** | Automatically registers in **Windows Search**, **Start Menu**, and **Installed Apps** (per-user, no admin required, clean uninstall, toggleable in Settings). |
 
 ---
 

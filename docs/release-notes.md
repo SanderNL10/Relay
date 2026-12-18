@@ -1,4 +1,11 @@
-v2.5.1 finishes the v2.5 update. New since v2.5.0: named click steps, clearer repeat choices, the play key on saved macros, the version in the sidebar, and a new trailer. The live speed card from v2.5.0 is gone.
+v2.5.2 gives Relay a new icon: a white cursor on a fully black square, at every size. Everything from v2.5.1 is still here.
+
+### New in v2.5.2
+- **New app icon:** a white cursor on a fully black square, sharp at every size from the taskbar to the desktop
+- **Icon files:** relay.ico is regenerated in 16, 24, 32, 48, 64 and 256 px with a solid black background; the window icon and logo.svg match
+- **Shorter name and new description:** the GitHub and SourceForge pages now say "Relay Auto Clicker" and explain what the app does
+
+### From v2.5.1
 
 ### Simple
 - **Easier macros:** steps read like plain sentences (Press E, Click at, Wait after) and every button says what it does
