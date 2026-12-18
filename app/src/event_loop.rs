@@ -1,0 +1,422 @@
+use crate::*;
+
+pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>, tray: &Rc<TrayHandle>) -> Rc<Timer> {
+    // Periodic timer (25ms): tray events, live stats, pulse animation, coordinate pick, key capture, toast
+    let timer = Rc::new(Timer::default());
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        let tr = tray.clone();
+        let tw = Rc::downgrade(&timer);
+        timer.start(TimerMode::Repeated, Duration::from_millis(25), move || {
+            let Some(u) = uw.upgrade() else {
+                return;
+            };
+            let mut s = st.borrow_mut();
+
+            // 0. Process system tray events
+            while let Ok(ev) = tr.rx.try_recv() {
+                match ev {
+                    TrayEvent::Open => {
+                        if u.global::<Fx>().get_on() {
+                            u.set_win_reveal(0.0);
+                            let uw2 = uw.clone();
+                            Timer::single_shot(Duration::from_millis(20), move || {
+                                if let Some(u2) = uw2.upgrade() {
+                                    u2.set_win_reveal(1.0);
+                                }
+                            });
+                        } else {
+                            u.set_win_reveal(1.0);
+                        }
+                        let _ = u.show();
+                        let hud_on = e.config.lock().unwrap().safety.hud_enabled;
+                        if hud_on {
+                            ensure_hud(uw.clone(), e.clone(), &mut s, true);
+                        }
+                    }
+                    TrayEvent::ToggleClicker => e.toggle_clicker(),
+                    TrayEvent::ToggleHud => {
+                        let show = {
+                            let mut c = e.config.lock().unwrap();
+                            c.safety.hud_enabled = !c.safety.hud_enabled;
+                            storage::save_config(&c);
+                            c.safety.hud_enabled
+                        };
+                        ensure_hud(uw.clone(), e.clone(), &mut s, show);
+                        sync_all(&u, &e, &s, false);
+                    }
+                    TrayEvent::Exit => {
+                        if let Some(h) = s.hud.as_ref() {
+                            let _ = h.hide();
+                        }
+                        tr.shutdown();
+                        let _ = slint::quit_event_loop();
+                        return;
+                    }
+                }
+            }
+
+            // 1. Toast & confirm timer expiration
+            let now_t = Instant::now();
+            if let Some(until) = s.toast_until {
+                if now_t >= until {
+                    s.toast_until = None;
+                    u.set_toast_text("".into());
+                }
+            }
+            if let Some(until) = s.clear_confirm_until {
+                if now_t >= until {
+                    s.clear_confirm_until = None;
+                    u.set_clear_macro_armed(false);
+                }
+            }
+            if let Some((_, until)) = s.delete_preset_confirm {
+                if now_t >= until {
+                    s.delete_preset_confirm = None;
+                }
+            }
+            if let Some(until) = s.update_confirm_until {
+                if now_t >= until {
+                    s.update_confirm_until = None;
+                    sync_update_ui(&u, &s);
+                }
+            }
+            if let Some(until) = s.test_pad_flash_until {
+                if now_t >= until {
+                    s.test_pad_flash_until = None;
+                    u.set_test_pad_flash(false);
+                }
+            }
+
+            // 1b. Updater background events
+            while let Ok(ev) = s.update_rx.try_recv() {
+                match ev {
+                    UpdateEvent::CheckDone { manual, result } => {
+                        s.update_busy = false;
+                        match result {
+                            Ok(Some(info)) => {
+                                s.update_status = format!("{} is out", info.tag);
+                                let tag = info.tag.clone();
+                                s.update_available = Some(info);
+                                if manual {
+                                    show_toast(&u, &mut s, format!("Update available: {tag}"));
+                                }
+                            }
+                            Ok(None) => {
+                                s.update_available = None;
+                                s.update_status =
+                                    format!("Up to date (v{})", updater::CURRENT_VERSION);
+                                if manual {
+                                    show_toast(&u, &mut s, "You're on the latest version");
+                                }
+                            }
+                            Err(err) => {
+                                if manual {
+                                    s.update_status = err.clone();
+                                    show_toast(&u, &mut s, err);
+                                }
+                            }
+                        }
+                        sync_update_ui(&u, &s);
+                    }
+                    UpdateEvent::Progress {
+                        pct,
+                        downloaded_bytes,
+                        total_bytes,
+                    } => {
+                        u.set_update_progress(pct);
+                        let dl_mb = downloaded_bytes as f64 / (1024.0 * 1024.0);
+                        s.update_status = if total_bytes > 0 {
+                            let tot_mb = total_bytes as f64 / (1024.0 * 1024.0);
+                            format!(
+                                "Downloading... {:.1} / {:.1} MB ({:.0}%)",
+                                dl_mb,
+                                tot_mb,
+                                (pct * 100.0).round()
+                            )
+                        } else {
+                            format!("Downloading... {:.1} MB", dl_mb)
+                        };
+                        u.set_update_status_text(s.update_status.as_str().into());
+                    }
+                    UpdateEvent::DownloadDone(res) => {
+                        s.update_busy = false;
+                        u.set_update_progress(0.0);
+                        match res {
+                            Ok(staged) => {
+                                match updater::apply_staged_update_and_relaunch(&staged) {
+                                    Ok(()) => {
+                                        if let Some(h) = s.hud.as_ref() {
+                                            let _ = h.hide();
+                                        }
+                                        tr.shutdown();
+                                        let _ = slint::quit_event_loop();
+                                        return;
+                                    }
+                                    Err(err) => {
+                                        s.update_status = err.clone();
+                                        show_toast(&u, &mut s, err);
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                s.update_status = err.clone();
+                                show_toast(&u, &mut s, err);
+                            }
+                        }
+                        sync_update_ui(&u, &s);
+                    }
+                }
+            }
+
+            // 2. Coordinate picking: stays active for repeated picks until Enter, Esc or right-click
+            // (in MultiClick, right-clicking an existing spot deletes that spot instead of closing).
+            if s.pick_mode != PickMode::None {
+                let rdown = is_vk_down(0x02);
+                let mut finish = is_vk_down(0x1B) || is_vk_down(0x0D);
+                if s.pick_mode == PickMode::MultiClick {
+                    if !s.pick_r_armed {
+                        if !rdown {
+                            s.pick_r_armed = true;
+                        }
+                    } else if rdown {
+                        s.pick_r_armed = false;
+                        let (px, py) = get_cursor_pos();
+                        let removed = {
+                            let mut c = e.config.lock().unwrap();
+                            if let Some(idx) = find_spot_near(&c.clicker.multi_points, px, py, 28) {
+                                c.clicker.multi_points.remove(idx);
+                                storage::save_config(&c);
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        if removed {
+                            sfx::play(sfx::Sound::Stop);
+                            refresh_pick_overlay(&e, &s);
+                        } else {
+                            finish = true;
+                        }
+                    }
+                } else if rdown {
+                    finish = true;
+                }
+                if finish {
+                    let (mode, placed) = (s.pick_mode, s.pick_placed);
+                    end_pick(&u, &mut s);
+                    if placed > 0 {
+                        sfx::play(sfx::Sound::Success);
+                    }
+                    let msg = match (mode, placed) {
+                        (_, 0) => "Spot select closed".to_string(),
+                        (PickMode::FixedClick, _) => "Spot saved".to_string(),
+                        (_, n) => format!("Added {n} {}", if n == 1 { "spot" } else { "spots" }),
+                    };
+                    show_toast(&u, &mut s, msg);
+                    sync_all(&u, &e, &s, true);
+                } else {
+                    let down = is_vk_down(0x01);
+                    if !s.pick_armed {
+                        if !down {
+                            s.pick_armed = true;
+                        }
+                    } else if down {
+                        let (px, py) = get_cursor_pos();
+                        s.pick_armed = false;
+                        // The overlay is our own window; without it, ignore clicks on Relay itself.
+                        if s.pick_overlay.is_some() || !is_point_in_own_window(px, py) {
+                            s.pick_placed += 1;
+                            sfx::play(sfx::Sound::Tap);
+                            match s.pick_mode {
+                                PickMode::FixedClick => {
+                                    let mut c = e.config.lock().unwrap();
+                                    c.clicker.target_mode = 1;
+                                    c.clicker.fixed_x = px;
+                                    c.clicker.fixed_y = py;
+                                    storage::save_config(&c);
+                                }
+                                PickMode::MultiClick => {
+                                    let mut c = e.config.lock().unwrap();
+                                    c.clicker.target_mode = 2;
+                                    c.clicker.multi_points.push((px, py));
+                                    storage::save_config(&c);
+                                }
+                                PickMode::MacroClick => {
+                                    let mut d = e.macro_doc.lock().unwrap();
+                                    d.steps.push(MacroStep {
+                                        step_type: 1,
+                                        enabled: true,
+                                        button: 0,
+                                        x: px,
+                                        y: py,
+                                        delay_after_ms: -1,
+                                        repeat_count: 1,
+                                        ..Default::default()
+                                    });
+                                    storage::save_last_macro(&d);
+                                    s.selected_step = Some(d.steps.len() - 1);
+                                }
+                                PickMode::EditStepClick => {
+                                    if let Some(idx) = s.selected_step {
+                                        let mut d = e.macro_doc.lock().unwrap();
+                                        if let Some(step) = d.steps.get_mut(idx) {
+                                            step.x = px;
+                                            step.y = py;
+                                        }
+                                        storage::save_last_macro(&d);
+                                    }
+                                    // Moving one step is a single pick.
+                                    end_pick(&u, &mut s);
+                                    show_toast(
+                                        &u,
+                                        &mut s,
+                                        format!("Updated step click ({px}, {py})"),
+                                    );
+                                    sync_all(&u, &e, &s, true);
+                                }
+                                PickMode::None => {}
+                            }
+                            refresh_pick_overlay(&e, &s);
+                        }
+                    }
+                }
+            }
+
+            // 3. Key capture / hotkey rebind polling
+            if s.is_capturing_any_key() {
+                let mods = current_modifiers();
+                for vk in 1..255u32 {
+                    if matches!(vk, 0x01 | 0x02 | 0x04 | 0x10..=0x12 | 0xA0..=0xA5) {
+                        continue;
+                    }
+                    let down = is_vk_down(vk as i32);
+                    let was = s.prev_keys[vk as usize];
+                    s.prev_keys[vk as usize] = down;
+                    if down && !was {
+                        if let Some(slot) = s.rebinding_slot {
+                            s.rebinding_slot = None;
+                            e.suppress_hotkeys.store(false, Ordering::Relaxed);
+                            if vk == 0x1B && mods == 0 {
+                                show_toast(&u, &mut s, "Hotkey rebind cancelled");
+                            } else {
+                                let bind = HotkeyBind {
+                                    vk,
+                                    modifiers: mods,
+                                };
+                                let dup = {
+                                    let c = e.config.lock().unwrap();
+                                    let slots = [
+                                        c.hotkeys.clicker_toggle,
+                                        c.hotkeys.macro_record,
+                                        c.hotkeys.macro_play,
+                                        c.hotkeys.emergency_stop,
+                                    ];
+                                    slot < 4
+                                        && slots.iter().enumerate().any(|(i, b)| {
+                                            i as u8 != slot
+                                                && b.vk == bind.vk
+                                                && b.modifiers == bind.modifiers
+                                        })
+                                };
+                                if dup {
+                                    show_toast(
+                                        &u,
+                                        &mut s,
+                                        format!(
+                                            "{} is already bound to another action",
+                                            format_hotkey(vk, mods)
+                                        ),
+                                    );
+                                } else {
+                                    {
+                                        let mut c = e.config.lock().unwrap();
+                                        match slot {
+                                            0 => c.hotkeys.clicker_toggle = bind,
+                                            1 => c.hotkeys.macro_record = bind,
+                                            2 => c.hotkeys.macro_play = bind,
+                                            _ => c.hotkeys.emergency_stop = bind,
+                                        }
+                                        storage::save_config(&c);
+                                    }
+                                    show_toast(
+                                        &u,
+                                        &mut s,
+                                        format!("Hotkey set to {}", format_hotkey(vk, mods)),
+                                    );
+                                }
+                            }
+                            sync_all(&u, &e, &s, false);
+                            break;
+                        } else if s.rebind_step_key {
+                            s.rebind_step_key = false;
+                            e.suppress_hotkeys.store(false, Ordering::Relaxed);
+                            if vk != 0x1B {
+                                if let Some(idx) = s.selected_step {
+                                    let mut d = e.macro_doc.lock().unwrap();
+                                    if let Some(step) = d.steps.get_mut(idx) {
+                                        step.vk_code = vk;
+                                        step.modifiers = mods;
+                                    }
+                                    storage::save_last_macro(&d);
+                                }
+                            }
+                            sync_all(&u, &e, &s, false);
+                            break;
+                        } else if s.capture_keys {
+                            if vk == 0x1B && mods == 0 {
+                                s.capture_keys = false;
+                                e.suppress_hotkeys.store(false, Ordering::Relaxed);
+                                sync_all(&u, &e, &s, false);
+                                break;
+                            }
+                            let idx = {
+                                let mut d = e.macro_doc.lock().unwrap();
+                                d.steps.push(MacroStep {
+                                    step_type: 2,
+                                    enabled: true,
+                                    vk_code: vk,
+                                    modifiers: mods,
+                                    delay_after_ms: -1,
+                                    repeat_count: 1,
+                                    ..Default::default()
+                                });
+                                storage::save_last_macro(&d);
+                                d.steps.len() - 1
+                            };
+                            s.selected_step = Some(idx);
+                            sync_all(&u, &e, &s, true);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // 4. Live stats & engine dirty updates
+            let active = e.state.load(Ordering::Relaxed) != STATE_IDLE;
+            let bench_running = e.bench.lock().map(|b| b.running).unwrap_or(false);
+            let dirty = e.dirty_ui.swap(false, Ordering::Relaxed);
+            if dirty {
+                sync_all(&u, &e, &s, false);
+            } else if active || bench_running {
+                sync_live(&u, &e, &s);
+            }
+
+            // Idle in the tray: wake 10x/s instead of 40x/s (tray clicks still feel instant).
+            let want = if active || bench_running || u.window().is_visible() {
+                25
+            } else {
+                100
+            };
+            if let Some(t) = tw.upgrade() {
+                if t.interval() != Duration::from_millis(want) {
+                    t.set_interval(Duration::from_millis(want));
+                }
+            }
+        });
+    }
+
+    timer
+}

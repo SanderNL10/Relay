@@ -1,0 +1,322 @@
+import { ScrollView } from "std-widgets.slint";
+import { ChangelogItem, Mac, Fx } from "theme.slint";
+import { SectionLabel, ChangelogRow, MacGroup, MacDivider, MacBtn, MacSwitch, MacSegmented } from "widgets.slint";
+import { SubTabPane } from "nav.slint";
+
+export component SettingsTab inherits VerticalLayout {
+    in property <string> app-version;
+    in property <bool> bg-mode;
+    in property <int> changelog-detail-mode;
+    in property <string> changelog-heading;
+    in property <[ChangelogItem]> changelog-items;
+    in property <bool> corner-failsafe;
+    in property <string> hk-stop;
+    in property <bool> hud-enabled;
+    in property <bool> minimize-to-tray;
+    in property <int> rebinding-slot;
+    in-out property <int> settings-subtab;
+    in property <bool> sounds-on;
+    in property <bool> target-window-set;
+    in property <string> target-window-title;
+    in property <bool> update-available;
+    in property <string> update-btn-label;
+    in property <bool> update-busy;
+    in property <bool> update-confirm-armed;
+    in property <bool> update-notify-enabled;
+    in property <float> update-progress;
+    in property <string> update-status-text;
+    in property <bool> whats-new-after-update;
+    in-out property <bool> win-menu-open;
+    in property <bool> windows-app-registered;
+    callback clear-target-window();
+    callback open-github-repo();
+    callback open-whats-new();
+    callback open-window-picker();
+    callback rebind-hotkey(int);
+    callback refresh-windows();
+    callback set-changelog-detail-mode(int);
+    callback toggle-bg-mode();
+    callback toggle-corner();
+    callback toggle-effects();
+    callback toggle-hud();
+    callback toggle-sounds();
+    callback toggle-tray();
+    callback toggle-update-notify();
+    callback toggle-whats-new-after-update();
+    callback toggle-windows-app();
+    callback update-action();
+
+    padding-left: 20px;
+    padding-right: 20px;
+    padding-top: 16px;
+    padding-bottom: 16px;
+    spacing: 14px;
+
+    HorizontalLayout {
+        alignment: space-between;
+        Text { text: "Settings"; font-size: 18px; font-weight: 600; color: Mac.label; }
+    }
+
+    // Sub-navigation: General | Updates
+    MacSegmented {
+        height: 28px;
+        a: "General";
+        b: "Updates";
+        b-badge: "";
+        current: root.settings-subtab;
+        select(i) => {
+            root.settings-subtab = i;
+            root.win-menu-open = false;
+        }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        clip: true;
+
+        // SUB-TAB 0: GENERAL (Safety, Window, Emergency Stop)
+        SubTabPane {
+            active: root.settings-subtab == 0;
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 14px;
+                alignment: start;
+
+        VerticalLayout {
+            spacing: 8px;
+            SectionLabel { text: "Safety"; }
+            MacGroup {
+                VerticalLayout {
+                    HorizontalLayout {
+                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "Corner emergency stop"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                        }
+                        MacSwitch { y: (parent.height - self.height) / 2; checked: root.corner-failsafe; toggled => { root.toggle-corner(); } }
+                    }
+                    MacDivider {}
+                    HorizontalLayout {
+                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "Emergency Stop All"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                        }
+                        MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 3 ? "Press key" : root.hk-stop; selected: root.rebinding-slot == 3; clicked => { root.rebind-hotkey(3); } }
+                    }
+                    MacDivider {}
+                    HorizontalLayout {
+                        height: 44px; padding-left: 14px; padding-right: 14px; spacing: 8px;
+                        Text { text: "Target window"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                        MacBtn { horizontal-stretch: 1; height: 26px; y: (parent.height - self.height) / 2; align-left: true; chevron: true; selected: root.win-menu-open; text: root.target-window-title; clicked => { root.open-window-picker(); } }
+                        if root.target-window-set : MacBtn { width: 52px; height: 26px; compact: true; ghost: true; y: (parent.height - self.height) / 2; text: "Clear"; clicked => { root.clear-target-window(); } }
+                        MacBtn { width: 68px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: "Refresh"; clicked => { root.refresh-windows(); } }
+                    }
+                    MacDivider {}
+                    Rectangle {
+                        height: 44px;
+                        opacity: root.target-window-set ? 1.0 : 0.48;
+                        animate opacity { duration: Fx.on ? 150ms : 0ms; }
+                        HorizontalLayout {
+                            padding-left: 14px; padding-right: 14px; alignment: space-between;
+                            VerticalLayout {
+                                alignment: center;
+                                Text { text: "Run in background"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                            }
+                            MacSwitch { y: (parent.height - self.height) / 2; checked: root.bg-mode; toggled => { root.toggle-bg-mode(); } }
+                        }
+                    }
+                }
+            }
+            SectionLabel { text: "Window"; }
+            MacGroup {
+                VerticalLayout {
+                    HorizontalLayout {
+                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "Keep running when closed"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                        }
+                        MacSwitch { y: (parent.height - self.height) / 2; checked: root.minimize-to-tray; toggled => { root.toggle-tray(); } }
+                    }
+                    MacDivider {}
+                    HorizontalLayout {
+                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "Show in Start Menu & Search"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                        }
+                        MacSwitch { y: (parent.height - self.height) / 2; checked: root.windows-app-registered; toggled => { root.toggle-windows-app(); } }
+                    }
+                    MacDivider {}
+                    HorizontalLayout {
+                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "Floating bar"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                        }
+                        MacSwitch { y: (parent.height - self.height) / 2; checked: root.hud-enabled; toggled => { root.toggle-hud(); } }
+                    }
+                }
+            }
+            SectionLabel { text: "Feel"; }
+            MacGroup {
+                VerticalLayout {
+                    HorizontalLayout {
+                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "Effects"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                        }
+                        MacSwitch { y: (parent.height - self.height) / 2; checked: Fx.on; toggled => { root.toggle-effects(); } }
+                    }
+                    MacDivider {}
+                    HorizontalLayout {
+                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "Sounds"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                        }
+                        MacSwitch { y: (parent.height - self.height) / 2; checked: root.sounds-on; toggled => { root.toggle-sounds(); } }
+                    }
+                }
+            }
+        }
+            }
+        }
+
+        // SUB-TAB 1: UPDATES (Manual, verified GitHub Releases updater + Simple/Advanced Changelog)
+        SubTabPane {
+            active: root.settings-subtab == 1;
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 10px;
+
+        MacGroup {
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text { text: "Relay " + root.app-version; font-size: 15px; font-weight: 600; color: Mac.label; }
+                        Text { text: root.update-status-text; font-size: 13px; font-weight: 500; color: Mac.label-sec; }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    MacBtn {
+                        height: 30px;
+                        min-width: 164px;
+                        text: root.update-btn-label;
+                        primary: root.update-available && !root.update-confirm-armed;
+                        running: root.update-confirm-armed;
+                        disabled: root.update-busy;
+                        font-sz: 13px;
+                        clicked => { root.update-action(); }
+                    }
+                    MacBtn {
+                        height: 30px;
+                        min-width: 96px;
+                        text: "What's new";
+                        font-sz: 12px;
+                        clicked => { root.open-whats-new(); }
+                    }
+                    MacBtn {
+                        height: 30px;
+                        min-width: 108px;
+                        ghost: true;
+                        text: "GitHub source";
+                        font-sz: 12px;
+                        clicked => { root.open-github-repo(); }
+                    }
+                }
+
+                if root.update-busy && root.update-available : Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Mac.well;
+                    clip: true;
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width * clamp(root.update-progress, 0.04, 1.0);
+                        height: parent.height;
+                        border-radius: 3px;
+                        background: #FFFFFF;
+                        animate width { duration: Fx.on ? 120ms : 0ms; }
+                    }
+                }
+            }
+        }
+
+        // Changelog preview (pre-update or current release) with Simple / Advanced toggle
+        MacGroup {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text { text: root.changelog-heading; font-size: 14px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                    MacSegmented {
+                        width: 170px;
+                        height: 24px;
+                        a: "Simple";
+                        b: "Advanced";
+                        current: root.changelog-detail-mode;
+                        select(i) => { root.set-changelog-detail-mode(i); }
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 7px;
+                    background: Mac.well;
+                    clip: true;
+
+                    ScrollView {
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+                            alignment: start;
+
+                            for item in root.changelog-items : ChangelogRow { label: item.label; detail: item.detail; }
+                        }
+                    }
+                }
+            }
+        }
+
+        MacGroup {
+            VerticalLayout {
+                HorizontalLayout {
+                    height: 42px; padding-left: 14px; padding-right: 12px; alignment: space-between;
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "Update notifications"; font-size: 14px; font-weight: 600; color: Mac.label; }
+                    }
+                    MacSwitch { y: (parent.height - self.height) / 2; checked: root.update-notify-enabled; toggled => { root.toggle-update-notify(); } }
+                }
+                MacDivider {}
+                HorizontalLayout {
+                    height: 42px; padding-left: 14px; padding-right: 12px; alignment: space-between;
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "Show What's New after updating"; font-size: 14px; font-weight: 600; color: Mac.label; }
+                    }
+                    MacSwitch { y: (parent.height - self.height) / 2; checked: root.whats-new-after-update; toggled => { root.toggle-whats-new-after-update(); } }
+                }
+            }
+        }
+            }
+        }
+    }
+}

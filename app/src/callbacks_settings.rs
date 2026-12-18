@@ -1,0 +1,551 @@
+use crate::*;
+
+pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
+    // Wire Settings Callbacks
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_rebind_hotkey(move |slot| {
+            let mut s = st.borrow_mut();
+            if s.rebinding_slot == Some(slot as u8) {
+                s.rebinding_slot = None;
+                e.suppress_hotkeys.store(false, Ordering::Relaxed);
+                if let Some(u) = uw.upgrade() {
+                    show_toast(&u, &mut s, "Hotkey rebind cancelled");
+                    sync_all(&u, &e, &s, false);
+                }
+                return;
+            }
+            s.rebinding_slot = Some(slot as u8);
+            s.capture_keys = false;
+            s.rebind_step_key = false;
+            s.snapshot_keys();
+            e.suppress_hotkeys.store(true, Ordering::Relaxed);
+            if let Some(u) = uw.upgrade() {
+                show_toast(&u, &mut s, "Press any key or combo (Esc to cancel)");
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_toggle_tray(move || {
+            {
+                let mut c = e.config.lock().unwrap();
+                c.safety.minimize_to_tray = !c.safety.minimize_to_tray;
+                storage::save_config(&c);
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_all(&u, &e, &st.borrow(), false);
+            }
+        });
+    }
+    for (effects, cb) in [(true, 0), (false, 1)] {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        let handler = move || {
+            {
+                let mut c = e.config.lock().unwrap();
+                if effects {
+                    c.safety.effects = !c.safety.effects;
+                } else {
+                    c.safety.sounds = !c.safety.sounds;
+                }
+                storage::save_config(&c);
+            }
+            sfx::play(sfx::Sound::Tap);
+            if let Some(u) = uw.upgrade() {
+                sync_all(&u, &e, &st.borrow(), false);
+            }
+        };
+        if cb == 0 {
+            ui.on_toggle_effects(handler)
+        } else {
+            ui.on_toggle_sounds(handler)
+        }
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_toggle_corner(move || {
+            {
+                let mut c = e.config.lock().unwrap();
+                c.safety.corner_flick_failsafe = !c.safety.corner_flick_failsafe;
+                storage::save_config(&c);
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_all(&u, &e, &st.borrow(), false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_refresh_windows(move || {
+            let mut s = st.borrow_mut();
+            s.windows = enumerate_windows(0);
+            s.win_idx = 0;
+            let n = s.windows.len();
+            if let Some(u) = uw.upgrade() {
+                show_toast(&u, &mut s, format!("Found {n} windows"));
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_cycle_target_window(move || {
+            let mut s = st.borrow_mut();
+            if s.windows.is_empty() {
+                s.windows = enumerate_windows(0);
+            }
+            if !s.windows.is_empty() {
+                s.win_idx = (s.win_idx + 1) % s.windows.len();
+                let w = s.windows[s.win_idx].clone();
+                let mut c = e.config.lock().unwrap();
+                c.safety.target_hwnd = w.hwnd;
+                c.safety.target_title = w.title;
+                storage::save_config(&c);
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_pick_step_click(move || {
+            let mut s = st.borrow_mut();
+            if let Some(u) = uw.upgrade() {
+                start_pick(&u, &e, &mut s, PickMode::EditStepClick);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_normalize_inputs(move || {
+            if let Some(u) = uw.upgrade() {
+                sync_all(&u, &e, &st.borrow(), true);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_open_window_picker(move || {
+            let mut s = st.borrow_mut();
+            s.windows = enumerate_windows(0);
+            let cur_hwnd = e.config.lock().unwrap().safety.target_hwnd;
+            let items: Vec<WindowItem> = s
+                .windows
+                .iter()
+                .map(|w| WindowItem {
+                    title: w.title.clone().into(),
+                    active: w.hwnd == cur_hwnd && cur_hwnd != 0,
+                })
+                .collect();
+            if let Some(u) = uw.upgrade() {
+                u.set_open_windows(ModelRc::new(VecModel::from(items)));
+                u.set_win_menu_open(!u.get_win_menu_open());
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_select_target_window(move |idx| {
+            let mut s = st.borrow_mut();
+            let msg = if idx < 0 {
+                let mut c = e.config.lock().unwrap();
+                c.safety.target_hwnd = 0;
+                c.safety.target_title.clear();
+                c.safety.background_window_mode = false;
+                storage::save_config(&c);
+                "Cleared target window".to_string()
+            } else if let Some(w) = s.windows.get(idx as usize).cloned() {
+                let mut c = e.config.lock().unwrap();
+                c.safety.target_hwnd = w.hwnd;
+                c.safety.target_title = w.title.clone();
+                storage::save_config(&c);
+                format!("Target: {}", w.title)
+            } else {
+                return;
+            };
+            if let Some(u) = uw.upgrade() {
+                u.set_win_menu_open(false);
+                s.clear_window_cache(&u);
+                show_toast(&u, &mut s, msg);
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_clear_target_window(move || {
+            {
+                let mut c = e.config.lock().unwrap();
+                c.safety.target_hwnd = 0;
+                c.safety.target_title.clear();
+                c.safety.background_window_mode = false;
+                storage::save_config(&c);
+            }
+            if let Some(u) = uw.upgrade() {
+                show_toast(&u, &mut st.borrow_mut(), "Cleared target window");
+                sync_all(&u, &e, &st.borrow(), false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_toggle_bg_mode(move || {
+            let blocked = {
+                let mut c = e.config.lock().unwrap();
+                if !c.safety.background_window_mode && c.safety.target_hwnd == 0 {
+                    true
+                } else {
+                    c.safety.background_window_mode = !c.safety.background_window_mode;
+                    storage::save_config(&c);
+                    false
+                }
+            };
+            if let Some(u) = uw.upgrade() {
+                if blocked {
+                    show_toast(&u, &mut st.borrow_mut(), "Pick a Target window above first");
+                }
+                sync_all(&u, &e, &st.borrow(), false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_tab_changed(move || {
+            let mut s = st.borrow_mut();
+            s.capture_keys = false;
+            s.rebind_step_key = false;
+            s.rebinding_slot = None;
+            s.pick_mode = PickMode::None;
+            s.pick_armed = false;
+            s.clear_confirm_until = None;
+            s.delete_preset_confirm = None;
+            s.update_confirm_until = None;
+            e.suppress_hotkeys.store(false, Ordering::Relaxed);
+            if let Some(u) = uw.upgrade() {
+                u.set_clear_macro_armed(false);
+                u.set_win_menu_open(false);
+                u.set_preset_menu_open(false);
+                s.clear_window_cache(&u);
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_save_macro(move |name| {
+            let nm = name.trim().to_string();
+            if nm.is_empty() {
+                if let Some(u) = uw.upgrade() {
+                    show_toast(&u, &mut st.borrow_mut(), "Enter a preset name first");
+                }
+                return;
+            }
+            let saved = {
+                let (mh, hud_cfg) = {
+                    let c = e.config.lock().unwrap();
+                    (
+                        types::MacroHotkeys {
+                            record: c.hotkeys.macro_record,
+                            play: c.hotkeys.macro_play,
+                        },
+                        c.hud,
+                    )
+                };
+                let mut doc = e.macro_doc.lock().unwrap();
+                doc.hotkeys = Some(mh);
+                doc.hud = Some(hud_cfg);
+                let saved = storage::save_named_macro(&nm, &doc);
+                doc.name = saved.clone();
+                storage::save_last_macro(&doc);
+                saved
+            };
+            let mut s = st.borrow_mut();
+            s.refresh_saved_macros();
+            if let Some(u) = uw.upgrade() {
+                u.set_macro_save_name("".into());
+                show_toast(&u, &mut s, format!("Saved preset \"{saved}\""));
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_load_macro(move |idx| {
+            let mut s = st.borrow_mut();
+            if idx < 0 {
+                e.stop_all();
+                let blank = types::MacroDoc::default();
+                *e.macro_doc.lock().unwrap() = blank;
+                s.selected_step = None;
+                if let Some(u) = uw.upgrade() {
+                    show_toast(&u, &mut s, "Switched to Default slot");
+                    sync_all(&u, &e, &s, true);
+                }
+                return;
+            }
+            if let Some((name, ..)) = s.saved_macros.get(idx as usize).cloned() {
+                if let Some(loaded) = storage::load_named_macro(&name) {
+                    if loaded.hotkeys.is_some() || loaded.hud.is_some() {
+                        let mut c = e.config.lock().unwrap();
+                        if let Some(mh) = loaded.hotkeys {
+                            c.hotkeys.macro_record = mh.record;
+                            c.hotkeys.macro_play = mh.play;
+                        }
+                        if let Some(h) = loaded.hud {
+                            c.hud = h;
+                        }
+                        storage::save_config(&c);
+                    }
+                    *e.macro_doc.lock().unwrap() = loaded.clone();
+                    storage::save_last_macro(&loaded);
+                    s.selected_step = None;
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut s, format!("Loaded \"{name}\""));
+                        sync_all(&u, &e, &s, true);
+                    }
+                }
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_delete_saved_macro(move |idx| {
+            let mut s = st.borrow_mut();
+            let Some((name, ..)) = s.saved_macros.get(idx as usize).cloned() else {
+                return;
+            };
+            let now = Instant::now();
+            let confirmed = matches!(s.delete_preset_confirm, Some((i, until)) if i == idx as usize && now < until);
+            if !confirmed {
+                s.delete_preset_confirm = Some((idx as usize, now + Duration::from_secs(3)));
+                if let Some(u) = uw.upgrade() {
+                    show_toast(&u, &mut s, format!("Click × again to delete \"{name}\""));
+                }
+                return;
+            }
+            s.delete_preset_confirm = None;
+            storage::delete_named_macro(&name);
+            s.refresh_saved_macros();
+            if let Some(u) = uw.upgrade() {
+                show_toast(&u, &mut s, format!("Deleted \"{name}\""));
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_toggle_update_notify(move || {
+            let enabled = {
+                let mut c = e.config.lock().unwrap();
+                c.safety.update_notifications = !c.safety.update_notifications;
+                storage::save_config(&c);
+                c.safety.update_notifications
+            };
+            if let Some(u) = uw.upgrade() {
+                let mut s = st.borrow_mut();
+                show_toast(
+                    &u,
+                    &mut s,
+                    if enabled {
+                        "Update notifications enabled"
+                    } else {
+                        "Update notifications off (100% offline)"
+                    },
+                );
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_toggle_whats_new_after_update(move || {
+            let enabled = {
+                let mut c = e.config.lock().unwrap();
+                c.safety.show_whats_new_after_update = !c.safety.show_whats_new_after_update;
+                storage::save_config(&c);
+                c.safety.show_whats_new_after_update
+            };
+            if let Some(u) = uw.upgrade() {
+                let mut s = st.borrow_mut();
+                show_toast(
+                    &u,
+                    &mut s,
+                    if enabled {
+                        "What's New will show after updates"
+                    } else {
+                        "Post-update popup turned off"
+                    },
+                );
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_toggle_windows_app(move || {
+            let target = {
+                let mut c = e.config.lock().unwrap();
+                c.safety.windows_app_registered = !c.safety.windows_app_registered;
+                storage::save_config(&c);
+                c.safety.windows_app_registered
+            };
+            let msg = if target {
+                match std::env::current_exe()
+                    .ok()
+                    .map(|p| win_app::register_windows_app(&p))
+                {
+                    Some(Ok(())) => "Registered in Windows Search & Start Menu".to_string(),
+                    Some(Err(err)) => err,
+                    None => "Could not locate Relay.exe".to_string(),
+                }
+            } else {
+                let _ = win_app::unregister_windows_app();
+                "Removed from Windows Search & Start Menu".to_string()
+            };
+            if let Some(u) = uw.upgrade() {
+                let mut s = st.borrow_mut();
+                show_toast(&u, &mut s, msg);
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let st = state.clone();
+        ui.on_set_changelog_detail_mode(move |mode| {
+            if let Some(u) = uw.upgrade() {
+                u.set_changelog_detail_mode(mode.clamp(0, 1));
+                sync_update_ui(&u, &st.borrow());
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let st = state.clone();
+        ui.on_open_whats_new(move || {
+            if let Some(u) = uw.upgrade() {
+                sync_update_ui(&u, &st.borrow());
+                u.set_whats_new_open(true);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        ui.on_close_whats_new(move || {
+            if let Some(u) = uw.upgrade() {
+                u.set_whats_new_open(false);
+            }
+        });
+    }
+    {
+        ui.on_open_github_repo(move || {
+            win_app::open_url("https://github.com/SanderNL10/Relay");
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let st = state.clone();
+        ui.on_update_action(move || {
+            let Some(u) = uw.upgrade() else {
+                return;
+            };
+            let mut s = st.borrow_mut();
+            if s.update_busy {
+                return;
+            }
+            if let Some(info) = s.update_available.clone() {
+                let now = Instant::now();
+                let armed = matches!(s.update_confirm_until, Some(until) if now < until);
+                if !armed {
+                    s.update_confirm_until = Some(now + Duration::from_secs(6));
+                    show_toast(
+                        &u,
+                        &mut s,
+                        format!("Click again to download {} & restart", info.tag),
+                    );
+                    sync_update_ui(&u, &s);
+                    return;
+                }
+                s.update_confirm_until = None;
+                s.update_busy = true;
+                s.update_status = format!("Downloading {}...", info.tag);
+                u.set_update_progress(0.0);
+                sync_update_ui(&u, &s);
+                let tx = s.update_tx.clone();
+                let _ = std::thread::Builder::new()
+                    .stack_size(64 * 1024)
+                    .spawn(move || {
+                        let tx_p = tx.clone();
+                        let res = updater::download_and_stage_update(&info, move |dl, tot| {
+                            let pct = if tot > 0 {
+                                (dl as f32 / tot as f32).clamp(0.0, 1.0)
+                            } else {
+                                0.5
+                            };
+                            let _ = tx_p.send(UpdateEvent::Progress {
+                                pct,
+                                downloaded_bytes: dl,
+                                total_bytes: tot,
+                            });
+                        });
+                        let _ = tx.send(UpdateEvent::DownloadDone(res));
+                    });
+            } else {
+                s.update_busy = true;
+                s.update_status = "Checking for updates...".to_string();
+                sync_update_ui(&u, &s);
+                let tx = s.update_tx.clone();
+                let _ = std::thread::Builder::new()
+                    .stack_size(64 * 1024)
+                    .spawn(move || {
+                        let res = updater::check_latest_release();
+                        let _ = tx.send(UpdateEvent::CheckDone {
+                            manual: true,
+                            result: res,
+                        });
+                    });
+            }
+        });
+    }
+
+}
