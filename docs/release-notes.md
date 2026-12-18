@@ -1,6 +1,8 @@
 ### Simple
 - **Easier macros:** steps read like plain sentences (Press E, Click at, Wait after) and every button says what it does
 - **Cleaner screens:** the Floating bar switch and emergency stop moved to Settings; new macros run once unless you pick repeat
+- **Live speed:** a clicks/s graph of the current run on the clicker tab
+- **Tidier Settings:** grouped into Safety, Window and Feel
 - **Saved macros:** every saved macro has an Open button
 - **Faster and lighter:** quicker redraws, fewer wake-ups while Relay sits in the tray, and no hitch on the first sound
 - **Spot select overlay:** picking spots dims the screen corners and shows a clear banner, so you always know you are in select mode

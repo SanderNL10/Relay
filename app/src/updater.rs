@@ -53,6 +53,7 @@ pub fn current_version_changelog() -> ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
             entry("Easier macros", "Steps read like plain sentences (Press E, Click at, Wait after) and every button says what it does"),
+            entry("Live speed", "A clicks/s graph of the current run on the clicker tab"),
             entry("Cleaner screens", "Floating bar and emergency stop live in Settings; new macros run once unless you pick repeat"),
             entry("Faster and lighter", "Quicker redraws, fewer wake-ups while Relay sits in the tray, and no hitch on the first sound"),
             entry("Spot select overlay", "Picking spots now dims the screen corners and shows a clear banner, so you always know you are in select mode"),
