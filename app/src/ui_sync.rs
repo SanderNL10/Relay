@@ -90,7 +90,6 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         .multi_points
         .iter()
         .enumerate()
-        .take(3)
         .map(|(i, (x, y))| MultiPointItem {
             label: format!("#{} {x},{y}", i + 1).into(),
         })
@@ -351,6 +350,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     ui.set_hud_show_open_btn(cfg.hud.show_open_btn);
 
     if let Some(hud) = st.hud.as_ref() {
+        hud.global::<Fx>().set_on(cfg.safety.effects);
         apply_hud_layout(hud, &cfg.hud);
         hud.set_hk_clicker(
             format_hotkey(
@@ -593,16 +593,35 @@ pub(crate) fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st:
     if show {
         if st.hud.is_none() {
             if let Ok(hud) = FloatingBarWindow::new() {
-                let e1 = eng.clone();
-                hud.on_toggle_clicker(move || e1.toggle_clicker_with_min_delay(2));
-                let e_play = eng.clone();
-                hud.on_toggle_play(move || e_play.toggle_macro_play());
+                let uw_clk = ui_weak.clone();
+                hud.on_toggle_clicker(move || {
+                    if let Some(m) = uw_clk.upgrade() {
+                        m.invoke_toggle_clicker();
+                    }
+                });
+                let uw_play = ui_weak.clone();
+                hud.on_toggle_play(move || {
+                    if let Some(m) = uw_play.upgrade() {
+                        m.invoke_toggle_macro_play();
+                    }
+                });
                 let e2 = eng.clone();
                 hud.on_toggle_record(move || e2.toggle_macro_record());
                 let uw = ui_weak.clone();
                 hud.on_open_main(move || {
                     if let Some(m) = uw.upgrade() {
                         m.window().set_minimized(false);
+                        if m.global::<Fx>().get_on() {
+                            m.set_win_reveal(0.0);
+                            let uw2 = uw.clone();
+                            Timer::single_shot(Duration::from_millis(20), move || {
+                                if let Some(m2) = uw2.upgrade() {
+                                    m2.set_win_reveal(1.0);
+                                }
+                            });
+                        } else {
+                            m.set_win_reveal(1.0);
+                        }
                         let _ = m.show();
                     }
                 });
@@ -634,7 +653,11 @@ pub(crate) fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st:
                         storage::save_config(&c);
                     }
                 });
-                let hud_cfg = eng.config.lock().unwrap().hud;
+                let (hud_cfg, fx_on) = {
+                    let c = eng.config.lock().unwrap();
+                    (c.hud, c.safety.effects)
+                };
+                hud.global::<Fx>().set_on(fx_on);
                 apply_hud_layout(&hud, &hud_cfg);
                 let init_x = if hud_cfg.pos_x >= 0 {
                     hud_cfg.pos_x
@@ -652,7 +675,11 @@ pub(crate) fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st:
             }
         }
         if let Some(h) = st.hud.as_ref() {
-            let hud_cfg = eng.config.lock().unwrap().hud;
+            let (hud_cfg, fx_on) = {
+                let c = eng.config.lock().unwrap();
+                (c.hud, c.safety.effects)
+            };
+            h.global::<Fx>().set_on(fx_on);
             apply_hud_layout(h, &hud_cfg);
             let _ = h.show();
             apply_rounded_corners_to_own_windows();

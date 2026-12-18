@@ -1,6 +1,6 @@
 [package]
 name = "relay"
-version = "2.5.4"
+version = "2.5.5"
 edition = "2021"
 
 [[bin]]
@@ -41,7 +41,7 @@ slint-build = "1.9"
 winresource = "0.1"
 
 [profile.release]
-opt-level = 2
+opt-level = 1
 lto = false
 codegen-units = 32
 incremental = true

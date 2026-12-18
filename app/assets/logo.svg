@@ -1,4 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none">
-  <rect width="24" height="24" fill="#000000"/>
-  <path d="M 7.19 4.50 Q 7.30 3.00 8.33 4.09 L 17.77 14.01 Q 18.80 15.10 17.30 15.10 L 13.25 15.10 Q 11.90 15.10 10.87 15.97 L 7.14 19.13 Q 6.00 20.10 6.11 18.60 Z" fill="#FFFFFF"/>
+  <defs>
+    <linearGradient id="bg" x1="12" y1="0" x2="12" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#222229"/>
+      <stop offset="100%" stop-color="#050507"/>
+    </linearGradient>
+    <linearGradient id="fg" x1="12" y1="3" x2="12" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#D6DAE2"/>
+    </linearGradient>
+  </defs>
+  <rect width="24" height="24" rx="5.2" fill="url(#bg)"/>
+  <rect x="0.6" y="0.6" width="22.8" height="22.8" rx="4.7" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="0.6"/>
+  <path d="M 7.19 4.80 Q 7.30 3.30 8.34 4.38 L 17.56 13.92 Q 18.60 15.00 17.10 15.00 L 13.25 15.00 Q 11.90 15.00 10.87 15.87 L 7.25 18.93 Q 6.10 19.90 6.21 18.40 Z" fill="url(#fg)"/>
 </svg>

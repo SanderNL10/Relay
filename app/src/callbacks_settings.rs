@@ -54,6 +54,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     c.safety.effects = !c.safety.effects;
                 } else {
                     c.safety.sounds = !c.safety.sounds;
+                    sfx::set_enabled(c.safety.sounds);
                 }
                 storage::save_config(&c);
             }
@@ -239,6 +240,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_tab_changed(move || {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             s.capture_keys = false;
             s.rebind_step_key = false;

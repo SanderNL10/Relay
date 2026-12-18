@@ -1,9 +1,7 @@
-v2.5.4 adds right-click spot deletion in multi-spot mode, smooth open/close paper-unfold animations, tactile toggle/tab effects, faster release builds, a new animated beat-matched trailer, and a cleaner repository with a fork-friendly non-commercial license.
+v2.5.5 introduces an Apple-style obsidian glass cursor icon, a clean Relay name in Task Manager, strict Effects gating across main window and Floating Bar, tab-switch sounds, interactive textboxes, and fixes from our UX audit.
 
-### New in v2.5.4
-- **Right-click to delete spots:** while placing multi-spot targets on the overlay, right-click any spot to remove it without closing the picker
-- **Smooth open & close animation:** Relay smoothly unfolds when opened (or restored from tray) and folds away when closed (toggleable via Effects)
-- **Tactile UI effects:** switches stretch on press, sidebar icons bounce softly on click, and the Auto Clicker sidebar icon matches the new modern cursor
-- **Faster release builds:** `[profile.release]` uses thin LTO and parallel incremental codegen
-- **Cleaner repo & new license:** removed unused bloat assets, updated README and LICENSE (allows non-commercial forks and modifications; no commercial use or reselling)
-- **New animated trailer:** beat-matched 16s 1080p trailer with live CPS counter, multi-spot animation, and macro cascade
+### New in v2.5.5
+- **Apple-style icon & Task Manager name:** new obsidian glass cursor icon across the app, taskbar, and repo, and clean `Relay` name in Windows Task Manager
+- **Polished effects & sounds:** Effects switch strictly controls every animation (including the Floating Bar and Test Pad); tab hover slides both icon and text; tab switches play subtle sounds; textboxes react smoothly on hover and focus
+- **UX audit fixes:** fixed blank window when reopening from Floating Bar with Effects on, fixed Sounds toggle playing with stale state, removed the 3-spot chip truncation cap, and routed Floating Bar Start/Play through full safety guards
+- **Faster builds & root binary:** `build.bat` outputs `Relay.exe` directly in the repository root and compiles faster (`opt-level = 1` app crate, `opt-level = 3` dependencies)

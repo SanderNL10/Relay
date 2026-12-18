@@ -15,8 +15,7 @@ if errorlevel 1 (
 )
 popd
 
-if not exist "%~dp0dist" mkdir "%~dp0dist"
-copy /Y "%~dp0app\target\release\Relay.exe" "%~dp0dist\Relay.exe" >nul
+copy /Y "%~dp0app\target\release\Relay.exe" "%~dp0Relay.exe" >nul
 echo.
-echo [OK] Built dist\Relay.exe
+echo [OK] Built Relay.exe
 endlocal

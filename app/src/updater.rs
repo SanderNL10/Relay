@@ -52,10 +52,9 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry("Right-click to delete spots", "In multi-spot picking, right-click any spot to remove it without closing the overlay"),
-            entry("Smooth open and close", "The window smoothly unfolds when opened and folds away when closed (when Effects are on)"),
-            entry("Tactile effects", "Switches stretch smoothly on press and sidebar icons bounce softly when clicked"),
-            entry("Modern cursor icon", "Rounded white cursor on solid black across the app, sidebar, taskbar and desktop"),
+            entry("Apple-style icon & Task Manager name", "Redesigned obsidian glass cursor icon and clean Relay name in Task Manager"),
+            entry("Polished effects & sounds", "Effects switch strictly controls all motion including Floating Bar, tab hover slides icon + text, tab switches play sounds, and inputs react on focus"),
+            entry("Hydrogen UX fixes", "Fixed blank window when reopening from Floating Bar, fixed Sounds toggle delay, showed all multi-spots, and aligned Floating Bar safety guards"),
             entry("Easier macros", "Steps read like plain sentences (Press E, Click at, Wait after) and every button says what it does"),
             entry("Name your clicks", "Give a click step a name like Buy and it shows as Click \"Buy\" instead of coordinates"),
             entry("Clear repeat choices", "Repeat a macro a number of times, for some seconds, or until you stop it with the Play key"),
@@ -72,9 +71,8 @@ pub fn current_version_changelog() -> ChangelogNotes {
             entry("Neutral dark theme", "A pure neutral grey instead of the blue-grey, calmer for long sessions"),
         ],
         advanced: vec![
-            entry("Multi-spot hit test", "Added find_spot_near(28 px) with edge-triggered right-click deletion and unit test"),
-            entry("Faster release builds", "Release profile now uses thin LTO and parallel incremental codegen"),
-            entry("Clean repo & license", "Removed unused assets and updated LICENSE to allow non-commercial forks and modifications"),
+            entry("Hydrogen UX audit fixes", "Synced Fx.on and win_reveal to FloatingBarWindow, updated sfx::set_enabled before Tap on Sounds toggle, gated test_pad_flash on Fx.on, and removed .take(3) multi-spot cap"),
+            entry("Faster builds & root binary", "opt-level = 1 app crate with opt-level = 3 dependencies, and Relay.exe output directly in repository root"),
             entry("Speed build", "Release builds use opt-level 3 instead of size-optimized code, so the software renderer and text layout run faster"),
             entry("Idle wake-ups", "The UI timer drops from 40 to 10 ticks a second while the window is hidden and nothing runs"),
             entry("Sound warm-up", "UI sounds are synthesized on a background thread at startup"),

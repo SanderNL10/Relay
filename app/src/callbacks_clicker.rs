@@ -303,7 +303,9 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                     };
                     u.set_test_pad_ms(ms_str.into());
                 }
-                u.set_test_pad_flash(true);
+                if u.global::<Fx>().get_on() {
+                    u.set_test_pad_flash(true);
+                }
             }
         });
     }

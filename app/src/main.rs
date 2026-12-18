@@ -248,7 +248,7 @@ fn main() {
                 if let Some(u) = uw.upgrade() {
                     u.set_win_reveal(0.0);
                 }
-                Duration::from_millis(165)
+                Duration::from_millis(220)
             } else {
                 Duration::from_millis(0)
             };

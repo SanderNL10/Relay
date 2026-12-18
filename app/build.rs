@@ -8,7 +8,7 @@ fn main() {
     let mut res = winresource::WindowsResource::new();
     res.set_icon_with_id("assets/relay.ico", "1");
     res.set("ProductName", "Relay");
-    res.set("FileDescription", "Relay — Auto Clicker & Macro Workbench");
+    res.set("FileDescription", "Relay");
     res.compile()
         .expect("failed to compile Windows icon resource");
 }
