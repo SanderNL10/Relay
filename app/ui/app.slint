@@ -489,6 +489,7 @@ export component MainWindow inherits Window {
                 toggle-clicker() => { root.toggle-clicker(); }
                 toggle-hud() => { root.toggle-hud(); }
                 toggle-hud-widget(a0) => { root.toggle-hud-widget(a0); }
+                tab-changed() => { root.tab-changed(); }
             }
 
             if active-tab == 1 : MacroTab {
@@ -579,6 +580,7 @@ export component MainWindow inherits Window {
                 toggle-macro-play() => { root.toggle-macro-play(); }
                 toggle-macro-record() => { root.toggle-macro-record(); }
                 toggle-step-enabled(a0) => { root.toggle-step-enabled(a0); }
+                tab-changed() => { root.tab-changed(); }
             }
 
             if active-tab == 2 : SettingsTab {
@@ -625,6 +627,7 @@ export component MainWindow inherits Window {
                 toggle-whats-new-after-update() => { root.toggle-whats-new-after-update(); }
                 toggle-windows-app() => { root.toggle-windows-app(); }
                 update-action() => { root.update-action(); }
+                tab-changed() => { root.tab-changed(); }
             }
         }
         }

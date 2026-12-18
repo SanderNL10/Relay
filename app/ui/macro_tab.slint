@@ -89,6 +89,7 @@ export component MacroTab inherits VerticalLayout {
     callback toggle-macro-play();
     callback toggle-macro-record();
     callback toggle-step-enabled(int);
+    callback tab-changed();
 
     VerticalLayout {
         vertical-stretch: 1;
@@ -130,7 +131,7 @@ export component MacroTab inherits VerticalLayout {
             c: "Saved";
             d: "Hotkeys & Bar";
             current: root.macro-subtab;
-            select(i) => { root.macro-subtab = i; }
+            select(i) => { if root.macro-subtab != i { root.macro-subtab = i; root.tab-changed(); } }
         }
 
         Rectangle {
@@ -340,11 +341,6 @@ export component MacroTab inherits VerticalLayout {
                                 spacing: 6px;
                                 MacBtn { width: 58px; height: 26px; compact: true; text: root.insp-btn-label; clicked => { root.cycle-step-btn(); } }
                                 MacBtn { width: 70px; height: 26px; compact: true; text: "Pick spot"; clicked => { root.pick-step-click(); } }
-                                MacInput { width: 112px; text <=> root.insp-name-text; placeholder: "Name, e.g. Buy"; edited => { root.rename-step(root.insp-name-text); } }
-                                Text { text: "X"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
-                                MacInput { width: 54px; text <=> root.insp-x-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text); } }
-                                Text { text: "Y"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
-                                MacInput { width: 54px; text <=> root.insp-y-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text); } }
                             }
                             if root.insp-type == 2 : HorizontalLayout {
                                 spacing: 6px;
@@ -367,6 +363,15 @@ export component MacroTab inherits VerticalLayout {
                             if root.insp-type != 0 && root.insp-type != 3 : MacBtn { width: 54px; height: 26px; compact: true; ghost: true; font-sz: 13px; text: root.macro-advanced ? "Less" : "More"; clicked => { root.macro-advanced = !root.macro-advanced; } }
                             MacBtn { width: 50px; height: 26px; compact: true; font-sz: 13px; text: "Copy"; clicked => { root.duplicate-selected-step(); } }
                             MacBtn { width: 52px; height: 26px; compact: true; font-sz: 13px; text: "Done"; clicked => { root.close-inspector(); } }
+                        }
+
+                        if root.insp-type == 1 : HorizontalLayout {
+                            spacing: 6px;
+                            MacInput { horizontal-stretch: 1; text <=> root.insp-name-text; placeholder: "Name, e.g. Buy"; edited => { root.rename-step(root.insp-name-text); } }
+                            Text { text: "X"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
+                            MacInput { width: 60px; text <=> root.insp-x-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text); } accepted => { root.normalize-inputs(); } }
+                            Text { text: "Y"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
+                            MacInput { width: 60px; text <=> root.insp-y-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text); } accepted => { root.normalize-inputs(); } }
                         }
 
                         if root.insp-type != 0 : VerticalLayout {

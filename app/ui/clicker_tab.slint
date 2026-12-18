@@ -74,6 +74,7 @@ export component ClickerTab inherits VerticalLayout {
     callback toggle-clicker();
     callback toggle-hud();
     callback toggle-hud-widget(int);
+    callback tab-changed();
 
     VerticalLayout {
         vertical-stretch: 1;
@@ -167,7 +168,7 @@ export component ClickerTab inherits VerticalLayout {
             a: "Clicker";
             b: "Options & Bar";
             current: root.clicker-subtab;
-            select(i) => { root.clicker-subtab = i; }
+            select(i) => { if root.clicker-subtab != i { root.clicker-subtab = i; root.tab-changed(); } }
         }
 
         Rectangle {
