@@ -15,10 +15,10 @@
   </p>
 
   <br />
-  <a href="https://github.com/SanderNL10/Relay/raw/main/docs/trailer.mp4">
-    <img src="docs/trailer.gif" width="840" alt="Relay Auto Clicker & Macro trailer" />
+  <a href="https://github.com/SanderNL10/Relay/raw/main/app/assets/trailer.mp4">
+    <img src="app/assets/trailer.gif" width="840" alt="Relay Auto Clicker & Macro trailer" />
   </a>
-  <p><sub><a href="https://github.com/SanderNL10/Relay/raw/main/docs/trailer.mp4">Watch with sound (16 s, 1080p MP4)</a></sub></p>
+  <p><sub><a href="https://github.com/SanderNL10/Relay/raw/main/app/assets/trailer.mp4">Watch with sound (16 s, 1080p MP4)</a></sub></p>
 </div>
 
 ---
@@ -67,8 +67,7 @@ Every hotkey can be rebound directly in **Auto Clicker → Options & Bar**, **Ma
 ├── app/
 │   ├── src/          # Modular Rust engine (engine, overlay, ui_sync, callbacks_*, event_loop, sfx, updater)
 │   ├── ui/           # Modular Slint UI (theme, widgets, nav, floating_bar, clicker/macro/settings tabs)
-│   └── assets/       # Apple-style obsidian icons (relay.ico, relay_icon.png, logo.svg)
-├── docs/             # Release notes & 1080p trailer media
+│   └── assets/       # Apple-style obsidian icons and trailer media
 ├── build.bat         # Runs 17 tests and builds Relay.exe in repo root
 └── LICENSE           # Source-Available Non-Commercial License
 ```
