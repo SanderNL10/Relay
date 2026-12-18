@@ -1,4 +1,5 @@
 <div align="center">
+  <img src="app/assets/logo.svg" width="64" height="64" alt="Relay icon" />
   <h1>Relay Auto Clicker</h1>
   <p><strong>Free auto clicker and macro recorder for Windows 10 &amp; 11.</strong><br />
   Click up to 1000 times a second, at one spot or many, with one key (<code>F6</code>). Record or build macros in plain words.<br />

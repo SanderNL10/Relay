@@ -1,9 +1,11 @@
-v2.5.2 gives Relay a new icon: a white cursor on a fully black square, at every size. Everything from v2.5.1 is still here.
+v2.5.3 gives Relay a modern rounded cursor icon on a solid black background across the app, taskbar, and repository. Everything from v2.5.2 is still here.
 
-### New in v2.5.2
-- **New app icon:** a white cursor on a fully black square, sharp at every size from the taskbar to the desktop
-- **Icon files:** relay.ico is regenerated in 16, 24, 32, 48, 64 and 256 px with a solid black background; the window icon and logo.svg match
-- **Shorter name and new description:** the GitHub and SourceForge pages now say "Relay Auto Clicker" and explain what the app does
+### New in v2.5.3
+- **Modern cursor icon:** replaced the old pointer with a sleek, rounded white cursor on a solid black background
+- **All icon assets updated:** `relay.ico` (16, 24, 32, 48, 64, 256 px), `relay_icon.png` (256 px), `logo.svg`, and `social-preview.svg`
+
+### From v2.5.2
+- **Shorter name and new description:** the GitHub and SourceForge pages now say Relay Auto Clicker and explain what the app does
 
 ### From v2.5.1
 

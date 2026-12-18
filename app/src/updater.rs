@@ -52,7 +52,7 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry("New app icon", "A white cursor on a fully black square, sharp at every size from the taskbar to the desktop"),
+            entry("Modern cursor icon", "New rounded white cursor on a solid black background across the app, taskbar, tray and desktop"),
             entry("Easier macros", "Steps read like plain sentences (Press E, Click at, Wait after) and every button says what it does"),
             entry("Name your clicks", "Give a click step a name like Buy and it shows as Click \"Buy\" instead of coordinates"),
             entry("Clear repeat choices", "Repeat a macro a number of times, for some seconds, or until you stop it with the Play key"),
@@ -69,7 +69,7 @@ pub fn current_version_changelog() -> ChangelogNotes {
             entry("Neutral dark theme", "A pure neutral grey instead of the blue-grey, calmer for long sessions"),
         ],
         advanced: vec![
-            entry("Icon files", "relay.ico is regenerated in 16, 24, 32, 48, 64 and 256 px with a solid black background; the window icon and logo.svg match"),
+            entry("Icon files", "relay.ico (16, 24, 32, 48, 64, 256 px), relay_icon.png (256 px), logo.svg and social-preview.svg redrawn with the modern rounded cursor on solid black"),
             entry("Speed build", "Release builds use opt-level 3 instead of size-optimized code, so the software renderer and text layout run faster"),
             entry("Idle wake-ups", "The UI timer drops from 40 to 10 ticks a second while the window is hidden and nothing runs"),
             entry("Sound warm-up", "UI sounds are synthesized on a background thread at startup"),
