@@ -115,7 +115,7 @@ pub struct MacroPlayback {
 impl Default for MacroPlayback {
     fn default() -> Self {
         Self {
-            repeat_mode: 0,
+            repeat_mode: 1, // new macros run once; looping forever is an explicit choice
             loop_count: 1,
             duration_sec: 30,
             speed_multiplier: 1.0,
@@ -212,6 +212,10 @@ pub struct SafetyConfig {
     pub show_whats_new_after_update: bool,
     pub last_seen_version: String,
     pub windows_app_registered: bool,
+    /// UI animations and feedback effects.
+    pub effects: bool,
+    /// UI sounds (start, stop, picks, saves); never per click.
+    pub sounds: bool,
 }
 
 impl Default for SafetyConfig {
@@ -227,6 +231,8 @@ impl Default for SafetyConfig {
             show_whats_new_after_update: true,
             last_seen_version: String::new(),
             windows_app_registered: true,
+            effects: true,
+            sounds: true,
         }
     }
 }
@@ -341,19 +347,6 @@ pub struct LiveStats {
     pub actual_cps: f64,
     pub current_macro_step: i32,
     pub countdown_sec: u32,
-}
-
-impl LiveStats {
-    pub fn state_label(&self) -> &'static str {
-        match self.state {
-            STATE_COUNTDOWN => "Starting",
-            STATE_CLICKING => "Clicking",
-            STATE_BURST => "Quick burst",
-            STATE_RECORDING => "Recording",
-            STATE_PLAYING => "Playing",
-            _ => "Ready",
-        }
-    }
 }
 
 pub fn vk_to_name(vk: u32) -> String {

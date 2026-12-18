@@ -3,7 +3,7 @@ setlocal
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 
 pushd "%~dp0app"
-cargo test
+cargo test --profile release-fast
 if errorlevel 1 (
     popd
     exit /b 1
@@ -15,7 +15,8 @@ if errorlevel 1 (
 )
 popd
 
-copy /Y "%~dp0app\target\release\Relay.exe" "%~dp0Relay.exe" >nul
+if not exist "%~dp0dist" mkdir "%~dp0dist"
+copy /Y "%~dp0app\target\release\Relay.exe" "%~dp0dist\Relay.exe" >nul
 echo.
-echo [OK] Built pure Rust native Relay.exe in %~dp0
+echo [OK] Built dist\Relay.exe
 endlocal

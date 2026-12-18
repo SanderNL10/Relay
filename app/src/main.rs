@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod engine;
+mod overlay;
+mod sfx;
 mod storage;
 mod tray;
 mod types;
@@ -48,6 +50,9 @@ struct UiState {
     rebinding_slot: Option<u8>,
     pick_mode: PickMode,
     pick_armed: bool,
+    pick_placed: usize,
+    last_live_state: std::cell::Cell<u8>,
+    cps_hist: RefCell<(Vec<f32>, Option<Instant>)>,
     prev_keys: [bool; 256],
     windows: Vec<WindowInfo>,
     win_idx: usize,
@@ -56,6 +61,7 @@ struct UiState {
     clear_confirm_until: Option<Instant>,
     delete_preset_confirm: Option<(usize, Instant)>,
     pick_minimized: bool,
+    pick_overlay: Option<overlay::PickOverlay>,
     hud: Option<FloatingBarWindow>,
     test_pad_clicks: u32,
     test_pad_times: std::collections::VecDeque<Instant>,
@@ -91,6 +97,9 @@ impl UiState {
             rebinding_slot: None,
             pick_mode: PickMode::None,
             pick_armed: false,
+            pick_placed: 0,
+            last_live_state: std::cell::Cell::new(STATE_IDLE),
+            cps_hist: RefCell::new((Vec::new(), None)),
             prev_keys: [false; 256],
             windows: Vec::new(),
             win_idx: 0,
@@ -99,6 +108,7 @@ impl UiState {
             clear_confirm_until: None,
             delete_preset_confirm: None,
             pick_minimized: false,
+            pick_overlay: None,
             hud: None,
             test_pad_clicks: 0,
             test_pad_times: std::collections::VecDeque::with_capacity(64),
@@ -161,14 +171,13 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         ui.set_bench_rec_cps(0);
     } else if bench.done {
         ui.set_bench_btn_label("Speed test".into());
-        let ms = 1000.0 / bench.recommended_cps.max(1.0);
         ui.set_bench_status_text(
-            format!("Safe max: {:.0} clicks/s ({:.0} ms · smooth)", bench.recommended_cps, ms).into(),
+            format!("Safe max {:.0} clicks/s", bench.recommended_cps).into(),
         );
         ui.set_bench_rec_cps(bench.recommended_cps as i32);
     } else {
         ui.set_bench_btn_label("Speed test".into());
-        ui.set_bench_status_text("Find the fastest smooth speed for your PC".into());
+        ui.set_bench_status_text("Find your PC's max speed".into());
         ui.set_bench_rec_cps(0);
     }
 
@@ -228,7 +237,7 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     let mp_len = cl.multi_points.len();
     ui.set_multi_points_label(
         format!(
-            "{mp_len} {} (in order)",
+            "{mp_len} {}",
             if mp_len == 1 { "spot" } else { "spots" }
         )
         .into(),
@@ -267,7 +276,7 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     );
     ui.set_macro_header_meta(
         format!(
-            "{} {} · {}",
+            "{} {}, {}",
             doc.steps.len(),
             if doc.steps.len() == 1 { "step" } else { "steps" },
             dur_str,
@@ -308,12 +317,12 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
             let desc = match s.step_type {
                 0 => format!("Wait {} ms", s.delay_ms),
                 1 => format!(
-                    "{} click ({}, {})",
-                    ["Left", "Right", "Mid"][s.button.min(2) as usize],
+                    "{} at ({}, {})",
+                    ["Click", "Right-click", "Middle-click"][s.button.min(2) as usize],
                     s.x,
                     s.y
                 ),
-                2 => format_hotkey(s.vk_code, s.modifiers),
+                2 => format!("Press {}", format_hotkey(s.vk_code, s.modifiers)),
                 3 => format!("Type \"{}\"", s.text),
                 4 => format!("Scroll {}", s.scroll_delta),
                 _ => "Step".into(),
@@ -323,7 +332,7 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
             } else {
                 let mut m = Vec::new();
                 if s.repeat_count > 1 {
-                    m.push(format!("×{}", s.repeat_count));
+                    m.push(format!("{} times", s.repeat_count));
                 }
                 let eff_hold = if s.hold_ms > 0 { s.hold_ms } else { pb.default_key_hold_ms };
                 let eff_after = if s.delay_after_ms >= 0 {
@@ -331,9 +340,8 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
                 } else {
                     pb.default_step_delay_ms
                 };
-                m.push(format!("Hold {}ms", eff_hold));
-                m.push(format!("Next {}ms", eff_after));
-                m.join(" · ")
+                let _ = (eff_hold, eff_after); // shown in the step inspector, not in the row
+                m.join(" ")
             };
             StepRow {
                 enabled: s.enabled,
@@ -411,6 +419,9 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     ui.set_rebinding_slot(st.rebinding_slot.map(|v| v as i32).unwrap_or(-1));
     ui.set_minimize_to_tray(cfg.safety.minimize_to_tray);
     ui.set_corner_failsafe(cfg.safety.corner_flick_failsafe);
+    ui.global::<Fx>().set_on(cfg.safety.effects);
+    ui.set_sounds_on(cfg.safety.sounds);
+    sfx::set_enabled(cfg.safety.sounds);
     ui.set_target_window_set(cfg.safety.target_hwnd != 0);
     ui.set_target_window_title(
         if cfg.safety.target_title.is_empty() {
@@ -517,8 +528,81 @@ fn sync_update_ui(ui: &MainWindow, st: &UiState) {
     ui.set_changelog_items(ModelRc::new(VecModel::from(items)));
 }
 
+/// Overlay banner line and the spots to mark for a pick mode.
+fn pick_overlay_content(e: &Engine, mode: PickMode, placed: usize) -> (String, Vec<(i32, i32)>) {
+    let c = e.config.lock().unwrap();
+    let plural = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+    match mode {
+        PickMode::FixedClick if c.clicker.target_mode == 1 => (
+            "Spot set. Click to move it, Enter to finish".into(),
+            vec![(c.clicker.fixed_x, c.clicker.fixed_y)],
+        ),
+        PickMode::FixedClick => ("Click where Relay should click".into(), vec![]),
+        PickMode::MultiClick => {
+            let n = c.clicker.multi_points.len();
+            let line = if n == 0 { "Click to place spots".into() } else { format!("{}. Enter to finish", plural(n, "spot")) };
+            (line, c.clicker.multi_points.clone())
+        }
+        PickMode::MacroClick if placed > 0 => (format!("{} added. Enter to finish", plural(placed, "click")), vec![]),
+        PickMode::MacroClick => ("Click to add click steps".into(), vec![]),
+        _ => ("Click the new spot. Esc to cancel".into(), vec![]),
+    }
+}
+
+fn start_pick(u: &MainWindow, e: &Engine, s: &mut UiState, mode: PickMode) {
+    s.pick_mode = mode;
+    s.pick_armed = false;
+    s.pick_placed = 0;
+    s.pick_minimized = true;
+    u.window().set_minimized(true);
+    if s.pick_overlay.is_none() {
+        s.pick_overlay = overlay::PickOverlay::show();
+    }
+    refresh_pick_overlay(e, s);
+}
+
+fn refresh_pick_overlay(e: &Engine, s: &UiState) {
+    if let Some(o) = &s.pick_overlay {
+        let (title, spots) = pick_overlay_content(e, s.pick_mode, s.pick_placed);
+        o.update(&title, &spots);
+    }
+}
+
+fn end_pick(u: &MainWindow, s: &mut UiState) {
+    s.pick_mode = PickMode::None;
+    s.pick_armed = false;
+    s.pick_overlay = None;
+    if s.pick_minimized {
+        s.pick_minimized = false;
+        u.window().set_minimized(false);
+        let _ = u.show();
+    }
+}
+
+/// SVG path for the live speed card: 60 samples across, 0..peak scaled to 100 units high.
+fn cps_path(v: &[f32]) -> String {
+    if v.len() < 2 {
+        return String::new();
+    }
+    let peak = v.iter().copied().fold(1.0f32, f32::max);
+    let off = 60 - v.len();
+    v.iter()
+        .enumerate()
+        .map(|(i, c)| format!("{} {} {:.1}", if i == 0 { 'M' } else { 'L' }, off + i, 100.0 - c / peak * 90.0))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     let live = eng.live_stats();
+    let prev = st.last_live_state.replace(live.state);
+    if prev != live.state {
+        match (prev, live.state) {
+            (_, STATE_IDLE) => sfx::play(sfx::Sound::Stop),
+            (STATE_IDLE, _) => sfx::play(sfx::Sound::Start),
+            _ => {}
+        }
+    }
 
     if let Ok(bench) = eng.bench.lock() {
         if bench.running {
@@ -528,15 +612,6 @@ fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
         }
     }
 
-    ui.set_status_label(live.state_label().into());
-    let kind = match live.state {
-        STATE_CLICKING | STATE_PLAYING | STATE_BURST => 1,
-        STATE_RECORDING => 2,
-        STATE_COUNTDOWN => 3,
-        _ => 0,
-    };
-    ui.set_status_kind(kind);
-
     let click_active = matches!(live.state, STATE_COUNTDOWN | STATE_CLICKING | STATE_BURST);
     ui.set_clicker_running(click_active);
     ui.set_clicker_cta_label(if click_active { "Stop" } else { "Start" }.into());
@@ -544,9 +619,28 @@ fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     let top_stats = if live.state == STATE_COUNTDOWN {
         format!("Starting in {} s", live.countdown_sec)
     } else {
-        format!("{} clicks · {:.1}/s", live.click_count, live.actual_cps)
+        format!("{} clicks, {:.1}/s", live.click_count, live.actual_cps)
     };
     ui.set_clicker_footer_top(top_stats.into());
+    if click_active {
+        let mut h = st.cps_hist.borrow_mut();
+        let due = h.1.is_none_or(|t| t.elapsed() >= Duration::from_millis(250));
+        if due {
+            if h.1.is_none() {
+                h.0.clear();
+            }
+            h.0.push(live.actual_cps as f32);
+            let over = h.0.len().saturating_sub(60);
+            h.0.drain(..over);
+            h.1 = Some(Instant::now());
+            ui.set_cps_path(cps_path(&h.0).into());
+        }
+        ui.set_cps_now(format!("{:.1}", live.actual_cps).into());
+    } else {
+        // Keep the last run's graph; the next start begins a fresh one.
+        st.cps_hist.borrow_mut().1 = None;
+        ui.set_cps_now("0".into());
+    }
 
     let rec = live.state == STATE_RECORDING;
     let play = live.state == STATE_PLAYING;
@@ -557,21 +651,27 @@ fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
 
     if let Some(hud) = st.hud.as_ref() {
         let hud_cfg = eng.config.lock().unwrap().hud;
+        let kind = match live.state {
+            STATE_CLICKING | STATE_PLAYING | STATE_BURST => 1,
+            STATE_RECORDING => 2,
+            STATE_COUNTDOWN => 3,
+            _ => 0,
+        };
         hud.set_status_kind(kind);
         let metrics = if live.state == STATE_COUNTDOWN {
             format!("Starting in {} s", live.countdown_sec)
         } else if live.state == STATE_RECORDING {
             let n = eng.macro_doc.lock().map(|d| d.steps.len()).unwrap_or(0);
-            format!("Recording · {n} {}", if n == 1 { "step" } else { "steps" })
+            format!("Recording {n} {}", if n == 1 { "step" } else { "steps" })
         } else if live.state == STATE_PLAYING {
             let total = eng.macro_doc.lock().map(|d| d.steps.len()).unwrap_or(0);
             let cur = (live.current_macro_step + 1).max(1);
-            format!("Playing · {cur}/{total}")
+            format!("Playing {cur} of {total}")
         } else {
             match (hud_cfg.show_clicks, hud_cfg.show_cps) {
-                (true, true) => format!("{} clicks · {:.1} CPS", live.click_count, live.actual_cps),
+                (true, true) => format!("{} clicks, {:.1}/s", live.click_count, live.actual_cps),
                 (true, false) => format!("{} clicks", live.click_count),
-                (false, true) => format!("{:.1} CPS", live.actual_cps),
+                (false, true) => format!("{:.1}/s", live.actual_cps),
                 (false, false) => String::new(),
             }
         };
@@ -1042,29 +1142,23 @@ fn main() {
     }
     {
         let uw = ui.as_weak();
+        let e = eng.clone();
         let st = state.clone();
         ui.on_pick_fixed(move || {
             let mut s = st.borrow_mut();
-            s.pick_mode = PickMode::FixedClick;
-            s.pick_armed = false;
-            s.pick_minimized = true;
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, "Click your target spot on screen (Esc to cancel)");
-                u.window().set_minimized(true);
+                start_pick(&u, &e, &mut s, PickMode::FixedClick);
             }
         });
     }
     {
         let uw = ui.as_weak();
+        let e = eng.clone();
         let st = state.clone();
         ui.on_pick_multi(move || {
             let mut s = st.borrow_mut();
-            s.pick_mode = PickMode::MultiClick;
-            s.pick_armed = false;
-            s.pick_minimized = true;
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, "Click your target spot to add point (Esc to cancel)");
-                u.window().set_minimized(true);
+                start_pick(&u, &e, &mut s, PickMode::MultiClick);
             }
         });
     }
@@ -1356,15 +1450,12 @@ fn main() {
     }
     {
         let uw = ui.as_weak();
+        let e = eng.clone();
         let st = state.clone();
         ui.on_pick_macro_click(move || {
             let mut s = st.borrow_mut();
-            s.pick_mode = PickMode::MacroClick;
-            s.pick_armed = false;
-            s.pick_minimized = true;
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, "Click your target spot to add click step (Esc to cancel)");
-                u.window().set_minimized(true);
+                start_pick(&u, &e, &mut s, PickMode::MacroClick);
             }
         });
     }
@@ -1781,6 +1872,27 @@ fn main() {
             }
         });
     }
+    for (effects, cb) in [(true, 0), (false, 1)] {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        let handler = move || {
+            {
+                let mut c = e.config.lock().unwrap();
+                if effects {
+                    c.safety.effects = !c.safety.effects;
+                } else {
+                    c.safety.sounds = !c.safety.sounds;
+                }
+                storage::save_config(&c);
+            }
+            sfx::play(sfx::Sound::Tap);
+            if let Some(u) = uw.upgrade() {
+                sync_all(&u, &e, &st.borrow(), false);
+            }
+        };
+        if cb == 0 { ui.on_toggle_effects(handler) } else { ui.on_toggle_sounds(handler) }
+    }
     {
         let uw = ui.as_weak();
         let e = eng.clone();
@@ -1835,15 +1947,12 @@ fn main() {
     }
     {
         let uw = ui.as_weak();
+        let e = eng.clone();
         let st = state.clone();
         ui.on_pick_step_click(move || {
             let mut s = st.borrow_mut();
-            s.pick_mode = PickMode::EditStepClick;
-            s.pick_armed = false;
-            s.pick_minimized = true;
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, "Click your target spot to update step (Esc to cancel)");
-                u.window().set_minimized(true);
+                start_pick(&u, &e, &mut s, PickMode::EditStepClick);
             }
         });
     }
@@ -2254,12 +2363,13 @@ fn main() {
     }
 
     // Periodic timer (25ms): tray events, live stats, pulse animation, coordinate pick, key capture, toast
-    let timer = Timer::default();
+    let timer = Rc::new(Timer::default());
     {
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
         let tr = tray.clone();
+        let tw = Rc::downgrade(&timer);
         timer.start(TimerMode::Repeated, Duration::from_millis(25), move || {
             let Some(u) = uw.upgrade() else {
                 return;
@@ -2337,7 +2447,7 @@ fn main() {
                         s.update_busy = false;
                         match result {
                             Ok(Some(info)) => {
-                                s.update_status = format!("New release {} is ready on GitHub", info.tag);
+                                s.update_status = format!("{} is out", info.tag);
                                 let tag = info.tag.clone();
                                 s.update_available = Some(info);
                                 if manual {
@@ -2410,17 +2520,22 @@ fn main() {
                 }
             }
 
-            // 2. Coordinate picking
+            // 2. Coordinate picking: stays active for repeated picks until Enter, Esc or right-click.
             if s.pick_mode != PickMode::None {
-                if is_vk_down(0x1B) {
-                    s.pick_mode = PickMode::None;
-                    s.pick_armed = false;
-                    if s.pick_minimized {
-                        s.pick_minimized = false;
-                        u.window().set_minimized(false);
-                        let _ = u.show();
+                let finish = is_vk_down(0x1B) || is_vk_down(0x0D) || is_vk_down(0x02);
+                if finish {
+                    let (mode, placed) = (s.pick_mode, s.pick_placed);
+                    end_pick(&u, &mut s);
+                    if placed > 0 {
+                        sfx::play(sfx::Sound::Success);
                     }
-                    show_toast(&u, &mut s, "Coordinate pick cancelled");
+                    let msg = match (mode, placed) {
+                        (_, 0) => "Spot select closed".to_string(),
+                        (PickMode::FixedClick, _) => "Spot saved".to_string(),
+                        (_, n) => format!("Added {n} {}", if n == 1 { "spot" } else { "spots" }),
+                    };
+                    show_toast(&u, &mut s, msg);
+                    sync_all(&u, &e, &s, true);
                 } else {
                     let down = is_vk_down(0x01);
                     if !s.pick_armed {
@@ -2429,59 +2544,39 @@ fn main() {
                         }
                     } else if down {
                         let (px, py) = get_cursor_pos();
-                        if is_point_in_own_window(px, py) {
-                            s.pick_armed = false;
-                        } else {
-                            let mode = s.pick_mode;
-                            s.pick_mode = PickMode::None;
-                            s.pick_armed = false;
-                            if s.pick_minimized {
-                                s.pick_minimized = false;
-                                u.window().set_minimized(false);
-                                let _ = u.show();
-                            }
-                            match mode {
+                        s.pick_armed = false;
+                        // The overlay is our own window; without it, ignore clicks on Relay itself.
+                        if s.pick_overlay.is_some() || !is_point_in_own_window(px, py) {
+                            s.pick_placed += 1;
+                            sfx::play(sfx::Sound::Tap);
+                            match s.pick_mode {
                                 PickMode::FixedClick => {
-                                    {
-                                        let mut c = e.config.lock().unwrap();
-                                        c.clicker.target_mode = 1;
-                                        c.clicker.fixed_x = px;
-                                        c.clicker.fixed_y = py;
-                                        storage::save_config(&c);
-                                    }
-                                    show_toast(&u, &mut s, format!("Fixed target ({px}, {py})"));
-                                    sync_all(&u, &e, &s, true);
+                                    let mut c = e.config.lock().unwrap();
+                                    c.clicker.target_mode = 1;
+                                    c.clicker.fixed_x = px;
+                                    c.clicker.fixed_y = py;
+                                    storage::save_config(&c);
                                 }
                                 PickMode::MultiClick => {
-                                    let n = {
-                                        let mut c = e.config.lock().unwrap();
-                                        c.clicker.target_mode = 2;
-                                        c.clicker.multi_points.push((px, py));
-                                        storage::save_config(&c);
-                                        c.clicker.multi_points.len()
-                                    };
-                                    show_toast(&u, &mut s, format!("Added point #{n} ({px}, {py})"));
-                                    sync_all(&u, &e, &s, false);
+                                    let mut c = e.config.lock().unwrap();
+                                    c.clicker.target_mode = 2;
+                                    c.clicker.multi_points.push((px, py));
+                                    storage::save_config(&c);
                                 }
                                 PickMode::MacroClick => {
-                                    let idx = {
-                                        let mut d = e.macro_doc.lock().unwrap();
-                                        d.steps.push(MacroStep {
-                                            step_type: 1,
-                                            enabled: true,
-                                            button: 0,
-                                            x: px,
-                                            y: py,
-                                            delay_after_ms: -1,
-                                            repeat_count: 1,
-                                            ..Default::default()
-                                        });
-                                        storage::save_last_macro(&d);
-                                        d.steps.len() - 1
-                                    };
-                                    s.selected_step = Some(idx);
-                                    show_toast(&u, &mut s, format!("Added click ({px}, {py})"));
-                                    sync_all(&u, &e, &s, true);
+                                    let mut d = e.macro_doc.lock().unwrap();
+                                    d.steps.push(MacroStep {
+                                        step_type: 1,
+                                        enabled: true,
+                                        button: 0,
+                                        x: px,
+                                        y: py,
+                                        delay_after_ms: -1,
+                                        repeat_count: 1,
+                                        ..Default::default()
+                                    });
+                                    storage::save_last_macro(&d);
+                                    s.selected_step = Some(d.steps.len() - 1);
                                 }
                                 PickMode::EditStepClick => {
                                     if let Some(idx) = s.selected_step {
@@ -2492,11 +2587,14 @@ fn main() {
                                         }
                                         storage::save_last_macro(&d);
                                     }
+                                    // Moving one step is a single pick.
+                                    end_pick(&u, &mut s);
                                     show_toast(&u, &mut s, format!("Updated step click ({px}, {py})"));
                                     sync_all(&u, &e, &s, true);
                                 }
                                 PickMode::None => {}
                             }
+                            refresh_pick_overlay(&e, &s);
                         }
                     }
                 }
@@ -2608,6 +2706,14 @@ fn main() {
             } else if active || bench_running {
                 sync_live(&u, &e, &s);
             }
+
+            // Idle in the tray: wake 10x/s instead of 40x/s (tray clicks still feel instant).
+            let want = if active || bench_running || u.window().is_visible() { 25 } else { 100 };
+            if let Some(t) = tw.upgrade() {
+                if t.interval() != Duration::from_millis(want) {
+                    t.set_interval(Duration::from_millis(want));
+                }
+            }
         });
     }
 
@@ -2625,6 +2731,7 @@ fn main() {
 
     let _ = ui.show();
     apply_rounded_corners_to_own_windows();
+    sfx::warm();
     let _ = ui.run();
     if let Some(h) = state.borrow().hud.as_ref() {
         let _ = h.hide();
@@ -2695,7 +2802,10 @@ mod headless_ui_tests {
         use std::sync::atomic::AtomicUsize;
 
         let win = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
-        win.set_size(PhysicalSize::new(760, 672));
+        // RELAY_HEADLESS_SCALE=2 renders crisp 2x screenshots (trailer/README); layout stays 760x672 logical.
+        let hs: u32 = std::env::var("RELAY_HEADLESS_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+        let (hw, hh) = (760 * hs, 672 * hs);
+        win.set_size(PhysicalSize::new(hw, hh));
         let clock_ms = Rc::new(std::cell::Cell::new(0u64));
         let _ = slint::platform::set_platform(Box::new(HeadlessPlatform {
             window: win.clone(),
@@ -2719,6 +2829,8 @@ mod headless_ui_tests {
             b.threads = 12;
         }
         let ui = MainWindow::new().unwrap();
+        win.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: hs as f32 });
+        win.set_size(PhysicalSize::new(hw, hh));
         let mut st = UiState::new();
         st.selected_step = Some(0);
         sync_all(&ui, &eng, &st, true);
@@ -2769,7 +2881,7 @@ mod headless_ui_tests {
             });
         }
 
-        let mut buf = vec![Rgb8Pixel::default(); 760 * 672];
+        let mut buf = vec![Rgb8Pixel::default(); (hw * hh) as usize];
         let draw_into = |target: &mut [Rgb8Pixel], stride: usize| {
             // Advance headless animation clock past 150ms transitions so settled frame renders
             clock_ms.set(clock_ms.get() + 250);
@@ -2785,7 +2897,7 @@ mod headless_ui_tests {
         };
 
         // Initial layout pass so hit-testing geometry is computed
-        draw_into(&mut buf, 760);
+        draw_into(&mut buf, hw as usize);
 
         // Drag custom topbar from (300, 16) to (360, 40) and verify delta
         win.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(300.0, 16.0) });
@@ -2816,8 +2928,8 @@ mod headless_ui_tests {
         click_at(610.0, 72.0);
         assert_eq!(test_pad_hits.load(Ordering::Relaxed), 1, "Click Test Pad click did not fire");
 
-        // Click "Floating bar" switch in sidebar footer (x=136, y=644)
-        click_at(136.0, 644.0);
+        // Floating bar switch now lives in Settings > General; fire its callback directly.
+        ui.invoke_toggle_hud();
         assert_eq!(hud_toggles.load(Ordering::Relaxed), 1, "Floating bar switch click did not fire");
 
         // Click "Macro" sidebar row (x=86, y=98)
@@ -2827,7 +2939,7 @@ mod headless_ui_tests {
         // Click "Settings" sidebar row (x=86, y=138)
         click_at(86.0, 138.0);
         assert_eq!(ui.get_active_tab(), 2, "Settings sidebar click did not switch tab");
-        draw_into(&mut buf, 760);
+        draw_into(&mut buf, hw as usize);
 
         // On Settings -> General (subtab 0), click "Target window" dropdown button (x=420, y=268)
         assert_eq!(ui.get_settings_subtab(), 0);
@@ -2840,11 +2952,11 @@ mod headless_ui_tests {
             WindowItem { title: "Minecraft".into(), active: false },
         ])));
         ui.set_win_menu_open(true);
-        draw_into(&mut buf, 760);
+        draw_into(&mut buf, hw as usize);
         if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
             let p = std::path::PathBuf::from(&dir);
             let _ = std::fs::create_dir_all(&p);
-            save_rgb_bmp(&p.join("mac_08_win_dropdown.bmp"), 760, 672, &buf);
+            save_rgb_bmp(&p.join("mac_08_win_dropdown.bmp"), hw, hh, &buf);
         }
         click_at(400.0, 334.0);
         assert_eq!(*win_selected.lock().unwrap(), Some(0), "Target window dropdown item click did not fire");
@@ -2864,9 +2976,9 @@ mod headless_ui_tests {
         ui.set_update_available(true);
         ui.set_update_latest_tag("v2.4.0".into());
         ui.set_update_btn_label("Click to update (v2.4.0)".into());
-        ui.set_update_status_text("New release v2.4.0 is ready on GitHub".into());
+        ui.set_update_status_text("v2.4.0 is out".into());
         ui.set_settings_subtab(1);
-        draw_into(&mut buf, 760);
+        draw_into(&mut buf, hw as usize);
         click_at(280.0, 204.0);
         assert_eq!(update_actions.load(Ordering::Relaxed), 1, "Update button click did not fire");
         click_at(700.0, 588.0);
@@ -2874,14 +2986,14 @@ mod headless_ui_tests {
         if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
             let p = std::path::PathBuf::from(&dir);
             let _ = std::fs::create_dir_all(&p);
-            save_rgb_bmp(&p.join("mac_09_settings_updates.bmp"), 760, 672, &buf);
+            save_rgb_bmp(&p.join("mac_09_settings_updates.bmp"), hw, hh, &buf);
 
             // Render What's New modal in Advanced mode
             ui.set_changelog_detail_mode(1);
             sync_update_ui(&ui, &st);
             ui.set_whats_new_open(true);
-            draw_into(&mut buf, 760);
-            save_rgb_bmp(&p.join("mac_11_whats_new_modal.bmp"), 760, 672, &buf);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("mac_11_whats_new_modal.bmp"), hw, hh, &buf);
             ui.set_whats_new_open(false);
             ui.set_changelog_detail_mode(0);
             sync_update_ui(&ui, &st);
@@ -2892,7 +3004,7 @@ mod headless_ui_tests {
         // Test Floating Bar widget toggle inside Macro -> Controls & Bar (subtab 3)
         ui.set_active_tab(1);
         ui.set_macro_subtab(3);
-        draw_into(&mut buf, 760);
+        draw_into(&mut buf, hw as usize);
         click_at(226.0, 338.0);
         assert_eq!(hud_widget_toggles.load(Ordering::Relaxed), 1, "Floating bar widget toggle did not fire");
         ui.set_macro_subtab(0);
@@ -2912,42 +3024,40 @@ mod headless_ui_tests {
                 (2, "mac_03_settings.bmp"),
             ] {
                 ui.set_active_tab(tab);
-                draw_into(&mut buf, 760);
-                save_rgb_bmp(&p.join(name), 760, 672, &buf);
+                draw_into(&mut buf, hw as usize);
+                save_rgb_bmp(&p.join(name), hw, hh, &buf);
             }
             ui.set_active_tab(1);
             ui.set_macro_subtab(1);
-            draw_into(&mut buf, 760);
-            save_rgb_bmp(&p.join("mac_12_macro_playback.bmp"), 760, 672, &buf);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("mac_12_macro_playback.bmp"), hw, hh, &buf);
             ui.set_macro_subtab(2);
-            draw_into(&mut buf, 760);
-            save_rgb_bmp(&p.join("mac_13_macro_presets.bmp"), 760, 672, &buf);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("mac_13_macro_presets.bmp"), hw, hh, &buf);
             ui.set_macro_subtab(0);
 
             // 2. Live Clicker Running + ON green switch + Toast
             ui.set_active_tab(0);
-            ui.set_status_kind(1);
-            ui.set_status_label("Clicking".into());
             ui.set_clicker_running(true);
             ui.set_clicker_cta_label("Stop".into());
-            ui.set_clicker_footer_top("142 clicks · 49.8 CPS".into());
+            ui.set_clicker_footer_top("142 clicks, 49.8/s".into());
+            ui.set_cps_now("49.8".into());
+            ui.set_cps_path(cps_path(&[0.0, 30.0, 46.0, 49.0, 50.0, 49.5, 50.2, 49.8, 49.9, 50.0, 49.7, 49.8]).into());
             ui.set_click_humanize(true);
             ui.set_hud_enabled(true);
             ui.set_toast_text("Applied recommended 65 CPS".into());
-            draw_into(&mut buf, 760);
-            save_rgb_bmp(&p.join("mac_04_clicker_running.bmp"), 760, 672, &buf);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("mac_04_clicker_running.bmp"), hw, hh, &buf);
 
             // 3. Live Macro Recording + Freeze Warning
             ui.set_active_tab(1);
             ui.set_toast_text("".into());
-            ui.set_status_kind(2);
-            ui.set_status_label("Recording".into());
             ui.set_macro_recording(true);
             ui.set_macro_rec_label("Stop".into());
             ui.set_macro_freeze_warn(true);
             ui.set_capture_keys_active(true);
-            draw_into(&mut buf, 760);
-            save_rgb_bmp(&p.join("mac_05_macro_recording.bmp"), 760, 672, &buf);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("mac_05_macro_recording.bmp"), hw, hh, &buf);
         }
 
         // 4. FloatingBarWindow: always test click, drag_delta, and drag_end headless
@@ -2976,7 +3086,7 @@ mod headless_ui_tests {
         }
         let mut bar_buf = vec![Rgb8Pixel::default(); (bw * 44) as usize];
 
-        bar.set_metrics_text("11 clicks · 0.0 CPS".into());
+        bar.set_metrics_text("11 clicks, 0.0/s".into());
         draw_into(&mut bar_buf, bw as usize);
         if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
             let p = std::path::PathBuf::from(&dir);
@@ -3000,7 +3110,7 @@ mod headless_ui_tests {
 
         bar.set_status_kind(1);
         bar.set_is_running(true);
-        bar.set_metrics_text("142 clicks · 49.8 CPS".into());
+        bar.set_metrics_text("142 clicks, 49.8/s".into());
         draw_into(&mut bar_buf, bw as usize);
         if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
             let p = std::path::PathBuf::from(&dir);

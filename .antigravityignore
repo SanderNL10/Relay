@@ -1,0 +1,10 @@
+app/target/
+target/
+*.exe
+*.pdb
+brag-output/
+docs/*.mp4
+assets/**/*.png
+*.ico
+node_modules/
+.git/

@@ -37,28 +37,28 @@ export struct ChangelogItem {
 
 // Precision Graphite Palette (quiet tinted dark surfaces + crisp pure white active controls)
 global Mac {
-    out property <color> sidebar: #111215;
-    out property <color> window: #16171B;
-    out property <color> footer: #111215;
-    out property <color> group: #1C1E23;
-    out property <color> well: #121317;
+    out property <color> sidebar: #111111;
+    out property <color> window: #171717;
+    out property <color> footer: #111111;
+    out property <color> group: #1E1E1E;
+    out property <color> well: #131313;
 
     out property <color> seam: #FFFFFF0E;
     out property <color> group-border: #FFFFFF0E;
     out property <color> divider: #FFFFFF0A;
     out property <color> rim-top: #FFFFFF1A;
 
-    out property <color> btn-top: #252830;
-    out property <color> btn-bot: #252830;
-    out property <color> btn-hover-top: #2E323C;
-    out property <color> btn-hover-bot: #2E323C;
-    out property <color> btn-press: #1E2027;
-    out property <color> seg-thumb-top: #2E323C;
-    out property <color> seg-thumb-bot: #2E323C;
+    out property <color> btn-top: #282828;
+    out property <color> btn-bot: #282828;
+    out property <color> btn-hover-top: #323232;
+    out property <color> btn-hover-bot: #323232;
+    out property <color> btn-press: #202020;
+    out property <color> seg-thumb-top: #323232;
+    out property <color> seg-thumb-bot: #323232;
     out property <color> chip-active-bg: #FFFFFF1A;
     out property <color> chip-active-border: #FFFFFF52;
-    out property <color> sidebar-active: #1E2027;
-    out property <color> sidebar-hover: #181A20;
+    out property <color> sidebar-active: #212121;
+    out property <color> sidebar-hover: #1A1A1A;
 
     out property <color> blue: #FFFFFF;
     out property <color> blue-top: #FFFFFF;
@@ -72,14 +72,52 @@ global Mac {
     out property <color> amber: #F59E0B;
 
     out property <color> label: #FFFFFF;
-    out property <color> label-sec: #B6BAC6;
-    out property <color> label-ter: #828898;
+    out property <color> label-sec: #D2D4DB;
+    out property <color> label-ter: #A8ABB5;
 }
 
-component SectionLabel inherits Text {
-    font-size: 12.5px;
-    font-weight: 600;
-    color: Mac.label-sec;
+/// UI effects on/off (Settings > General). Every animation reads its duration from here.
+export global Fx {
+    in-out property <bool> on: true;
+}
+
+// Section heading: white title so sections read as structure, not loose grey text.
+component SectionLabel inherits HorizontalLayout {
+    in property <string> text;
+    in property <TextVerticalAlignment> vertical-alignment: center;
+    spacing: 8px;
+    // Never take a layout's spare height (that left an empty band under section titles).
+    vertical-stretch: 0;
+    max-height: 20px;
+    Text {
+        text: root.text;
+        font-size: 14px;
+        font-weight: 600;
+        color: Mac.label;
+        vertical-alignment: root.vertical-alignment;
+    }
+}
+
+// One changelog entry as a card: white title, readable detail.
+component ChangelogRow inherits Rectangle {
+    in property <string> label;
+    in property <string> detail;
+    border-radius: 8px;
+    background: Mac.group;
+    border-width: 1px;
+    border-color: Mac.group-border;
+    clip: true;
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 12px;
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            if root.label != "" : Text { text: root.label; font-size: 14px; font-weight: 600; color: #FFFFFF; }
+            Text { text: root.detail; font-size: 13px; font-weight: 400; color: #E4E6EB; wrap: word-wrap; }
+        }
+    }
 }
 
 component KbdCap inherits Rectangle {
@@ -100,8 +138,8 @@ component KbdCap inherits Rectangle {
         Text {
             text: root.keys;
             font-family: "Cascadia Mono";
-            font-size: 11px;
-            font-weight: 700;
+            font-size: 13px;
+            font-weight: 600;
             color: on-light ? #09090B : #FFFFFF;
             vertical-alignment: center;
             horizontal-alignment: center;
@@ -144,7 +182,7 @@ component MacBtn inherits Rectangle {
     in property <bool> align-left: false;
     in property <bool> chevron: false;
     in property <bool> disabled: false;
-    in property <length> font-sz: 12.5px;
+    in property <length> font-sz: 13px;
     in property <bool> mono: false;
     callback clicked();
 
@@ -161,7 +199,7 @@ component MacBtn inherits Rectangle {
     border-color: ghost ? (ta.has-hover ? (danger ? Mac.red.with-alpha(0.45) : #FFFFFF18) : transparent)
         : ta.has-hover ? #FFFFFF22
         : #FFFFFF10;
-    animate background, border-color, opacity { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate background, border-color, opacity { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     ta := TouchArea {
         enabled: !root.disabled;
@@ -204,8 +242,8 @@ component MacBtn inherits Rectangle {
                 height: 6px;
                 y: (parent.height - self.height) / 2;
                 border-radius: 3px;
-                background: root.chip-active ? #16A34A : Mac.label-ter;
-                animate background { duration: 160ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                background: root.chip-active ? #FFFFFF : Mac.label-ter;
+                animate background { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             }
 
             Text {
@@ -218,7 +256,7 @@ component MacBtn inherits Rectangle {
                     : (ghost && danger && ta.has-hover) ? Mac.red
                     : ghost ? (ta.has-hover ? #FFFFFF : Mac.label-sec)
                     : #FFFFFF;
-                animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -258,7 +296,7 @@ component MacInput inherits Rectangle {
     border-width: 1px;
     background: Mac.well;
     border-color: ti.has-focus ? #FFFFFF : #FFFFFF16;
-    animate border-color { duration: 120ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     if root.text == "" && !ti.has-focus : Text {
         x: 8px;
@@ -266,7 +304,7 @@ component MacInput inherits Rectangle {
         height: parent.height;
         text: root.placeholder;
         font-family: root.mono ? "Cascadia Mono" : "";
-        font-size: 12px;
+        font-size: 13px;
         font-weight: 600;
         color: Mac.label-ter;
         vertical-alignment: center;
@@ -279,7 +317,7 @@ component MacInput inherits Rectangle {
         height: parent.height;
         text <=> root.text;
         font-family: root.mono ? "Cascadia Mono" : "";
-        font-size: 12px;
+        font-size: 13px;
         font-weight: 600;
         color: #FFFFFF;
         vertical-alignment: center;
@@ -297,10 +335,10 @@ component MacSwitch inherits Rectangle {
     width: 38px;
     height: 22px;
     border-radius: 11px;
-    background: checked ? #FFFFFF : #222229;
+    background: checked ? #FFFFFF : #282828;
     border-width: 1px;
     border-color: checked ? #FFFFFF : #FFFFFF18;
-    animate background, border-color { duration: 140ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate background, border-color { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     TouchArea {
         mouse-cursor: pointer;
@@ -314,7 +352,7 @@ component MacSwitch inherits Rectangle {
         height: 16px;
         border-radius: 8px;
         background: checked ? #09090B : #7A7A86;
-        animate x, background { duration: 140ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate x, background { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
 }
 
@@ -346,7 +384,7 @@ component MacSegmented inherits Rectangle {
         height: root.height - 4px;
         border-radius: 5px;
         background: #FFFFFF;
-        animate x { duration: 190ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate x { duration: Fx.on ? 190ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
 
     // Segments placed at exact seg-w slots so text is always dead-center inside the pill
@@ -357,16 +395,16 @@ component MacSegmented inherits Rectangle {
         height: root.height - 4px;
         border-radius: 5px;
         background: (current != 0 && ta0.has-hover) ? #FFFFFF0C : transparent;
-        animate background { duration: 130ms; }
+        animate background { duration: Fx.on ? 130ms : 0ms; }
         ta0 := TouchArea { mouse-cursor: pointer; clicked => { root.select(0); } }
         Text {
             width: 100%;
             height: 100%;
             text: root.a;
-            font-size: 12px;
+            font-size: 13px;
             font-weight: current == 0 ? 700 : 600;
             color: current == 0 ? #09090B : (ta0.has-hover ? #FFFFFF : Mac.label-sec);
-            animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -379,7 +417,7 @@ component MacSegmented inherits Rectangle {
         height: root.height - 4px;
         border-radius: 5px;
         background: (current != 1 && ta1.has-hover) ? #FFFFFF0C : transparent;
-        animate background { duration: 130ms; }
+        animate background { duration: Fx.on ? 130ms : 0ms; }
         ta1 := TouchArea { mouse-cursor: pointer; clicked => { root.select(1); } }
         HorizontalLayout {
             width: 100%;
@@ -388,10 +426,10 @@ component MacSegmented inherits Rectangle {
             spacing: 5px;
             Text {
                 text: root.b;
-                font-size: 12px;
+                font-size: 13px;
                 font-weight: current == 1 ? 700 : 600;
                 color: current == 1 ? #09090B : (ta1.has-hover ? #FFFFFF : Mac.label-sec);
-                animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 vertical-alignment: center;
             }
             if root.b-badge != "" : Rectangle {
@@ -406,8 +444,8 @@ component MacSegmented inherits Rectangle {
                     Text {
                         text: root.b-badge;
                         font-family: "Cascadia Mono";
-                        font-size: 9.5px;
-                        font-weight: 700;
+                        font-size: 12px;
+                        font-weight: 600;
                         color: current == 1 ? #FFFFFF : #09090B;
                         vertical-alignment: center;
                         horizontal-alignment: center;
@@ -424,16 +462,16 @@ component MacSegmented inherits Rectangle {
         height: root.height - 4px;
         border-radius: 5px;
         background: (current != 2 && ta2.has-hover) ? #FFFFFF0C : transparent;
-        animate background { duration: 130ms; }
+        animate background { duration: Fx.on ? 130ms : 0ms; }
         ta2 := TouchArea { mouse-cursor: pointer; clicked => { root.select(2); } }
         Text {
             width: 100%;
             height: 100%;
             text: root.c;
-            font-size: 12px;
+            font-size: 13px;
             font-weight: current == 2 ? 700 : 600;
             color: current == 2 ? #09090B : (ta2.has-hover ? #FFFFFF : Mac.label-sec);
-            animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -446,7 +484,7 @@ component MacSegmented inherits Rectangle {
         height: root.height - 4px;
         border-radius: 5px;
         background: (current != 3 && ta3.has-hover) ? #FFFFFF0C : transparent;
-        animate background { duration: 130ms; }
+        animate background { duration: Fx.on ? 130ms : 0ms; }
         ta3 := TouchArea { mouse-cursor: pointer; clicked => { root.select(3); } }
         HorizontalLayout {
             width: 100%;
@@ -455,10 +493,10 @@ component MacSegmented inherits Rectangle {
             spacing: 5px;
             Text {
                 text: root.d;
-                font-size: 12px;
+                font-size: 13px;
                 font-weight: current == 3 ? 700 : 600;
                 color: current == 3 ? #09090B : (ta3.has-hover ? #FFFFFF : Mac.label-sec);
-                animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 vertical-alignment: center;
             }
             if root.d-badge != "" : Rectangle {
@@ -473,8 +511,8 @@ component MacSegmented inherits Rectangle {
                     Text {
                         text: root.d-badge;
                         font-family: "Cascadia Mono";
-                        font-size: 9.5px;
-                        font-weight: 700;
+                        font-size: 12px;
+                        font-weight: 600;
                         color: current == 3 ? #FFFFFF : #09090B;
                         vertical-alignment: center;
                         horizontal-alignment: center;
@@ -493,8 +531,8 @@ component SubTabPane inherits Rectangle {
     y: active ? 0px : 7px;
     opacity: active ? 1.0 : 0.0;
     visible: self.opacity > 0.01;
-    animate opacity { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    animate y { duration: 170ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate opacity { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 }
 
 component SidebarItem inherits Rectangle {
@@ -508,7 +546,7 @@ component SidebarItem inherits Rectangle {
     height: 36px;
     border-radius: 7px;
     background: active ? Mac.sidebar-active : (ta.has-hover ? Mac.sidebar-hover : transparent);
-    animate background { duration: 160ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate background { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -582,7 +620,7 @@ component SidebarItem inherits Rectangle {
                 font-size: 13px;
                 font-weight: active ? 700 : 600;
                 color: active ? #FFFFFF : (ta.has-hover ? #D4D4DC : Mac.label-sec);
-                animate color { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 vertical-alignment: center;
             }
         }
@@ -601,8 +639,8 @@ component SidebarItem inherits Rectangle {
                 Text {
                     text: root.badge;
                     font-family: "Cascadia Mono";
-                    font-size: 10.5px;
-                    font-weight: 700;
+                    font-size: 12px;
+                    font-weight: 600;
                     color: root.badge-accent ? #09090B : active ? #FFFFFF : Mac.label-sec;
                     vertical-alignment: center;
                     horizontal-alignment: center;
@@ -633,8 +671,7 @@ component FloatingBarEditor inherits MacGroup {
             height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
             VerticalLayout {
                 alignment: center;
-                Text { text: "Show floating bar"; font-size: 13px; font-weight: 600; color: Mac.label; }
-                Text { text: "Small bar that stays on top of games and apps"; font-size: 11px; font-weight: 500; color: Mac.label-sec; }
+                Text { text: "Show floating bar"; font-size: 14px; font-weight: 500; color: Mac.label; }
             }
             MacSwitch { y: (parent.height - self.height) / 2; checked: root.hud-enabled; toggled => { root.toggle-hud(); } }
         }
@@ -668,7 +705,6 @@ component FloatingBarEditor inherits MacGroup {
                     spacing: 10px;
                     alignment: start;
 
-                    Text { text: "Preview"; font-size: 11px; font-weight: 600; color: Mac.label-ter; vertical-alignment: center; }
 
                     Rectangle {
                         height: 24px;
@@ -683,35 +719,35 @@ component FloatingBarEditor inherits MacGroup {
                             spacing: 6px;
                             alignment: start;
 
-                            Text { text: "⋮⋮"; font-size: 10px; color: #FFFFFF66; vertical-alignment: center; }
+                            Text { text: "⋮⋮"; font-size: 12px; color: #FFFFFF66; vertical-alignment: center; }
                             if root.show-status : Rectangle { width: 6px; height: 6px; y: (parent.height - self.height) / 2; border-radius: 3px; background: Mac.green; }
                             if root.show-clicks || root.show-cps : Text {
-                                text: (root.show-clicks && root.show-cps) ? "142 · 20/s"
+                                text: (root.show-clicks && root.show-cps) ? "142 clicks"
                                     : root.show-clicks ? "142 clicks"
                                     : "20/s";
                                 font-family: "Cascadia Mono";
-                                font-size: 10px;
+                                font-size: 12px;
                                 font-weight: 600;
                                 color: Mac.label;
                                 vertical-alignment: center;
                             }
                             if root.show-clicker-btn : Rectangle {
                                 height: 16px; y: (parent.height - self.height) / 2; border-radius: 4px; background: #FFFFFF;
-                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Click " + root.hk-clicker; font-size: 10px; font-weight: 700; color: #09090B; vertical-alignment: center; } }
+                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Click " + root.hk-clicker; font-size: 12px; font-weight: 600; color: #09090B; vertical-alignment: center; } }
                             }
                             if root.show-play-btn : Rectangle {
                                 height: 16px; y: (parent.height - self.height) / 2; border-radius: 4px; background: Mac.btn-top;
-                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Play " + root.hk-play; font-size: 10px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; } }
+                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Play " + root.hk-play; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; } }
                             }
                             if root.show-rec-btn : Rectangle {
                                 height: 16px; y: (parent.height - self.height) / 2; border-radius: 4px; background: Mac.btn-top;
-                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Rec " + root.hk-record; font-size: 10px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; } }
+                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Rec " + root.hk-record; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; } }
                             }
                             if root.show-open-btn : Rectangle {
                                 height: 16px; y: (parent.height - self.height) / 2; border-radius: 4px; background: Mac.btn-top;
-                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Main"; font-size: 10px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; } }
+                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Main"; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; } }
                             }
-                            Text { text: "×"; font-size: 11px; color: Mac.label-sec; vertical-alignment: center; }
+                            Text { text: "×"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                         }
                     }
                 }
@@ -722,6 +758,7 @@ component FloatingBarEditor inherits MacGroup {
 
 export component MainWindow inherits Window {
     title: "Relay";
+    default-font-family: "Segoe UI";
     icon: @image-url("../assets/relay_icon.png");
     no-frame: true;
     width: 760px;
@@ -734,8 +771,7 @@ export component MainWindow inherits Window {
     in-out property <int> macro-subtab: 0; // 0=Steps, 1=Speed & Repeat, 2=Saved, 3=Controls & Bar
     in-out property <int> settings-subtab: 0; // 0=General, 1=Updates
     in-out property <bool> hud-enabled: false;
-    in-out property <string> status-label: "Idle";
-    in-out property <int> status-kind: 0;
+    in-out property <bool> macro-advanced: false; // shows fine-tuning fields in the macro builder
     in-out property <string> toast-text: "";
 
     // Clicker Properties
@@ -765,7 +801,10 @@ export component MainWindow inherits Window {
     in-out property <string> start-delay-text: "0";
     in-out property <bool> click-humanize: false;
     in-out property <bool> clicker-running: false;
-    in-out property <string> clicker-footer-top: "0 clicks · 0.0 CPS";
+    in-out property <string> clicker-footer-top: "0 clicks, 0.0/s";
+    // Live speed card: SVG path of the last ~15 s of clicks/s, and the current value.
+    in-out property <string> cps-path: "";
+    in-out property <string> cps-now: "0";
     in-out property <string> clicker-footer-sub: "Left · 10.0 CPS · Current cursor";
     in-out property <string> clicker-cta-label: "Start";
     in-out property <int> test-pad-clicks: 0;
@@ -914,6 +953,9 @@ export component MainWindow inherits Window {
     callback rebind-hotkey(int);
     callback toggle-tray();
     callback toggle-corner();
+    in-out property <bool> sounds-on: true;
+    callback toggle-effects();
+    callback toggle-sounds();
     callback cycle-target-window();
     callback open-window-picker();
     callback select-target-window(int);
@@ -982,7 +1024,7 @@ export component MainWindow inherits Window {
                         Text {
                             text: "Relay";
                             font-size: 13px;
-                            font-weight: 700;
+                            font-weight: 600;
                             color: Mac.label;
                             vertical-alignment: center;
                         }
@@ -994,7 +1036,7 @@ export component MainWindow inherits Window {
                             width: 40px;
                             height: 32px;
                             background: min-ta.pressed ? #FFFFFF18 : min-ta.has-hover ? #FFFFFF10 : transparent;
-                            animate background { duration: 100ms; }
+                            animate background { duration: Fx.on ? 100ms : 0ms; }
                             min-ta := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.window-minimize(); }
@@ -1012,7 +1054,7 @@ export component MainWindow inherits Window {
                             width: 40px;
                             height: 32px;
                             background: close-ta.pressed ? Mac.red-bot : close-ta.has-hover ? Mac.red : transparent;
-                            animate background { duration: 100ms; }
+                            animate background { duration: Fx.on ? 100ms : 0ms; }
                             close-ta := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.window-close(); }
@@ -1078,70 +1120,6 @@ export component MainWindow inherits Window {
                 }
 
                 Rectangle { vertical-stretch: 1; }
-
-                // Sidebar Status & Floating Bar Control
-                Rectangle {
-                    height: 1px;
-                    background: Mac.divider;
-                }
-
-                Rectangle { height: 4px; }
-
-                HorizontalLayout {
-                    height: 28px;
-                    padding-left: 8px;
-                    padding-right: 4px;
-                    spacing: 8px;
-                    alignment: start;
-
-                    Rectangle {
-                        width: 8px;
-                        height: 8px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 4px;
-                        background: status-kind == 1 ? Mac.green
-                            : status-kind == 2 ? Mac.red
-                            : status-kind == 3 ? Mac.amber
-                            : Mac.label-ter;
-                        animate background { duration: 200ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    }
-                    Text {
-                        text: root.status-label;
-                        font-size: 12px;
-                        font-weight: 600;
-                        color: status-kind == 0 ? Mac.label-sec : Mac.label;
-                        animate color { duration: 180ms; }
-                        vertical-alignment: center;
-                    }
-                }
-
-                Rectangle {
-                    height: 30px;
-                    border-radius: 6px;
-                    background: hud-row-ta.has-hover ? #FFFFFF08 : transparent;
-                    animate background { duration: 120ms; }
-                    hud-row-ta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.toggle-hud(); }
-                    }
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 4px;
-                        alignment: space-between;
-                        Text {
-                            text: "Floating bar";
-                            font-size: 12.5px;
-                            font-weight: 600;
-                            color: Mac.label;
-                            vertical-alignment: center;
-                        }
-                        MacSwitch {
-                            y: (parent.height - self.height) / 2;
-                            checked: root.hud-enabled;
-                            toggled => { root.toggle-hud(); }
-                        }
-                    }
-                }
             }
 
             // Smoothly sliding active tab indicator line (36px item + 4px spacing = 40px stride)
@@ -1152,7 +1130,7 @@ export component MainWindow inherits Window {
                 height: 16px;
                 border-radius: 1.25px;
                 background: #FFFFFF;
-                animate y { duration: 200ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                animate y { duration: Fx.on ? 200ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             }
         }
 
@@ -1195,12 +1173,6 @@ export component MainWindow inherits Window {
                                 font-weight: 600;
                                 color: Mac.label;
                             }
-                            Text {
-                                text: root.hero-cps + "/s  ·  " + root.hero-sub;
-                                font-size: 12px;
-                                font-weight: 400;
-                                color: Mac.label-sec;
-                            }
                         }
 
                         // Interactive Click Test Pad (safely test manual clicks or F6 auto clicker)
@@ -1208,10 +1180,10 @@ export component MainWindow inherits Window {
                             width: 244px;
                             height: 48px;
                             border-radius: 8px;
-                            background: root.test-pad-flash ? #FFFFFF28 : tpad-ta.pressed ? #FFFFFF20 : tpad-ta.has-hover ? #1F222A : Mac.well;
+                            background: root.test-pad-flash ? #FFFFFF28 : tpad-ta.pressed ? #FFFFFF20 : tpad-ta.has-hover ? #232323 : Mac.well;
                             border-width: 1px;
                             border-color: root.test-pad-flash ? #FFFFFFAA : tpad-ta.pressed ? #FFFFFF70 : (root.test-pad-clicks > 0 ? #FFFFFF22 : #FFFFFF12);
-                            animate background, border-color { duration: 90ms; easing: ease-out; }
+                            animate background, border-color { duration: Fx.on ? 90ms : 0ms; easing: ease-out; }
 
                             tpad-ta := TouchArea {
                                 mouse-cursor: pointer;
@@ -1228,18 +1200,17 @@ export component MainWindow inherits Window {
                                     alignment: center;
                                     spacing: 1px;
                                     Text {
-                                        text: root.test-pad-clicks == 0 ? "Click here to test" : (root.test-pad-clicks + " clicks · " + root.test-pad-cps + "/s");
+                                        text: root.test-pad-clicks == 0 ? "Click here to test" : (root.test-pad-clicks + " clicks, " + root.test-pad-cps + "/s");
                                         font-family: root.test-pad-clicks > 0 ? "Cascadia Mono" : "";
-                                        font-size: 12.5px;
+                                        font-size: 14px;
                                         font-weight: 600;
                                         color: root.test-pad-flash ? #FFFFFF : Mac.label;
                                     }
-                                    Text {
-                                        text: root.test-pad-clicks == 0 ? ("Try your speed or test " + root.hk-clicker)
-                                            : root.test-pad-ms != "" ? (root.test-pad-ms + " between clicks")
+                                    if root.test-pad-clicks > 0 : Text {
+                                        text: root.test-pad-ms != "" ? (root.test-pad-ms + " between clicks")
                                             : "Click again to measure ms";
                                         font-family: root.test-pad-ms != "" ? "Cascadia Mono" : "";
-                                        font-size: 11px;
+                                        font-size: 13px;
                                         color: root.test-pad-flash ? #EDEEF2 : Mac.label-sec;
                                     }
                                 }
@@ -1285,6 +1256,7 @@ export component MainWindow inherits Window {
                             VerticalLayout {
                                 width: parent.width;
                                 height: parent.height;
+                                alignment: start;
                                 spacing: 14px;
 
                         // Group 1: Click Speed
@@ -1298,15 +1270,15 @@ export component MainWindow inherits Window {
                                         padding-left: 14px;
                                         padding-right: 14px;
                                         alignment: space-between;
-                                        Text { text: "Click speed"; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                        Text { text: "Click speed"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                         HorizontalLayout {
                                             spacing: 6px;
                                             alignment: end;
                                             MacInput { width: 64px; y: (parent.height - self.height) / 2; text <=> root.cps-text; placeholder: "10.0"; accepted(v) => { root.set-cps(v); root.normalize-inputs(); } edited(v) => { root.set-cps(v); } }
-                                            Text { text: "clicks/s"; font-size: 12px; font-weight: 500; color: Mac.label-sec; vertical-alignment: center; }
-                                            Text { text: "="; font-size: 12px; color: Mac.label-ter; vertical-alignment: center; }
+                                            Text { text: "clicks/s"; font-size: 13px; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
+                                            Text { text: "="; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                                             MacInput { width: 64px; y: (parent.height - self.height) / 2; text <=> root.interval-ms-text; placeholder: "100"; accepted(v) => { root.set-interval-ms(v); root.normalize-inputs(); } edited(v) => { root.set-interval-ms(v); } }
-                                            Text { text: "ms apart"; font-size: 12px; font-weight: 500; color: Mac.label-sec; vertical-alignment: center; }
+                                            Text { text: "ms apart"; font-size: 13px; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
                                         }
                                     }
                                     MacDivider {}
@@ -1316,7 +1288,7 @@ export component MainWindow inherits Window {
                                         padding-left: 14px;
                                         padding-right: 14px;
                                         alignment: space-between;
-                                        Text { text: "Quick speeds"; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                        Text { text: "Quick speeds"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                         HorizontalLayout {
                                             spacing: 6px;
                                             alignment: end;
@@ -1338,8 +1310,8 @@ export component MainWindow inherits Window {
                                         VerticalLayout {
                                             alignment: center;
                                             spacing: 1px;
-                                            Text { text: "PC speed check"; font-size: 13px; font-weight: 600; color: Mac.label; }
-                                            Text { text: root.bench-status-text; font-size: 11.5px; font-weight: 500; color: Mac.label-sec; overflow: elide; }
+                                            Text { text: "PC speed check"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                                            Text { text: root.bench-status-text; font-size: 13px; font-weight: 500; color: Mac.label-sec; overflow: elide; }
                                         }
                                         HorizontalLayout {
                                             spacing: 6px;
@@ -1374,7 +1346,7 @@ export component MainWindow inherits Window {
                                         padding-left: 14px;
                                         padding-right: 14px;
                                         alignment: space-between;
-                                        Text { text: "Mouse button"; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                        Text { text: "Mouse button"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                         MacSegmented { width: 244px; y: (parent.height - self.height) / 2; a: "Left"; b: "Right"; c: "Middle"; current: root.click-btn; select(i) => { root.set-click-btn(i); } }
                                     }
                                     MacDivider {}
@@ -1384,7 +1356,7 @@ export component MainWindow inherits Window {
                                         padding-left: 14px;
                                         padding-right: 14px;
                                         alignment: space-between;
-                                        Text { text: "Click type"; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                        Text { text: "Click type"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                         MacSegmented { width: 244px; y: (parent.height - self.height) / 2; a: "Single"; b: "Double"; c: "Hold"; current: root.click-act; select(i) => { root.set-click-act(i); } }
                                     }
                                     MacDivider {}
@@ -1394,7 +1366,7 @@ export component MainWindow inherits Window {
                                         padding-left: 14px;
                                         padding-right: 14px;
                                         alignment: space-between;
-                                        Text { text: "Where to click"; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                        Text { text: "Where to click"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                         MacSegmented { width: 244px; y: (parent.height - self.height) / 2; a: "My mouse"; b: "One spot"; c: "Multi-spot"; current: root.click-target-mode; select(i) => { root.set-click-target-mode(i); } }
                                     }
 
@@ -1403,13 +1375,13 @@ export component MainWindow inherits Window {
                                         padding-left: 14px;
                                         padding-right: 14px;
                                         alignment: space-between;
-                                        Text { text: "Screen spot"; font-size: 12px; font-weight: 500; color: Mac.label-sec; vertical-alignment: center; }
+                                        Text { text: "Screen spot"; font-size: 13px; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
                                         HorizontalLayout {
                                             spacing: 8px;
                                             MacBtn { width: 76px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: "Pick spot"; clicked => { root.pick-fixed(); } }
-                                            Text { text: "X"; font-size: 12px; color: Mac.label-ter; vertical-alignment: center; }
+                                            Text { text: "X"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                                             MacInput { width: 58px; y: (parent.height - self.height) / 2; text <=> root.fixed-x-text; edited(v) => { root.set-fixed-x(v); } }
-                                            Text { text: "Y"; font-size: 12px; color: Mac.label-ter; vertical-alignment: center; }
+                                            Text { text: "Y"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                                             MacInput { width: 58px; y: (parent.height - self.height) / 2; text <=> root.fixed-y-text; edited(v) => { root.set-fixed-y(v); } }
                                         }
                                     }
@@ -1426,13 +1398,13 @@ export component MainWindow inherits Window {
                                                 Text {
                                                     text: root.multi-points-label;
                                                     font-family: "Cascadia Mono";
-                                                    font-size: 11px;
+                                                    font-size: 13px;
                                                     font-weight: 600;
                                                     color: Mac.label-sec;
                                                     vertical-alignment: center;
                                                 }
-                                                MacBtn { width: 74px; height: 24px; compact: true; font-sz: 11.5px; y: (parent.height - self.height) / 2; text: "+ Add spot"; clicked => { root.pick-multi(); } }
-                                                MacBtn { width: 48px; height: 24px; compact: true; ghost: true; font-sz: 11.5px; y: (parent.height - self.height) / 2; text: "Clear"; clicked => { root.clear-multi(); } }
+                                                MacBtn { width: 96px; height: 24px; compact: true; font-sz: 13px; y: (parent.height - self.height) / 2; text: "+ Add spot"; clicked => { root.pick-multi(); } }
+                                                MacBtn { width: 48px; height: 24px; compact: true; ghost: true; font-sz: 13px; y: (parent.height - self.height) / 2; text: "Clear"; clicked => { root.clear-multi(); } }
                                                 Rectangle {
                                                     horizontal-stretch: 1;
                                                     height: 24px;
@@ -1449,7 +1421,7 @@ export component MainWindow inherits Window {
                                                                 padding-left: 8px;
                                                                 padding-right: 4px;
                                                                 spacing: 4px;
-                                                                Text { text: pt.label; font-family: "Cascadia Mono"; font-size: 11px; color: Mac.label; vertical-alignment: center; }
+                                                                Text { text: pt.label; font-family: "Cascadia Mono"; font-size: 13px; color: Mac.label; vertical-alignment: center; }
                                                                 Rectangle {
                                                                     width: 20px;
                                                                     height: 20px;
@@ -1457,13 +1429,52 @@ export component MainWindow inherits Window {
                                                                     border-radius: 4px;
                                                                     background: mrm-ta.has-hover ? Mac.red.with-alpha(0.22) : transparent;
                                                                     mrm-ta := TouchArea { mouse-cursor: pointer; clicked => { root.remove-multi(idx); } }
-                                                                    Text { text: "×"; font-size: 12px; color: mrm-ta.has-hover ? Mac.red : Mac.label-sec; horizontal-alignment: center; vertical-alignment: center; }
+                                                                    Text { text: "×"; font-size: 13px; color: mrm-ta.has-hover ? Mac.red : Mac.label-sec; horizontal-alignment: center; vertical-alignment: center; }
                                                                 }
                                                             }
                                                         }
                                                     }
                                                 }
                                             }
+                                        }
+                                    }
+                                }
+                            }
+
+                            MacGroup {
+                                height: 60px;
+                                HorizontalLayout {
+                                    padding: 10px;
+                                    padding-left: 14px;
+                                    spacing: 14px;
+                                    VerticalLayout {
+                                        width: 92px;
+                                        alignment: center;
+                                        Text { text: root.cps-now; font-size: 20px; font-weight: 600; color: Mac.label; }
+                                        Text { text: "clicks/s live"; font-size: 12px; color: Mac.label-sec; }
+                                    }
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        border-radius: 8px;
+                                        background: Mac.well;
+                                        clip: true;
+                                        if root.cps-path == "" : Text {
+                                            text: "Start the clicker to see its speed live";
+                                            font-size: 13px;
+                                            color: Mac.label-sec;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        if root.cps-path != "" : Path {
+                                            x: 6px; y: 5px;
+                                            width: parent.width - 12px;
+                                            height: parent.height - 10px;
+                                            viewbox-width: 59;
+                                            viewbox-height: 100;
+                                            commands: root.cps-path;
+                                            stroke: root.clicker-running ? #FFFFFF : Mac.label-ter;
+                                            stroke-width: 2px;
+                                            fill: transparent;
                                         }
                                     }
                                 }
@@ -1493,18 +1504,18 @@ export component MainWindow inherits Window {
                                         padding-left: 14px;
                                         padding-right: 14px;
                                         alignment: space-between;
-                                        Text { text: "Stop after"; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                        Text { text: "Stop after"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                         HorizontalLayout {
                                             spacing: 6px;
                                             if root.click-rep-mode == 1 : HorizontalLayout {
                                                 spacing: 4px;
                                                 MacInput { width: 56px; y: (parent.height - self.height) / 2; text <=> root.click-rep-count; edited(v) => { root.set-click-rep-count(v); } }
-                                                Text { text: "clicks"; font-size: 11px; color: Mac.label-sec; vertical-alignment: center; }
+                                                Text { text: "clicks"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                             }
                                             if root.click-rep-mode == 2 : HorizontalLayout {
                                                 spacing: 4px;
                                                 MacInput { width: 56px; y: (parent.height - self.height) / 2; text <=> root.click-rep-sec; edited(v) => { root.set-click-rep-sec(v); } }
-                                                Text { text: "sec"; font-size: 11px; color: Mac.label-sec; vertical-alignment: center; }
+                                                Text { text: "sec"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                             }
                                             MacSegmented { width: 228px; y: (parent.height - self.height) / 2; a: "Never"; b: "Count"; c: "Timer"; current: root.click-rep-mode; select(i) => { root.set-click-rep-mode(i); } }
                                         }
@@ -1515,13 +1526,13 @@ export component MainWindow inherits Window {
                                         padding-left: 14px;
                                         padding-right: 14px;
                                         alignment: space-between;
-                                        Text { text: "Hotkey style"; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                        Text { text: "Hotkey style"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                         HorizontalLayout {
                                             spacing: 6px;
                                             if root.click-trig-mode == 2 : HorizontalLayout {
                                                 spacing: 4px;
                                                 MacInput { width: 50px; y: (parent.height - self.height) / 2; text <=> root.burst-count-text; placeholder: "10"; edited(v) => { root.set-burst-count(v); } }
-                                                Text { text: "clicks"; font-size: 11px; color: Mac.label-sec; vertical-alignment: center; }
+                                                Text { text: "clicks"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                             }
                                             MacSegmented { width: 228px; y: (parent.height - self.height) / 2; a: "On / Off"; b: "Hold key"; c: "Burst"; current: root.click-trig-mode; select(i) => { root.set-click-trig-mode(i); } }
                                         }
@@ -1534,19 +1545,19 @@ export component MainWindow inherits Window {
                                         alignment: space-between;
                                         HorizontalLayout {
                                             spacing: 6px;
-                                            Text { text: "Start delay"; font-size: 12.5px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                            Text { text: "Start delay"; font-size: 14px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
                                             MacInput { width: 42px; y: (parent.height - self.height) / 2; text <=> root.start-delay-text; edited(v) => { root.set-start-delay(v); } }
-                                            Text { text: "s"; font-size: 11px; color: Mac.label-sec; vertical-alignment: center; }
+                                            Text { text: "s"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                         }
                                         HorizontalLayout {
                                             spacing: 6px;
-                                            Text { text: "Max speed"; font-size: 12.5px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                            Text { text: "Max speed"; font-size: 14px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
                                             MacInput { width: 50px; y: (parent.height - self.height) / 2; text <=> root.speed-cap-text; placeholder: "Off"; edited(v) => { root.set-speed-cap(v); } }
-                                            Text { text: "/s"; font-size: 11px; color: Mac.label-sec; vertical-alignment: center; }
+                                            Text { text: "/s"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                         }
                                         HorizontalLayout {
                                             spacing: 8px;
-                                            Text { text: "Natural pace"; font-size: 12.5px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                            Text { text: "Natural pace"; font-size: 14px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
                                             MacSwitch { y: (parent.height - self.height) / 2; checked: root.click-humanize; toggled => { root.toggle-click-humanize(); } }
                                         }
                                     }
@@ -1556,7 +1567,7 @@ export component MainWindow inherits Window {
                                         padding-left: 14px;
                                         padding-right: 14px;
                                         alignment: space-between;
-                                        Text { text: "Start / Stop hotkey"; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                        Text { text: "Start / Stop hotkey"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                         MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 0 ? "Press key" : root.hk-clicker; selected: root.rebinding-slot == 0; clicked => { root.rebind-hotkey(0); } }
                                     }
                                 }
@@ -1605,11 +1616,16 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 8px;
                                 alignment: start;
-                                Text { text: root.clicker-footer-top; font-size: 13px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                                Text { text: "Stop all"; font-size: 11px; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
-                                KbdCap { keys: root.hk-stop; }
+                                Rectangle {
+                                    width: fstat.preferred-width + 20px; height: 26px;
+                                    border-radius: 7px;
+                                    background: root.clicker-running ? #FFFFFF14 : #FFFFFF0A;
+                                    border-width: 1px;
+                                    border-color: root.clicker-running ? #FFFFFF33 : #FFFFFF14;
+                                    animate background, border-color { duration: Fx.on ? 150ms : 0ms; }
+                                    fstat := Text { text: root.clicker-footer-top; font-size: 14px; font-weight: 600; color: Mac.label; }
+                                }
                             }
-                            Text { text: root.clicker-footer-sub; font-size: 11px; font-weight: 400; color: Mac.label-sec; }
                         }
                         MacBtn {
                             width: 140px;
@@ -1652,11 +1668,15 @@ export component MainWindow inherits Window {
                                 HorizontalLayout {
                                     padding-left: 7px;
                                     padding-right: 7px;
-                                    Text { text: root.active-preset-label; font-size: 11px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                                    Text { text: root.active-preset-label; font-size: 13px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                 }
                             }
                         }
-                        Text { text: root.macro-header-meta; font-size: 12px; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
+                        Rectangle {
+                            width: mmeta.preferred-width + 20px; height: 26px; y: (parent.height - self.height) / 2;
+                            border-radius: 7px; background: #FFFFFF0A; border-width: 1px; border-color: #FFFFFF14;
+                            mmeta := Text { text: root.macro-header-meta; font-size: 13px; font-weight: 600; color: Mac.label; }
+                        }
                     }
 
                     // Sub-navigation: Steps | Speed & Repeat | Saved | Controls & Bar
@@ -1665,7 +1685,7 @@ export component MainWindow inherits Window {
                         a: "Steps";
                         b: "Speed & Repeat";
                         c: "Saved";
-                        d: "Controls & Bar";
+                        d: "Hotkeys & Bar";
                         current: root.macro-subtab;
                         select(i) => { root.macro-subtab = i; }
                     }
@@ -1686,10 +1706,10 @@ export component MainWindow inherits Window {
 
                             HorizontalLayout {
                                 spacing: 6px;
+                                MacBtn { width: 92px; height: 26px; compact: true; font-sz: 12px; text: "+ Click"; clicked => { root.pick-macro-click(); } }
                                 MacBtn { width: 88px; height: 26px; compact: true; font-sz: 12px; text: root.capture-keys-active ? "Press a key" : "+ Key"; chip-active: root.capture-keys-active; clicked => { root.toggle-capture-keys(); } }
-                                MacBtn { width: 68px; height: 26px; compact: true; font-sz: 12px; text: "+ Click"; clicked => { root.pick-macro-click(); } }
                                 MacBtn { width: 64px; height: 26px; compact: true; font-sz: 12px; text: "+ Wait"; clicked => { root.add-macro-wait(); } }
-                                MacBtn { width: 64px; height: 26px; compact: true; font-sz: 12px; text: "+ Type"; clicked => { root.add-macro-text(); } }
+                                MacBtn { width: 64px; height: 26px; compact: true; font-sz: 12px; text: "+ Text"; clicked => { root.add-macro-text(); } }
                                 Rectangle { horizontal-stretch: 1; }
                                 MacBtn { width: root.clear-macro-armed ? 74px : 54px; height: 26px; compact: true; ghost: !root.clear-macro-armed; danger: true; running: root.clear-macro-armed; font-sz: 12px; text: root.clear-macro-armed ? "Confirm?" : "Clear"; clicked => { root.clear-macro(); } }
                             }
@@ -1721,15 +1741,15 @@ export component MainWindow inherits Window {
                                         Close {}
                                     }
                                     Text {
-                                        text: "1. Press Record (" + root.hk-record + ")   ·   2. Do your actions   ·   3. Press Play (" + root.hk-play + ")";
-                                        font-size: 12px;
+                                        text: "Press " + root.hk-record + " to record";
+                                        font-size: 13px;
                                         font-weight: 500;
                                         color: Mac.label-sec;
                                         horizontal-alignment: center;
                                     }
                                     Text {
-                                        text: "Or build steps manually with the buttons above";
-                                        font-size: 11px;
+                                        text: "Or add steps above: click spots (pick several in a row), keys, waits or text";
+                                        font-size: 13px;
                                         color: Mac.label-ter;
                                         horizontal-alignment: center;
                                     }
@@ -1752,7 +1772,7 @@ export component MainWindow inherits Window {
                                                 : row.selected ? #FFFFFF1A
                                                 : (rta.has-hover ? #FFFFFF0C : transparent);
                                             opacity: row.enabled ? 1.0 : 0.45;
-                                            animate background, border-color, opacity { duration: 140ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                            animate background, border-color, opacity { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
                                             rta := TouchArea {
                                                 mouse-cursor: pointer;
@@ -1772,10 +1792,10 @@ export component MainWindow inherits Window {
                                                     border-width: 1px;
                                                     border-color: row.enabled ? #FFFFFF : #FFFFFF28;
                                                     TouchArea { mouse-cursor: pointer; clicked => { root.toggle-step-enabled(i); } }
-                                                    if row.enabled : Text { text: "✓"; font-size: 10px; font-weight: 700; color: #09090B; horizontal-alignment: center; vertical-alignment: center; }
+                                                    if row.enabled : Text { text: "✓"; font-size: 12px; font-weight: 600; color: #09090B; horizontal-alignment: center; vertical-alignment: center; }
                                                 }
 
-                                                Text { width: 28px; text: row.index-label; font-size: 11.5px; font-weight: 600; color: Mac.label-ter; vertical-alignment: center; }
+                                                Text { width: 28px; text: row.index-label; font-size: 13px; font-weight: 600; color: Mac.label-ter; vertical-alignment: center; }
 
                                                 Rectangle {
                                                     width: 18px;
@@ -1834,7 +1854,7 @@ export component MainWindow inherits Window {
                                                 }
 
                                                 Text { horizontal-stretch: 1; text: row.desc; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; overflow: elide; }
-                                                if row.meta != "" : Text { text: row.meta; font-size: 11.5px; font-weight: 600; color: Mac.label-sec; vertical-alignment: center; }
+                                                if row.meta != "" : Text { text: row.meta; font-size: 13px; font-weight: 600; color: Mac.label-sec; vertical-alignment: center; }
 
                                                 MacBtn { width: 22px; height: 22px; compact: true; ghost: true; disabled: i == 0; font-sz: 12px; y: (parent.height - self.height) / 2; text: "↑"; clicked => { root.move-step-up(i); } }
                                                 MacBtn { width: 22px; height: 22px; compact: true; ghost: true; disabled: i == root.macro-steps.length - 1; font-sz: 12px; y: (parent.height - self.height) / 2; text: "↓"; clicked => { root.move-step-down(i); } }
@@ -1848,7 +1868,7 @@ export component MainWindow inherits Window {
                             if !root.inspector-open && root.macro-steps.length > 0 : Text {
                                 height: 22px;
                                 text: "Click any step above to edit it";
-                                font-size: 11.5px;
+                                font-size: 13px;
                                 font-weight: 400;
                                 color: Mac.label-ter;
                                 horizontal-alignment: center;
@@ -1865,26 +1885,26 @@ export component MainWindow inherits Window {
 
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        Text { text: root.insp-title; font-size: 12.5px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                        Text { text: root.insp-title; font-size: 14px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
 
                                         if root.insp-type == 0 : HorizontalLayout {
                                             spacing: 6px;
-                                            Text { text: "Wait"; font-size: 12px; color: Mac.label-sec; vertical-alignment: center; }
+                                            Text { text: "Wait"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                             MacInput { width: 72px; text <=> root.insp-delay-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text); } accepted => { root.normalize-inputs(); } }
-                                            Text { text: "ms"; font-size: 12px; color: Mac.label-sec; vertical-alignment: center; }
+                                            Text { text: "ms"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                         }
                                         if root.insp-type == 1 : HorizontalLayout {
                                             spacing: 6px;
                                             MacBtn { width: 58px; height: 26px; compact: true; text: root.insp-btn-label; clicked => { root.cycle-step-btn(); } }
                                             MacBtn { width: 70px; height: 26px; compact: true; text: "Pick spot"; clicked => { root.pick-step-click(); } }
-                                            Text { text: "X"; font-size: 12px; color: Mac.label-ter; vertical-alignment: center; }
+                                            Text { text: "X"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                                             MacInput { width: 54px; text <=> root.insp-x-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text); } }
-                                            Text { text: "Y"; font-size: 12px; color: Mac.label-ter; vertical-alignment: center; }
+                                            Text { text: "Y"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                                             MacInput { width: 54px; text <=> root.insp-y-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text); } }
                                         }
                                         if root.insp-type == 2 : HorizontalLayout {
                                             spacing: 6px;
-                                            Text { text: "Key"; font-size: 12px; color: Mac.label-sec; vertical-alignment: center; }
+                                            Text { text: "Key"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                             MacBtn {
                                                 width: 100px; height: 26px; compact: true; mono: true;
                                                 text: root.insp-key-listening ? "Press key" : root.insp-key-label;
@@ -1900,35 +1920,36 @@ export component MainWindow inherits Window {
                                         }
 
                                         Rectangle { horizontal-stretch: 1; }
-                                        MacBtn { width: 50px; height: 26px; compact: true; font-sz: 11.5px; text: "Copy"; clicked => { root.duplicate-selected-step(); } }
-                                        MacBtn { width: 52px; height: 26px; compact: true; font-sz: 11.5px; text: "Done"; clicked => { root.close-inspector(); } }
+                                        if root.insp-type != 0 && root.insp-type != 3 : MacBtn { width: 54px; height: 26px; compact: true; ghost: true; font-sz: 13px; text: root.macro-advanced ? "Less" : "More"; clicked => { root.macro-advanced = !root.macro-advanced; } }
+                                        MacBtn { width: 50px; height: 26px; compact: true; font-sz: 13px; text: "Copy"; clicked => { root.duplicate-selected-step(); } }
+                                        MacBtn { width: 52px; height: 26px; compact: true; font-sz: 13px; text: "Done"; clicked => { root.close-inspector(); } }
                                     }
 
                                     if root.insp-type != 0 : VerticalLayout {
                                         spacing: 6px;
-                                        if root.insp-type != 3 : HorizontalLayout {
+                                        if root.insp-type != 3 && root.macro-advanced : HorizontalLayout {
                                             spacing: 6px;
-                                            Text { width: 70px; text: "Hold down"; font-size: 11.5px; font-weight: 500; color: Mac.label-sec; vertical-alignment: center; }
+                                            Text { width: 70px; text: "Hold down"; font-size: 13px; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
                                             MacInput { width: 64px; text <=> root.insp-hold-text; placeholder: "Auto (" + root.insp-hold-placeholder + ")"; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text); } accepted => { root.normalize-inputs(); } }
-                                            Text { text: "ms"; font-size: 11.5px; color: Mac.label-sec; vertical-alignment: center; }
-                                            MacBtn { width: 38px; height: 22px; compact: true; mono: true; font-sz: 11px; y: (parent.height - self.height) / 2; text: "25"; selected: root.insp-hold-text == "25"; clicked => { root.set-step-hold-preset(25); } }
-                                            MacBtn { width: 42px; height: 22px; compact: true; mono: true; font-sz: 11px; y: (parent.height - self.height) / 2; text: "100"; selected: root.insp-hold-text == "100"; clicked => { root.set-step-hold-preset(100); } }
-                                            MacBtn { width: 42px; height: 22px; compact: true; mono: true; font-sz: 11px; y: (parent.height - self.height) / 2; text: "500"; selected: root.insp-hold-text == "500"; clicked => { root.set-step-hold-preset(500); } }
-                                            MacBtn { width: 36px; height: 22px; compact: true; mono: true; font-sz: 11px; y: (parent.height - self.height) / 2; text: "1s"; selected: root.insp-hold-text == "1000"; clicked => { root.set-step-hold-preset(1000); } }
-                                            MacBtn { width: 36px; height: 22px; compact: true; mono: true; font-sz: 11px; y: (parent.height - self.height) / 2; text: "2s"; selected: root.insp-hold-text == "2000"; clicked => { root.set-step-hold-preset(2000); } }
+                                            Text { text: "ms"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
+                                            MacBtn { width: 38px; height: 22px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "25"; selected: root.insp-hold-text == "25"; clicked => { root.set-step-hold-preset(25); } }
+                                            MacBtn { width: 42px; height: 22px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "100"; selected: root.insp-hold-text == "100"; clicked => { root.set-step-hold-preset(100); } }
+                                            MacBtn { width: 42px; height: 22px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "500"; selected: root.insp-hold-text == "500"; clicked => { root.set-step-hold-preset(500); } }
+                                            MacBtn { width: 36px; height: 22px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "1s"; selected: root.insp-hold-text == "1000"; clicked => { root.set-step-hold-preset(1000); } }
+                                            MacBtn { width: 36px; height: 22px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "2s"; selected: root.insp-hold-text == "2000"; clicked => { root.set-step-hold-preset(2000); } }
                                             Rectangle { horizontal-stretch: 1; }
-                                            Text { text: "Times"; font-size: 11.5px; font-weight: 500; color: Mac.label-sec; vertical-alignment: center; }
+                                            Text { text: "Times"; font-size: 13px; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
                                             MacInput { width: 44px; text <=> root.insp-repeat-text; placeholder: "1"; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text); } accepted => { root.normalize-inputs(); } }
                                         }
                                         HorizontalLayout {
                                             spacing: 6px;
-                                            Text { width: 70px; text: "Pause after"; font-size: 11.5px; font-weight: 500; color: Mac.label-sec; vertical-alignment: center; }
-                                            MacInput { width: 64px; text <=> root.insp-after-text; placeholder: "Auto (" + root.insp-after-placeholder + ")"; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text); } accepted => { root.normalize-inputs(); } }
-                                            Text { text: "ms"; font-size: 11.5px; color: Mac.label-sec; vertical-alignment: center; }
-                                            MacBtn { width: 34px; height: 22px; compact: true; mono: true; font-sz: 11px; y: (parent.height - self.height) / 2; text: "0"; selected: root.insp-after-text == "0"; clicked => { root.set-step-after-preset(0); } }
-                                            MacBtn { width: 38px; height: 22px; compact: true; mono: true; font-sz: 11px; y: (parent.height - self.height) / 2; text: "50"; selected: root.insp-after-text == "50"; clicked => { root.set-step-after-preset(50); } }
-                                            MacBtn { width: 42px; height: 22px; compact: true; mono: true; font-sz: 11px; y: (parent.height - self.height) / 2; text: "250"; selected: root.insp-after-text == "250"; clicked => { root.set-step-after-preset(250); } }
-                                            MacBtn { width: 36px; height: 22px; compact: true; mono: true; font-sz: 11px; y: (parent.height - self.height) / 2; text: "1s"; selected: root.insp-after-text == "1000"; clicked => { root.set-step-after-preset(1000); } }
+                                            Text { width: 70px; text: "Wait after"; font-size: 13px; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
+                                            MacInput { width: 64px; text <=> root.insp-after-text; placeholder: root.insp-after-placeholder; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text); } accepted => { root.normalize-inputs(); } }
+                                            Text { text: "ms"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
+                                            MacBtn { width: 34px; height: 22px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "0"; selected: root.insp-after-text == "0"; clicked => { root.set-step-after-preset(0); } }
+                                            MacBtn { width: 38px; height: 22px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "50"; selected: root.insp-after-text == "50"; clicked => { root.set-step-after-preset(50); } }
+                                            MacBtn { width: 42px; height: 22px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "250"; selected: root.insp-after-text == "250"; clicked => { root.set-step-after-preset(250); } }
+                                            MacBtn { width: 36px; height: 22px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "1s"; selected: root.insp-after-text == "1000"; clicked => { root.set-step-after-preset(1000); } }
                                             Rectangle { horizontal-stretch: 1; }
                                         }
                                     }
@@ -1965,12 +1986,12 @@ export component MainWindow inherits Window {
                                             if root.macro-rep-mode == 1 : HorizontalLayout {
                                                 spacing: 4px;
                                                 MacInput { width: 52px; y: (parent.height - self.height) / 2; text <=> root.macro-loop-count; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
-                                                Text { text: "×"; font-family: "Cascadia Mono"; font-size: 11.5px; color: Mac.label-sec; vertical-alignment: center; }
+                                                Text { text: "×"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                             }
                                             if root.macro-rep-mode == 2 : HorizontalLayout {
                                                 spacing: 4px;
                                                 MacInput { width: 52px; y: (parent.height - self.height) / 2; text <=> root.macro-dur-sec; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
-                                                Text { text: "s"; font-family: "Cascadia Mono"; font-size: 11.5px; color: Mac.label-sec; vertical-alignment: center; }
+                                                Text { text: "s"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                             }
                                         }
                                     }
@@ -1980,12 +2001,11 @@ export component MainWindow inherits Window {
                                         VerticalLayout {
                                             alignment: center;
                                             Text { text: "Playback speed"; font-size: 13px; font-weight: 500; color: Mac.label; }
-                                            Text { text: "Play faster or slower (1.0× = normal speed)"; font-size: 11px; color: Mac.label-sec; }
                                         }
                                         HorizontalLayout {
                                             spacing: 6px;
                                             MacInput { width: 58px; y: (parent.height - self.height) / 2; text <=> root.macro-speed; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
-                                            Text { text: "×"; font-family: "Cascadia Mono"; font-size: 12px; color: Mac.label-sec; vertical-alignment: center; }
+                                            Text { text: "×"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                         }
                                     }
                                     MacDivider {}
@@ -1994,7 +2014,6 @@ export component MainWindow inherits Window {
                                         VerticalLayout {
                                             alignment: center;
                                             Text { text: "Natural timing"; font-size: 13px; font-weight: 500; color: Mac.label; }
-                                            Text { text: "Add small random delays so it feels less robotic"; font-size: 11px; color: Mac.label-sec; }
                                         }
                                         MacSwitch { y: (parent.height - self.height) / 2; checked: root.macro-humanize; toggled => { root.toggle-macro-humanize(); } }
                                     }
@@ -2004,32 +2023,32 @@ export component MainWindow inherits Window {
 
                         VerticalLayout {
                             spacing: 8px;
-                            SectionLabel { text: "Default pauses & safety"; }
+                            SectionLabel { text: "Pauses"; }
                             MacGroup {
                                 VerticalLayout {
                                     padding: 14px;
                                     spacing: 12px;
 
-                                    HorizontalLayout {
+                                    if root.macro-advanced : HorizontalLayout {
                                         spacing: 10px;
                                         VerticalLayout {
                                             horizontal-stretch: 1; spacing: 4px;
-                                            Text { text: "Step pause (ms)"; font-size: 11.5px; font-weight: 500; color: Mac.label-sec; }
+                                            Text { text: "Step pause (ms)"; font-size: 13px; font-weight: 400; color: Mac.label-sec; }
                                             MacInput { text <=> root.macro-step-gap; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } }
                                         }
                                         VerticalLayout {
                                             horizontal-stretch: 1; spacing: 4px;
-                                            Text { text: "Key press (ms)"; font-size: 11.5px; font-weight: 500; color: Mac.label-sec; }
+                                            Text { text: "Key press (ms)"; font-size: 13px; font-weight: 400; color: Mac.label-sec; }
                                             MacInput { text <=> root.macro-key-hold; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } }
                                         }
                                         VerticalLayout {
                                             horizontal-stretch: 1; spacing: 4px;
-                                            Text { text: "Loop pause (ms)"; font-size: 11.5px; font-weight: 500; color: Mac.label-sec; }
+                                            Text { text: "Loop pause (ms)"; font-size: 13px; font-weight: 400; color: Mac.label-sec; }
                                             MacInput { text <=> root.macro-loop-gap; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } }
                                         }
                                         VerticalLayout {
                                             horizontal-stretch: 1; spacing: 4px;
-                                            Text { text: "Safety pause (ms)"; font-size: 11.5px; font-weight: 500; color: Mac.label-sec; }
+                                            Text { text: "Safety pause (ms)"; font-size: 13px; font-weight: 400; color: Mac.label-sec; }
                                             MacInput { text <=> root.macro-floor; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } }
                                         }
                                     }
@@ -2037,11 +2056,13 @@ export component MainWindow inherits Window {
                                     HorizontalLayout {
                                         spacing: 6px;
                                         alignment: start;
-                                        Text { text: "Quick pause (ms)"; font-size: 11.5px; font-weight: 500; color: Mac.label-sec; vertical-alignment: center; }
-                                        MacBtn { width: 42px; height: 24px; compact: true; mono: true; font-sz: 11.5px; text: "15"; selected: root.macro-gap-preset == 15; clicked => { root.set-macro-gap-preset(15); } }
-                                        MacBtn { width: 42px; height: 24px; compact: true; mono: true; font-sz: 11.5px; text: "50"; selected: root.macro-gap-preset == 50; clicked => { root.set-macro-gap-preset(50); } }
-                                        MacBtn { width: 46px; height: 24px; compact: true; mono: true; font-sz: 11.5px; text: "120"; selected: root.macro-gap-preset == 120; clicked => { root.set-macro-gap-preset(120); } }
-                                        MacBtn { width: 46px; height: 24px; compact: true; mono: true; font-sz: 11.5px; text: "300"; selected: root.macro-gap-preset == 300; clicked => { root.set-macro-gap-preset(300); } }
+                                        Text { text: "Quick pause (ms)"; font-size: 13px; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
+                                        MacBtn { width: 42px; height: 24px; compact: true; mono: true; font-sz: 13px; text: "15"; selected: root.macro-gap-preset == 15; clicked => { root.set-macro-gap-preset(15); } }
+                                        MacBtn { width: 42px; height: 24px; compact: true; mono: true; font-sz: 13px; text: "50"; selected: root.macro-gap-preset == 50; clicked => { root.set-macro-gap-preset(50); } }
+                                        MacBtn { width: 46px; height: 24px; compact: true; mono: true; font-sz: 13px; text: "120"; selected: root.macro-gap-preset == 120; clicked => { root.set-macro-gap-preset(120); } }
+                                        MacBtn { width: 46px; height: 24px; compact: true; mono: true; font-sz: 13px; text: "300"; selected: root.macro-gap-preset == 300; clicked => { root.set-macro-gap-preset(300); } }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        MacBtn { width: 88px; height: 24px; compact: true; ghost: true; font-sz: 13px; text: root.macro-advanced ? "Hide advanced" : "Advanced"; clicked => { root.macro-advanced = !root.macro-advanced; } }
                                     }
                                 }
                             }
@@ -2058,7 +2079,6 @@ export component MainWindow inherits Window {
                                 HorizontalLayout {
                                     alignment: space-between;
                                     SectionLabel { text: "Run preview"; vertical-alignment: center; }
-                                    Text { text: root.macro-header-meta; font-family: "Cascadia Mono"; font-size: 11px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                 }
 
                                 Rectangle {
@@ -2084,22 +2104,22 @@ export component MainWindow inherits Window {
                                         HorizontalLayout {
                                             spacing: 5px;
                                             Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 2px; background: Mac.blue; }
-                                            Text { text: "Action"; font-size: 11px; color: Mac.label-sec; vertical-alignment: center; }
+                                            Text { text: "Action"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                         }
                                         HorizontalLayout {
                                             spacing: 5px;
                                             Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 2px; background: #FFFFFF28; }
-                                            Text { text: "Step pause"; font-size: 11px; color: Mac.label-sec; vertical-alignment: center; }
+                                            Text { text: "Between steps"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                         }
                                         HorizontalLayout {
                                             spacing: 5px;
                                             Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 2px; background: Mac.label-ter; }
-                                            Text { text: "Loop pause"; font-size: 11px; color: Mac.label-sec; vertical-alignment: center; }
+                                            Text { text: "Before repeating"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                         }
                                     }
                                     if root.macro-freeze-warn : Text {
                                         text: "Safety pause is 0 ms — set 5+ ms to avoid freezing";
-                                        font-size: 11px;
+                                        font-size: 13px;
                                         font-weight: 600;
                                         color: Mac.amber;
                                         vertical-alignment: center;
@@ -2140,7 +2160,7 @@ export component MainWindow inherits Window {
                                 HorizontalLayout {
                                     alignment: space-between;
                                     SectionLabel { text: "Saved macros"; vertical-alignment: center; }
-                                    MacBtn { width: 92px; height: 24px; compact: true; ghost: true; font-sz: 11.5px; text: "Start fresh"; clicked => { root.load-macro(-1); root.macro-subtab = 0; } }
+                                    MacBtn { width: 92px; height: 24px; compact: true; ghost: true; font-sz: 13px; text: "New macro"; clicked => { root.load-macro(-1); root.macro-subtab = 0; } }
                                 }
 
                                 Rectangle {
@@ -2151,7 +2171,7 @@ export component MainWindow inherits Window {
 
                                     if root.saved-macros.length == 0 : Text {
                                         text: "No saved macros yet — name your macro above and click Save";
-                                        font-size: 12px;
+                                        font-size: 13px;
                                         color: Mac.label-sec;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
@@ -2167,7 +2187,7 @@ export component MainWindow inherits Window {
                                                 height: 36px;
                                                 border-radius: 6px;
                                                 background: m.active ? #FFFFFF : (pta.has-hover ? #FFFFFF0E : transparent);
-                                                animate background { duration: 120ms; }
+                                                animate background { duration: Fx.on ? 120ms : 0ms; }
                                                 HorizontalLayout {
                                                     padding-left: 10px;
                                                     padding-right: 6px;
@@ -2182,8 +2202,14 @@ export component MainWindow inherits Window {
                                                         HorizontalLayout {
                                                             spacing: 8px;
                                                             Text { horizontal-stretch: 1; text: m.name; font-size: 13px; font-weight: m.active ? 700 : 600; color: m.active ? #09090B : Mac.label; vertical-alignment: center; overflow: elide; }
-                                                            Text { text: m.meta; font-family: "Cascadia Mono"; font-size: 11px; font-weight: 600; color: m.active ? #3F3F46 : Mac.label-sec; vertical-alignment: center; }
+                                                            Text { text: m.meta; font-size: 13px; font-weight: 600; color: m.active ? #3F3F46 : Mac.label-sec; vertical-alignment: center; }
                                                         }
+                                                    }
+                                                    MacBtn {
+                                                        width: 56px; height: 24px; compact: true; font-sz: 12px;
+                                                        y: (parent.height - self.height) / 2;
+                                                        text: "Open";
+                                                        clicked => { root.load-macro(idx); root.macro-subtab = 0; }
                                                     }
                                                     Rectangle {
                                                         width: 24px;
@@ -2191,9 +2217,9 @@ export component MainWindow inherits Window {
                                                         y: (parent.height - self.height) / 2;
                                                         border-radius: 5px;
                                                         background: pdta.pressed ? Mac.red.with-alpha(0.35) : pdta.has-hover ? Mac.red.with-alpha(0.22) : transparent;
-                                                        animate background { duration: 120ms; }
+                                                        animate background { duration: Fx.on ? 120ms : 0ms; }
                                                         pdta := TouchArea { mouse-cursor: pointer; clicked => { root.delete-saved-macro(idx); } }
-                                                        Text { text: "×"; font-size: 13px; font-weight: 700; color: pdta.has-hover ? Mac.red : (m.active ? #3F3F46 : Mac.label-sec); horizontal-alignment: center; vertical-alignment: center; }
+                                                        Text { text: "×"; font-size: 13px; font-weight: 600; color: pdta.has-hover ? Mac.red : (m.active ? #3F3F46 : Mac.label-sec); horizontal-alignment: center; vertical-alignment: center; }
                                                     }
                                                 }
                                             }
@@ -2221,13 +2247,13 @@ export component MainWindow inherits Window {
                                 VerticalLayout {
                                     HorizontalLayout {
                                         height: 42px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                                        Text { text: "Record / Stop Macro"; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                        Text { text: "Record / Stop Macro"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                         MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 1 ? "Press key" : root.hk-record; selected: root.rebinding-slot == 1; clicked => { root.rebind-hotkey(1); } }
                                     }
                                     MacDivider {}
                                     HorizontalLayout {
                                         height: 42px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                                        Text { text: "Play / Stop Macro"; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                        Text { text: "Play / Stop Macro"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                         MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 2 ? "Press key" : root.hk-play; selected: root.rebinding-slot == 2; clicked => { root.rebind-hotkey(2); } }
                                     }
                                 }
@@ -2276,11 +2302,7 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 8px;
                                 alignment: start;
-                                Text { text: root.macro-footer-top; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; overflow: elide; }
-                                Text { text: "Stop"; font-size: 11.5px; font-weight: 500; color: Mac.label-sec; vertical-alignment: center; }
-                                KbdCap { keys: root.hk-stop; }
                             }
-                            Text { text: root.macro-footer-sub; font-size: 11.5px; font-weight: 500; color: Mac.label-sec; overflow: elide; }
                         }
                         HorizontalLayout {
                             spacing: 8px;
@@ -2304,7 +2326,6 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     alignment: space-between;
                     Text { text: "Settings"; font-size: 18px; font-weight: 600; color: Mac.label; }
-                    Text { text: "Relay " + root.app-version; font-size: 12px; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
                 }
 
                 // Sub-navigation: General | Updates
@@ -2312,7 +2333,7 @@ export component MainWindow inherits Window {
                     height: 28px;
                     a: "General";
                     b: "Updates";
-                    b-badge: (root.update-available && root.update-notify-enabled) ? "+1" : "";
+                    b-badge: "";
                     current: root.settings-subtab;
                     select(i) => {
                         root.settings-subtab = i;
@@ -2335,32 +2356,30 @@ export component MainWindow inherits Window {
 
                     VerticalLayout {
                         spacing: 8px;
-                        SectionLabel { text: "Safety & window"; }
+                        SectionLabel { text: "Safety"; }
                         MacGroup {
                             VerticalLayout {
                                 HorizontalLayout {
                                     height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                                     VerticalLayout {
                                         alignment: center;
-                                        Text { text: "Keep running when closed"; font-size: 13px; font-weight: 600; color: Mac.label; }
-                                        Text { text: "Hide Relay in the taskbar corner instead of quitting"; font-size: 11px; font-weight: 500; color: Mac.label-sec; }
+                                        Text { text: "Corner emergency stop"; font-size: 14px; font-weight: 500; color: Mac.label; }
                                     }
-                                    MacSwitch { y: (parent.height - self.height) / 2; checked: root.minimize-to-tray; toggled => { root.toggle-tray(); } }
+                                    MacSwitch { y: (parent.height - self.height) / 2; checked: root.corner-failsafe; toggled => { root.toggle-corner(); } }
                                 }
                                 MacDivider {}
                                 HorizontalLayout {
                                     height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                                     VerticalLayout {
                                         alignment: center;
-                                        Text { text: "Corner emergency stop"; font-size: 13px; font-weight: 600; color: Mac.label; }
-                                        Text { text: "Move your mouse to the top-left corner to stop instantly"; font-size: 11px; font-weight: 500; color: Mac.label-sec; }
+                                        Text { text: "Emergency Stop All"; font-size: 14px; font-weight: 500; color: Mac.label; }
                                     }
-                                    MacSwitch { y: (parent.height - self.height) / 2; checked: root.corner-failsafe; toggled => { root.toggle-corner(); } }
+                                    MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 3 ? "Press key" : root.hk-stop; selected: root.rebinding-slot == 3; clicked => { root.rebind-hotkey(3); } }
                                 }
                                 MacDivider {}
                                 HorizontalLayout {
                                     height: 44px; padding-left: 14px; padding-right: 14px; spacing: 8px;
-                                    Text { text: "Target window"; font-size: 13px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                    Text { text: "Target window"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                     MacBtn { horizontal-stretch: 1; height: 26px; y: (parent.height - self.height) / 2; align-left: true; chevron: true; selected: root.win-menu-open; text: root.target-window-title; clicked => { root.open-window-picker(); } }
                                     if root.target-window-set : MacBtn { width: 52px; height: 26px; compact: true; ghost: true; y: (parent.height - self.height) / 2; text: "Clear"; clicked => { root.clear-target-window(); } }
                                     MacBtn { width: 68px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: "Refresh"; clicked => { root.refresh-windows(); } }
@@ -2369,24 +2388,35 @@ export component MainWindow inherits Window {
                                 Rectangle {
                                     height: 44px;
                                     opacity: root.target-window-set ? 1.0 : 0.48;
-                                    animate opacity { duration: 150ms; }
+                                    animate opacity { duration: Fx.on ? 150ms : 0ms; }
                                     HorizontalLayout {
                                         padding-left: 14px; padding-right: 14px; alignment: space-between;
                                         VerticalLayout {
                                             alignment: center;
-                                            Text { text: "Run in background"; font-size: 13px; font-weight: 600; color: Mac.label; }
-                                            Text { text: "Click inside the chosen window while you use other apps"; font-size: 11px; font-weight: 500; color: Mac.label-sec; }
+                                            Text { text: "Run in background"; font-size: 14px; font-weight: 500; color: Mac.label; }
                                         }
                                         MacSwitch { y: (parent.height - self.height) / 2; checked: root.bg-mode; toggled => { root.toggle-bg-mode(); } }
                                     }
+                                }
+                            }
+                        }
+                        SectionLabel { text: "Window"; }
+                        MacGroup {
+                            VerticalLayout {
+                                HorizontalLayout {
+                                    height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Text { text: "Keep running when closed"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                                    }
+                                    MacSwitch { y: (parent.height - self.height) / 2; checked: root.minimize-to-tray; toggled => { root.toggle-tray(); } }
                                 }
                                 MacDivider {}
                                 HorizontalLayout {
                                     height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                                     VerticalLayout {
                                         alignment: center;
-                                        Text { text: "Show in Start Menu & Search"; font-size: 13px; font-weight: 600; color: Mac.label; }
-                                        Text { text: "Let you open Relay directly from Windows Search"; font-size: 11px; font-weight: 500; color: Mac.label-sec; }
+                                        Text { text: "Show in Start Menu & Search"; font-size: 14px; font-weight: 500; color: Mac.label; }
                                     }
                                     MacSwitch { y: (parent.height - self.height) / 2; checked: root.windows-app-registered; toggled => { root.toggle-windows-app(); } }
                                 }
@@ -2395,10 +2425,31 @@ export component MainWindow inherits Window {
                                     height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                                     VerticalLayout {
                                         alignment: center;
-                                        Text { text: "Emergency Stop All"; font-size: 13px; font-weight: 600; color: Mac.label; }
-                                        Text { text: "Global shortcut to stop clicking & macros immediately"; font-size: 11px; font-weight: 500; color: Mac.label-sec; }
+                                        Text { text: "Floating bar"; font-size: 14px; font-weight: 500; color: Mac.label; }
                                     }
-                                    MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 3 ? "Press key" : root.hk-stop; selected: root.rebinding-slot == 3; clicked => { root.rebind-hotkey(3); } }
+                                    MacSwitch { y: (parent.height - self.height) / 2; checked: root.hud-enabled; toggled => { root.toggle-hud(); } }
+                                }
+                            }
+                        }
+                        SectionLabel { text: "Feel"; }
+                        MacGroup {
+                            VerticalLayout {
+                                HorizontalLayout {
+                                    height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Text { text: "Effects"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                                    }
+                                    MacSwitch { y: (parent.height - self.height) / 2; checked: Fx.on; toggled => { root.toggle-effects(); } }
+                                }
+                                MacDivider {}
+                                HorizontalLayout {
+                                    height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Text { text: "Sounds"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                                    }
+                                    MacSwitch { y: (parent.height - self.height) / 2; checked: root.sounds-on; toggled => { root.toggle-sounds(); } }
                                 }
                             }
                         }
@@ -2423,19 +2474,8 @@ export component MainWindow inherits Window {
                                 alignment: space-between;
                                 VerticalLayout {
                                     spacing: 2px;
-                                    Text { text: "Relay " + root.app-version; font-size: 15px; font-weight: 700; color: Mac.label; }
-                                    Text { text: root.update-status-text; font-size: 11.5px; font-weight: 500; color: root.update-available ? Mac.green : Mac.label-sec; }
-                                }
-                                if root.update-available : Rectangle {
-                                    height: 22px;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: 11px;
-                                    background: #FFFFFF;
-                                    HorizontalLayout {
-                                        padding-left: 9px;
-                                        padding-right: 9px;
-                                        Text { text: root.update-latest-tag + " available"; font-family: "Cascadia Mono"; font-size: 10.5px; font-weight: 700; color: #09090B; vertical-alignment: center; }
-                                    }
+                                    Text { text: "Relay " + root.app-version; font-size: 15px; font-weight: 600; color: Mac.label; }
+                                    Text { text: root.update-status-text; font-size: 13px; font-weight: 500; color: Mac.label-sec; }
                                 }
                             }
 
@@ -2449,7 +2489,7 @@ export component MainWindow inherits Window {
                                     primary: root.update-available && !root.update-confirm-armed;
                                     running: root.update-confirm-armed;
                                     disabled: root.update-busy;
-                                    font-sz: 12.5px;
+                                    font-sz: 13px;
                                     clicked => { root.update-action(); }
                                 }
                                 MacBtn {
@@ -2467,12 +2507,6 @@ export component MainWindow inherits Window {
                                     font-sz: 12px;
                                     clicked => { root.open-github-repo(); }
                                 }
-                                if root.update-confirm-armed : Text {
-                                    text: "Safe download · Relay will restart";
-                                    font-size: 11px;
-                                    color: Mac.label-sec;
-                                    vertical-alignment: center;
-                                }
                             }
 
                             if root.update-busy && root.update-available : Rectangle {
@@ -2487,7 +2521,7 @@ export component MainWindow inherits Window {
                                     height: parent.height;
                                     border-radius: 3px;
                                     background: #FFFFFF;
-                                    animate width { duration: 120ms; }
+                                    animate width { duration: Fx.on ? 120ms : 0ms; }
                                 }
                             }
                         }
@@ -2502,7 +2536,7 @@ export component MainWindow inherits Window {
 
                             HorizontalLayout {
                                 alignment: space-between;
-                                Text { text: root.changelog-heading; font-size: 12.5px; font-weight: 700; color: Mac.label; vertical-alignment: center; }
+                                Text { text: root.changelog-heading; font-size: 14px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
                                 MacSegmented {
                                     width: 170px;
                                     height: 24px;
@@ -2522,37 +2556,10 @@ export component MainWindow inherits Window {
                                 ScrollView {
                                     VerticalLayout {
                                         padding: 10px;
-                                        spacing: 7px;
+                                        spacing: 8px;
                                         alignment: start;
 
-                                        for item in root.changelog-items : HorizontalLayout {
-                                            spacing: 8px;
-                                            alignment: start;
-                                            Rectangle {
-                                                width: 5px;
-                                                height: 5px;
-                                                y: 6px;
-                                                border-radius: 2.5px;
-                                                background: #FFFFFF;
-                                            }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                spacing: 1px;
-                                                if item.label != "" : Text {
-                                                    text: item.label;
-                                                    font-size: 12px;
-                                                    font-weight: 600;
-                                                    color: #FFFFFF;
-                                                }
-                                                Text {
-                                                    text: item.detail;
-                                                    font-size: 11.5px;
-                                                    font-weight: 400;
-                                                    color: Mac.label-sec;
-                                                    wrap: word-wrap;
-                                                }
-                                            }
-                                        }
+                                        for item in root.changelog-items : ChangelogRow { label: item.label; detail: item.detail; }
                                     }
                                 }
                             }
@@ -2565,8 +2572,7 @@ export component MainWindow inherits Window {
                                 height: 42px; padding-left: 14px; padding-right: 12px; alignment: space-between;
                                 VerticalLayout {
                                     alignment: center;
-                                    Text { text: "Update notifications"; font-size: 12.5px; font-weight: 600; color: Mac.label; }
-                                    Text { text: "Notify me when a new version is out (turn off to stay 100% offline)"; font-size: 10.5px; color: Mac.label-sec; }
+                                    Text { text: "Update notifications"; font-size: 14px; font-weight: 600; color: Mac.label; }
                                 }
                                 MacSwitch { y: (parent.height - self.height) / 2; checked: root.update-notify-enabled; toggled => { root.toggle-update-notify(); } }
                             }
@@ -2575,8 +2581,7 @@ export component MainWindow inherits Window {
                                 height: 42px; padding-left: 14px; padding-right: 12px; alignment: space-between;
                                 VerticalLayout {
                                     alignment: center;
-                                    Text { text: "Show What's New after updating"; font-size: 12.5px; font-weight: 600; color: Mac.label; }
-                                    Text { text: "Open the changelog popup once after installing a new version"; font-size: 10.5px; color: Mac.label-sec; }
+                                    Text { text: "Show What's New after updating"; font-size: 14px; font-weight: 600; color: Mac.label; }
                                 }
                                 MacSwitch { y: (parent.height - self.height) / 2; checked: root.whats-new-after-update; toggled => { root.toggle-whats-new-after-update(); } }
                             }
@@ -2617,7 +2622,7 @@ export component MainWindow inherits Window {
             width: 368px;
             max-height: 230px;
             border-radius: 8px;
-            background: #1C1E23;
+            background: #1E1E1E;
             border-width: 1px;
             border-color: #FFFFFF1C;
 
@@ -2644,7 +2649,7 @@ export component MainWindow inherits Window {
                             padding-right: 8px;
                             Text {
                                 text: "Any window (wherever I click)";
-                                font-size: 12px;
+                                font-size: 13px;
                                 font-weight: !root.target-window-set ? 700 : 500;
                                 color: !root.target-window-set ? #FFFFFF : Mac.label-sec;
                                 vertical-alignment: center;
@@ -2668,7 +2673,7 @@ export component MainWindow inherits Window {
                             padding-right: 8px;
                             Text {
                                 text: w.title;
-                                font-size: 12px;
+                                font-size: 13px;
                                 font-weight: w.active ? 700 : 500;
                                 color: w.active ? #FFFFFF : Mac.label;
                                 vertical-alignment: center;
@@ -2697,7 +2702,7 @@ export component MainWindow inherits Window {
             width: 520px;
             height: 430px;
             border-radius: 12px;
-            background: #141418;
+            background: #151515;
             border-width: 1px;
             border-color: #FFFFFF26;
             drop-shadow-blur: 24px;
@@ -2713,7 +2718,11 @@ export component MainWindow inherits Window {
                     alignment: space-between;
                     HorizontalLayout {
                         spacing: 8px;
-                        Text { text: "What's New in Relay " + root.whats-new-version; font-size: 16px; font-weight: 700; color: Mac.label; vertical-alignment: center; }
+                        Text { text: "What's new"; font-size: 17px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                        Rectangle {
+                            width: wnv.preferred-width + 18px; height: 22px; y: (parent.height - self.height) / 2;
+                            wnv := Text { text: root.whats-new-version; font-size: 12px; font-weight: 600; color: Mac.label-sec; }
+                        }
                     }
                     MacBtn { width: 26px; height: 26px; compact: true; ghost: true; font-sz: 13px; text: "×"; clicked => { root.close-whats-new(); } }
                 }
@@ -2737,53 +2746,22 @@ export component MainWindow inherits Window {
                     ScrollView {
                         VerticalLayout {
                             padding: 12px;
-                            spacing: 9px;
+                            spacing: 8px;
                             alignment: start;
 
-                            for item in root.changelog-items : HorizontalLayout {
-                                spacing: 9px;
-                                alignment: start;
-                                Rectangle {
-                                    width: 5px;
-                                    height: 5px;
-                                    y: 6px;
-                                    border-radius: 2.5px;
-                                    background: #FFFFFF;
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 1px;
-                                    if item.label != "" : Text {
-                                        text: item.label;
-                                        font-size: 12.5px;
-                                        font-weight: 600;
-                                        color: #FFFFFF;
-                                    }
-                                    Text {
-                                        text: item.detail;
-                                        font-size: 12px;
-                                        font-weight: 400;
-                                        color: Mac.label-sec;
-                                        wrap: word-wrap;
-                                    }
-                                }
-                            }
+                            for item in root.changelog-items : ChangelogRow { label: item.label; detail: item.detail; }
                         }
                     }
                 }
 
                 HorizontalLayout {
                     alignment: space-between;
-                    HorizontalLayout {
-                        spacing: 8px;
-                        MacSwitch { y: (parent.height - self.height) / 2; checked: root.whats-new-after-update; toggled => { root.toggle-whats-new-after-update(); } }
-                        Text { text: "Show automatically after updates"; font-size: 12px; color: Mac.label-sec; vertical-alignment: center; }
-                    }
+                    Rectangle { }
                     MacBtn {
                         width: 96px;
                         height: 30px;
                         primary: true;
-                        font-sz: 12.5px;
+                        font-sz: 13px;
                         text: "Got it";
                         clicked => { root.close-whats-new(); }
                     }
@@ -2799,17 +2777,17 @@ export component MainWindow inherits Window {
         height: 30px;
         width: 440px;
         border-radius: 8px;
-        background: #1E1E24;
+        background: #202020;
         border-width: 1px;
         border-color: Mac.rim-top;
         opacity: root.toast-text != "" ? 1.0 : 0.0;
-        animate y, opacity { duration: 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate y, opacity { duration: Fx.on ? 180ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         Text {
             x: 12px;
             width: parent.width - 24px;
             height: parent.height;
             text: root.toast-text;
-            font-size: 12px;
+            font-size: 13px;
             font-weight: 600;
             color: #FFFFFF;
             horizontal-alignment: center;
@@ -2821,6 +2799,7 @@ export component MainWindow inherits Window {
 
 // Floating Mini Bar — matching macOS Dark HUD
 export component FloatingBarWindow inherits Window {
+    default-font-family: "Segoe UI";
     title: "Relay Bar";
     icon: @image-url("../assets/relay_icon.png");
     no-frame: true;
@@ -2831,7 +2810,7 @@ export component FloatingBarWindow inherits Window {
     background: Mac.window;
 
     in-out property <int> status-kind: 0;
-    in-out property <string> metrics-text: "0 clicks · 0.0 CPS";
+    in-out property <string> metrics-text: "0 clicks, 0.0/s";
     in-out property <string> hk-clicker: "F6";
     in-out property <string> hk-play: "F8";
     in-out property <string> hk-record: "F7";
@@ -2906,14 +2885,14 @@ export component FloatingBarWindow inherits Window {
                     : status-kind == 2 ? Mac.red
                     : status-kind == 3 ? Mac.amber
                     : Mac.label-ter;
-                animate background { duration: 200ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                animate background { duration: Fx.on ? 200ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             }
 
             if root.show-metrics : Text {
                 horizontal-stretch: 1;
                 text: root.metrics-text;
                 font-family: "Cascadia Mono";
-                font-size: 12px;
+                font-size: 13px;
                 font-weight: 600;
                 color: Mac.label;
                 vertical-alignment: center;
@@ -2934,7 +2913,7 @@ export component FloatingBarWindow inherits Window {
                 border-width: 1px;
                 border-color: hcta.has-hover ? Mac.red.with-alpha(0.55) : #FFFFFF12;
                 background: hcta.pressed ? Mac.red-bot : hcta.has-hover ? Mac.red.with-alpha(0.24) : transparent;
-                animate background, border-color { duration: 120ms; }
+                animate background, border-color { duration: Fx.on ? 120ms : 0ms; }
                 hcta := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { root.close-hud(); }

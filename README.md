@@ -6,7 +6,6 @@
   <p>
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/badge/Download-GitHub_Releases-18181B?style=flat-square&logo=github&logoColor=white" alt="Download GitHub Releases" /></a>
     <a href="https://sourceforge.net/projects/relay/"><img src="https://img.shields.io/badge/Download-SourceForge-18181B?style=flat-square&logo=sourceforge&logoColor=white" alt="Download SourceForge" /></a>
-    <a href="https://github.com/SanderNL10/Relay/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/SanderNL10/Relay/build.yml?style=flat-square&label=Build" alt="Build Status" /></a>
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/github/v/release/SanderNL10/Relay?style=flat-square&label=Version" alt="Latest Release" /></a>
     <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-18181B?style=flat-square" alt="Windows 10/11 x64" />
     <img src="https://img.shields.io/badge/Rust-Native-18181B?style=flat-square&logo=rust&logoColor=white" alt="Rust Native" />
@@ -26,7 +25,7 @@
 | | |
 | :--- | :--- |
 | **Ultra-low memory** | Native Rust + Slint software renderer with automatic working-set trimming (~7 MB in Task Manager). |
-| **Zero setup wizard** | Single standalone `Relay.exe` (~9 MB) — no installer wizard, no Electron, no .NET, no WebView2. |
+| **Zero setup wizard** | Single standalone `Relay.exe` (~13 MB) — no installer wizard, no Electron, no .NET, no WebView2. |
 | **Clutter-free navigation** | Clean sub-tabs in **Auto Clicker** (`Clicker` · `Options & Bar`), **Macro** (`Steps` · `Speed & Repeat` · `Saved` · `Controls & Bar`), and **Settings** (`General` · `Updates`), with per-macro saved hotkeys & Floating Bar layouts. |
 | **Safe, in-app updates** | Optional `+1` badge, **Simple / Advanced** changelogs, live download progress bar, two-click confirmation, SHA-256 verification, and auto-restart. |
 | **Real Windows app** | Automatically registers in **Windows Search**, **Start Menu**, and **Installed Apps** (per-user, no admin required, clean uninstall, toggleable in Settings). |
@@ -93,18 +92,19 @@ Every hotkey can be rebound directly in **Auto Clicker → Options & Bar**, **Ma
 ## Project Layout & Building
 
 ```text
-├── Relay.exe        # Portable standalone binary
-├── Build.bat        # Runs unit + headless UI tests and builds Relay.exe
-├── README.txt       # Plain-text quick start
-├── README.md        # Documentation
-├── LICENSE          # License
-└── app/             # Rust crate, Slint UI, and assets
+├── app/             # Rust crate, Slint UI, and assets
+├── docs/            # Release notes and media
+├── dist/            # Local build output (Relay.exe, not in git)
+├── build.bat        # Runs unit + headless UI tests and builds dist\Relay.exe
+├── release.ps1      # Uploads dist\Relay.exe to GitHub Releases with its SHA-256
+├── README.md
+└── LICENSE
 ```
 
 Requires Windows 10/11 (`x64`) and stable [Rust](https://rustup.rs/) (MSVC toolchain):
 
 ```bat
-Build.bat
+build.bat
 ```
 
 ## License
