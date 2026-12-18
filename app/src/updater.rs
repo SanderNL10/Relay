@@ -52,7 +52,10 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry("Modern cursor icon", "New rounded white cursor on a solid black background across the app, taskbar, tray and desktop"),
+            entry("Right-click to delete spots", "In multi-spot picking, right-click any spot to remove it without closing the overlay"),
+            entry("Smooth open and close", "The window smoothly unfolds when opened and folds away when closed (when Effects are on)"),
+            entry("Tactile effects", "Switches stretch smoothly on press and sidebar icons bounce softly when clicked"),
+            entry("Modern cursor icon", "Rounded white cursor on solid black across the app, sidebar, taskbar and desktop"),
             entry("Easier macros", "Steps read like plain sentences (Press E, Click at, Wait after) and every button says what it does"),
             entry("Name your clicks", "Give a click step a name like Buy and it shows as Click \"Buy\" instead of coordinates"),
             entry("Clear repeat choices", "Repeat a macro a number of times, for some seconds, or until you stop it with the Play key"),
@@ -69,7 +72,9 @@ pub fn current_version_changelog() -> ChangelogNotes {
             entry("Neutral dark theme", "A pure neutral grey instead of the blue-grey, calmer for long sessions"),
         ],
         advanced: vec![
-            entry("Icon files", "relay.ico (16, 24, 32, 48, 64, 256 px), relay_icon.png (256 px), logo.svg and social-preview.svg redrawn with the modern rounded cursor on solid black"),
+            entry("Multi-spot hit test", "Added find_spot_near(28 px) with edge-triggered right-click deletion and unit test"),
+            entry("Faster release builds", "Release profile now uses thin LTO and parallel incremental codegen"),
+            entry("Clean repo & license", "Removed unused assets and updated LICENSE to allow non-commercial forks and modifications"),
             entry("Speed build", "Release builds use opt-level 3 instead of size-optimized code, so the software renderer and text layout run faster"),
             entry("Idle wake-ups", "The UI timer drops from 40 to 10 ticks a second while the window is hidden and nothing runs"),
             entry("Sound warm-up", "UI sounds are synthesized on a background thread at startup"),

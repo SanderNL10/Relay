@@ -1,0 +1,257 @@
+import { Mac, Fx } from "theme.slint";
+import { MacBtn, MacDivider, MacGroup, MacSwitch } from "widgets.slint";
+
+export component SubTabPane inherits Rectangle {
+    in property <bool> active: false;
+    width: 100%;
+    height: 100%;
+    x: 0px;
+    y: active ? 0px : 7px;
+    opacity: active ? 1.0 : 0.0;
+    visible: self.opacity > 0.01;
+    animate opacity { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+}
+
+export component SidebarItem inherits Rectangle {
+    in property <string> label;
+    in property <string> badge: "";
+    in property <bool> badge-accent: false;
+    in property <int> icon-kind;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 36px;
+    border-radius: 7px;
+    background: active ? Mac.sidebar-active : (ta.has-hover ? Mac.sidebar-hover : transparent);
+    animate background { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if Fx.on {
+                root.icon-kick = true;
+                kick-timer.running = true;
+            }
+            root.clicked();
+        }
+    }
+
+    property <bool> icon-kick: false;
+    kick-timer := Timer {
+        interval: 150ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.icon-kick = false;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 8px;
+        spacing: 10px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+
+                Rectangle {
+                    width: 16px;
+                    height: 16px;
+                    x: root.icon-kick ? 2.5px : ta.has-hover ? 1px : 0px;
+                    y: root.icon-kick ? -2px : ta.pressed ? 1px : 0px;
+                    animate x, y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+
+                if root.icon-kind == 0 : Path {
+                    width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                    stroke: active ? #FFFFFF : Mac.label-sec;
+                    stroke-width: 1.5px;
+                    MoveTo { x: 4.5; y: 2; }
+                    LineTo { x: 12.8; y: 10.2; }
+                    LineTo { x: 8.1; y: 10.2; }
+                    LineTo { x: 3.9; y: 13.8; }
+                    Close {}
+                }
+                // Play-inside-loop Macro icon (replaces generic hamburger lines)
+                if root.icon-kind == 1 : Path {
+                    width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                    stroke: active ? #FFFFFF : Mac.label-sec;
+                    stroke-width: 1.5px;
+                    // Open circular loop
+                    MoveTo { x: 13.2; y: 5.5; }
+                    ArcTo { x: 4.0; y: 4.2; radius-x: 5.5; radius-y: 5.5; sweep: false; large-arc: false; }
+                    ArcTo { x: 13.2; y: 10.5; radius-x: 5.5; radius-y: 5.5; sweep: false; large-arc: true; }
+                    // Loop arrowhead
+                    MoveTo { x: 13.5; y: 2.5; }
+                    LineTo { x: 13.2; y: 5.8; }
+                    LineTo { x: 10.0; y: 5.5; }
+                    // Center play triangle
+                    MoveTo { x: 6.8; y: 5.8; }
+                    LineTo { x: 10.4; y: 8.0; }
+                    LineTo { x: 6.8; y: 10.2; }
+                    Close {}
+                }
+                if root.icon-kind == 2 : Path {
+                    width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                    stroke: active ? #FFFFFF : Mac.label-sec;
+                    stroke-width: 1.5px;
+                    MoveTo { x: 2; y: 5; }
+                    LineTo { x: 14; y: 5; }
+                    MoveTo { x: 2; y: 11; }
+                    LineTo { x: 14; y: 11; }
+                    MoveTo { x: 6; y: 3; }
+                    LineTo { x: 6; y: 7; }
+                    MoveTo { x: 10; y: 9; }
+                    LineTo { x: 10; y: 13; }
+                }
+                }
+            }
+
+            Text {
+                text: root.label;
+                font-size: 13px;
+                font-weight: active ? 700 : 600;
+                color: active ? #FFFFFF : (ta.has-hover ? #D4D4DC : Mac.label-sec);
+                animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                vertical-alignment: center;
+            }
+        }
+
+        if root.badge != "" : Rectangle {
+            height: 18px;
+            min-width: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 9px;
+            background: root.badge-accent ? #FFFFFF : active ? #FFFFFF20 : #FFFFFF10;
+            border-width: root.badge-accent ? 0px : 1px;
+            border-color: active ? #FFFFFF28 : #FFFFFF12;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                Text {
+                    text: root.badge;
+                    font-family: "Cascadia Mono";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: root.badge-accent ? #09090B : active ? #FFFFFF : Mac.label-sec;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// Reusable Floating Bar customizer (used in Auto Clicker -> Options & Bar and Macro -> Controls & Bar)
+export component FloatingBarEditor inherits MacGroup {
+    in property <bool> hud-enabled;
+    in property <bool> show-status;
+    in property <bool> show-clicks;
+    in property <bool> show-cps;
+    in property <bool> show-clicker-btn;
+    in property <bool> show-play-btn;
+    in property <bool> show-rec-btn;
+    in property <bool> show-open-btn;
+    in property <string> hk-clicker;
+    in property <string> hk-play;
+    in property <string> hk-record;
+    callback toggle-hud();
+    callback toggle-widget(int);
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+            VerticalLayout {
+                alignment: center;
+                Text { text: "Show floating bar"; font-size: 14px; font-weight: 500; color: Mac.label; }
+            }
+            MacSwitch { y: (parent.height - self.height) / 2; checked: root.hud-enabled; toggled => { root.toggle-hud(); } }
+        }
+        MacDivider {}
+        VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Status"; toggle-dot: true; chip-active: root.show-status; clicked => { root.toggle-widget(0); } }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Clicks"; toggle-dot: true; chip-active: root.show-clicks; clicked => { root.toggle-widget(1); } }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Speed"; toggle-dot: true; chip-active: root.show-cps; clicked => { root.toggle-widget(2); } }
+                Rectangle { width: 1px; height: 18px; y: (parent.height - self.height) / 2; background: Mac.divider; }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Click"; toggle-dot: true; chip-active: root.show-clicker-btn; clicked => { root.toggle-widget(3); } }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Play"; toggle-dot: true; chip-active: root.show-play-btn; clicked => { root.toggle-widget(4); } }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Rec"; toggle-dot: true; chip-active: root.show-rec-btn; clicked => { root.toggle-widget(5); } }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Main"; toggle-dot: true; chip-active: root.show-open-btn; clicked => { root.toggle-widget(6); } }
+            }
+
+            Rectangle {
+                height: 36px;
+                border-radius: 7px;
+                background: Mac.well;
+                clip: true;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    alignment: start;
+
+
+                    Rectangle {
+                        height: 24px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 6px;
+                        background: Mac.window;
+                        border-width: 1px;
+                        border-color: #FFFFFF18;
+                        HorizontalLayout {
+                            padding-left: 7px;
+                            padding-right: 6px;
+                            spacing: 6px;
+                            alignment: start;
+
+                            Text { text: "⋮⋮"; font-size: 12px; color: #FFFFFF66; vertical-alignment: center; }
+                            if root.show-status : Rectangle { width: 6px; height: 6px; y: (parent.height - self.height) / 2; border-radius: 3px; background: Mac.green; }
+                            if root.show-clicks || root.show-cps : Text {
+                                text: (root.show-clicks && root.show-cps) ? "142 clicks"
+                                    : root.show-clicks ? "142 clicks"
+                                    : "20/s";
+                                font-family: "Cascadia Mono";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Mac.label;
+                                vertical-alignment: center;
+                            }
+                            if root.show-clicker-btn : Rectangle {
+                                height: 16px; y: (parent.height - self.height) / 2; border-radius: 4px; background: #FFFFFF;
+                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Click " + root.hk-clicker; font-size: 12px; font-weight: 600; color: #09090B; vertical-alignment: center; } }
+                            }
+                            if root.show-play-btn : Rectangle {
+                                height: 16px; y: (parent.height - self.height) / 2; border-radius: 4px; background: Mac.btn-top;
+                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Play " + root.hk-play; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; } }
+                            }
+                            if root.show-rec-btn : Rectangle {
+                                height: 16px; y: (parent.height - self.height) / 2; border-radius: 4px; background: Mac.btn-top;
+                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Rec " + root.hk-record; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; } }
+                            }
+                            if root.show-open-btn : Rectangle {
+                                height: 16px; y: (parent.height - self.height) / 2; border-radius: 4px; background: Mac.btn-top;
+                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Main"; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; } }
+                            }
+                            Text { text: "×"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

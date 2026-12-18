@@ -1,6 +1,6 @@
 [package]
 name = "relay"
-version = "2.5.3"
+version = "2.5.4"
 edition = "2021"
 
 [[bin]]
@@ -41,16 +41,16 @@ slint-build = "1.9"
 winresource = "0.1"
 
 [profile.release]
-opt-level = 3  # speed over size: the software renderer and text layout run much faster
-lto = true
-codegen-units = 1
+opt-level = 2
+lto = false
+codegen-units = 32
+incremental = true
 panic = "abort"
 strip = true
 
-# Fast optimized profile for iteration and tests: same optimizations, thin LTO and parallel,
-# incremental codegen (~2x faster rebuilds). Shipped binaries still use `--release`.
+# Keep heavy rendering/text dependencies at max optimization while the app crate rebuilds fast.
+[profile.release.package."*"]
+opt-level = 3
+
 [profile.release-fast]
 inherits = "release"
-lto = "thin"
-codegen-units = 16
-incremental = true

@@ -1,0 +1,444 @@
+import { Mac, Fx } from "theme.slint";
+
+export component SectionLabel inherits HorizontalLayout {
+    in property <string> text;
+    in property <TextVerticalAlignment> vertical-alignment: center;
+    spacing: 8px;
+    // Never take a layout's spare height (that left an empty band under section titles).
+    vertical-stretch: 0;
+    max-height: 20px;
+    Text {
+        text: root.text;
+        font-size: 14px;
+        font-weight: 600;
+        color: Mac.label;
+        vertical-alignment: root.vertical-alignment;
+    }
+}
+
+// One changelog entry as a card: white title, readable detail.
+export component ChangelogRow inherits Rectangle {
+    in property <string> label;
+    in property <string> detail;
+    border-radius: 8px;
+    background: Mac.group;
+    border-width: 1px;
+    border-color: Mac.group-border;
+    clip: true;
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 12px;
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            if root.label != "" : Text { text: root.label; font-size: 14px; font-weight: 600; color: #FFFFFF; }
+            Text { text: root.detail; font-size: 13px; font-weight: 400; color: #E4E6EB; wrap: word-wrap; }
+        }
+    }
+}
+
+export component KbdCap inherits Rectangle {
+    in property <string> keys;
+    in property <bool> on-light: false;
+    in property <bool> on-dark: false;
+
+    height: 18px;
+    min-width: 22px;
+    border-radius: 4px;
+    border-width: 1px;
+    background: on-light ? #00000018 : on-dark ? #FFFFFF22 : #FFFFFF10;
+    border-color: on-light ? #00000028 : on-dark ? #FFFFFF38 : #FFFFFF1A;
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        Text {
+            text: root.keys;
+            font-family: "Cascadia Mono";
+            font-size: 13px;
+            font-weight: 600;
+            color: on-light ? #09090B : #FFFFFF;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component MacGroup inherits Rectangle {
+    background: Mac.group;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Mac.group-border;
+}
+
+export component MacDivider inherits Rectangle {
+    height: 1px;
+    background: transparent;
+    Rectangle {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Mac.divider;
+    }
+}
+
+// Flat Minimal Bold Button (pure white primary CTA, crisp dark neutral secondary)
+export component MacBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> shortcut: "";
+    in property <bool> primary: false;
+    in property <bool> running: false;
+    in property <bool> selected: false;
+    in property <bool> chip-active: false;
+    in property <bool> toggle-dot: false;
+    in property <bool> record-dot: false;
+    in property <color> dot-color: transparent;
+    in property <bool> ghost: false;
+    in property <bool> danger: false;
+    in property <bool> compact: false;
+    in property <bool> align-left: false;
+    in property <bool> chevron: false;
+    in property <bool> disabled: false;
+    in property <length> font-sz: 13px;
+    in property <bool> mono: false;
+    callback clicked();
+
+    height: 28px;
+    border-radius: 6px;
+    opacity: root.disabled ? 0.38 : 1.0;
+    border-width: (primary || running || selected || chip-active) ? 0px : 1px;
+    background: running ? (ta.pressed ? Mac.red-bot : Mac.red)
+        : (primary || selected || chip-active) ? (ta.pressed ? #D4D4D8 : ta.has-hover ? #F0F0F2 : #FFFFFF)
+        : ghost ? (ta.pressed ? Mac.btn-press : ta.has-hover ? (danger ? Mac.red.with-alpha(0.20) : #FFFFFF10) : transparent)
+        : ta.pressed ? Mac.btn-press
+        : ta.has-hover ? Mac.btn-hover-top
+        : Mac.btn-top;
+    border-color: ghost ? (ta.has-hover ? (danger ? Mac.red.with-alpha(0.45) : #FFFFFF18) : transparent)
+        : ta.has-hover ? #FFFFFF22
+        : #FFFFFF10;
+    animate background, border-color, opacity { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    ta := TouchArea {
+        enabled: !root.disabled;
+        mouse-cursor: root.disabled ? default : pointer;
+        clicked => {
+            if !root.disabled {
+                root.clicked();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: root.compact ? 8px : 12px;
+        padding-right: root.compact ? 8px : 12px;
+        spacing: 6px;
+        alignment: root.align-left ? space-between : center;
+
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: root.align-left ? start : center;
+
+            if root.dot-color != transparent : Rectangle {
+                width: 7px;
+                height: 7px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 3.5px;
+                background: root.dot-color;
+            }
+
+            if root.record-dot && !root.running : Rectangle {
+                width: 8px;
+                height: 8px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                background: Mac.red;
+            }
+
+            if root.toggle-dot : Rectangle {
+                width: 6px;
+                height: 6px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 3px;
+                background: root.chip-active ? #FFFFFF : Mac.label-ter;
+                animate background { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            }
+
+            Text {
+                text: root.text;
+                font-size: root.font-sz;
+                font-family: root.mono ? "Cascadia Mono" : "";
+                font-weight: (primary || running || selected || chip-active) ? 700 : 600;
+                color: running ? #FFFFFF
+                    : (primary || selected || chip-active) ? #09090B
+                    : (ghost && danger && ta.has-hover) ? Mac.red
+                    : ghost ? (ta.has-hover ? #FFFFFF : Mac.label-sec)
+                    : #FFFFFF;
+                animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if root.shortcut != "" : KbdCap {
+                y: (parent.height - self.height) / 2;
+                keys: root.shortcut;
+                on-light: (root.primary || root.selected || root.chip-active) && !root.running;
+                on-dark: root.running;
+            }
+        }
+
+        if root.chevron : Path {
+            width: 8px;
+            height: 5px;
+            y: (parent.height - self.height) / 2;
+            viewbox-width: 8;
+            viewbox-height: 5;
+            stroke: (root.primary || root.selected || root.chip-active) && !root.running ? #09090B : Mac.label-sec;
+            stroke-width: 1.5px;
+            MoveTo { x: 1; y: 1; }
+            LineTo { x: 4; y: 4; }
+            LineTo { x: 7; y: 1; }
+        }
+    }
+}
+
+export component MacInput inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder: "";
+    in property <bool> mono: true;
+    callback edited(string);
+    callback accepted(string);
+
+    height: 26px;
+    border-radius: 6px;
+    border-width: 1px;
+    background: Mac.well;
+    border-color: ti.has-focus ? #FFFFFF : #FFFFFF16;
+    animate border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    if root.text == "" && !ti.has-focus : Text {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        text: root.placeholder;
+        font-family: root.mono ? "Cascadia Mono" : "";
+        font-size: 13px;
+        font-weight: 600;
+        color: Mac.label-ter;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    ti := TextInput {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        text <=> root.text;
+        font-family: root.mono ? "Cascadia Mono" : "";
+        font-size: 13px;
+        font-weight: 600;
+        color: #FFFFFF;
+        vertical-alignment: center;
+        single-line: true;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
+    }
+}
+
+// Minimal Bold Monochrome Switch (pure white ON with dark knob)
+export component MacSwitch inherits Rectangle {
+    in property <bool> checked: false;
+    callback toggled();
+
+    width: 38px;
+    height: 22px;
+    border-radius: 11px;
+    background: checked ? #FFFFFF : #282828;
+    border-width: 1px;
+    border-color: checked ? #FFFFFF : #FFFFFF18;
+    animate background, border-color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+
+    Rectangle {
+        property <length> knob-w: (Fx.on && ta.pressed) ? 20px : 16px;
+        x: checked ? (root.width - 3px - knob-w) : 3px;
+        y: 3px;
+        width: knob-w;
+        height: 16px;
+        border-radius: 8px;
+        background: checked ? #09090B : #7A7A86;
+        animate x, width, background { duration: Fx.on ? 175ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+    }
+}
+
+// Flat Minimal Segmented Control (pure white active pill with dark text)
+export component MacSegmented inherits Rectangle {
+    in property <string> a;
+    in property <string> b;
+    in property <string> b-badge: "";
+    in property <string> c: "";
+    in property <string> d: "";
+    in property <string> d-badge: "";
+    in property <int> current: 0;
+    callback select(int);
+
+    height: 28px;
+    border-radius: 7px;
+    background: Mac.well;
+    border-width: 1px;
+    border-color: #FFFFFF10;
+
+    property <int> seg-count: root.d != "" ? 4 : root.c != "" ? 3 : 2;
+    property <length> seg-w: (root.width - 4px) / seg-count;
+
+    // Smoothly sliding white active pill
+    Rectangle {
+        x: 2px + clamp(root.current, 0, seg-count - 1) * seg-w;
+        y: 2px;
+        width: seg-w;
+        height: root.height - 4px;
+        border-radius: 5px;
+        background: #FFFFFF;
+        animate x { duration: Fx.on ? 190ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
+
+    // Segments placed at exact seg-w slots so text is always dead-center inside the pill
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: seg-w;
+        height: root.height - 4px;
+        border-radius: 5px;
+        background: (current != 0 && ta0.has-hover) ? #FFFFFF0C : transparent;
+        animate background { duration: Fx.on ? 130ms : 0ms; }
+        ta0 := TouchArea { mouse-cursor: pointer; clicked => { root.select(0); } }
+        Text {
+            width: 100%;
+            height: 100%;
+            text: root.a;
+            font-size: 13px;
+            font-weight: current == 0 ? 700 : 600;
+            color: current == 0 ? #09090B : (ta0.has-hover ? #FFFFFF : Mac.label-sec);
+            animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    Rectangle {
+        x: 2px + seg-w;
+        y: 2px;
+        width: seg-w;
+        height: root.height - 4px;
+        border-radius: 5px;
+        background: (current != 1 && ta1.has-hover) ? #FFFFFF0C : transparent;
+        animate background { duration: Fx.on ? 130ms : 0ms; }
+        ta1 := TouchArea { mouse-cursor: pointer; clicked => { root.select(1); } }
+        HorizontalLayout {
+            width: 100%;
+            height: 100%;
+            alignment: center;
+            spacing: 5px;
+            Text {
+                text: root.b;
+                font-size: 13px;
+                font-weight: current == 1 ? 700 : 600;
+                color: current == 1 ? #09090B : (ta1.has-hover ? #FFFFFF : Mac.label-sec);
+                animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                vertical-alignment: center;
+            }
+            if root.b-badge != "" : Rectangle {
+                height: 15px;
+                min-width: 18px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 7.5px;
+                background: current == 1 ? #09090B : #FFFFFF;
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    Text {
+                        text: root.b-badge;
+                        font-family: "Cascadia Mono";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: current == 1 ? #FFFFFF : #09090B;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    if root.c != "" : Rectangle {
+        x: 2px + seg-w * 2;
+        y: 2px;
+        width: seg-w;
+        height: root.height - 4px;
+        border-radius: 5px;
+        background: (current != 2 && ta2.has-hover) ? #FFFFFF0C : transparent;
+        animate background { duration: Fx.on ? 130ms : 0ms; }
+        ta2 := TouchArea { mouse-cursor: pointer; clicked => { root.select(2); } }
+        Text {
+            width: 100%;
+            height: 100%;
+            text: root.c;
+            font-size: 13px;
+            font-weight: current == 2 ? 700 : 600;
+            color: current == 2 ? #09090B : (ta2.has-hover ? #FFFFFF : Mac.label-sec);
+            animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.d != "" : Rectangle {
+        x: 2px + seg-w * 3;
+        y: 2px;
+        width: seg-w;
+        height: root.height - 4px;
+        border-radius: 5px;
+        background: (current != 3 && ta3.has-hover) ? #FFFFFF0C : transparent;
+        animate background { duration: Fx.on ? 130ms : 0ms; }
+        ta3 := TouchArea { mouse-cursor: pointer; clicked => { root.select(3); } }
+        HorizontalLayout {
+            width: 100%;
+            height: 100%;
+            alignment: center;
+            spacing: 5px;
+            Text {
+                text: root.d;
+                font-size: 13px;
+                font-weight: current == 3 ? 700 : 600;
+                color: current == 3 ? #09090B : (ta3.has-hover ? #FFFFFF : Mac.label-sec);
+                animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                vertical-alignment: center;
+            }
+            if root.d-badge != "" : Rectangle {
+                height: 15px;
+                min-width: 18px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 7.5px;
+                background: current == 3 ? #09090B : #FFFFFF;
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    Text {
+                        text: root.d-badge;
+                        font-family: "Cascadia Mono";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: current == 3 ? #FFFFFF : #09090B;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+

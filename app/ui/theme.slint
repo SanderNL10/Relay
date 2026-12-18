@@ -1,0 +1,83 @@
+
+export struct StepRow {
+    enabled: bool,
+    step-kind: int, // 0=Wait, 1=Click, 2=Key, 3=Text, 4=Scroll
+    index-label: string,
+    desc: string,
+    meta: string,
+    selected: bool,
+    playing: bool,
+}
+
+export struct MultiPointItem {
+    label: string,
+}
+
+export struct SavedMacroItem {
+    name: string,
+    meta: string,
+    active: bool,
+}
+
+export struct WindowItem {
+    title: string,
+    active: bool,
+}
+
+export struct TimelineSegItem {
+    kind: int, // 0=hold, 1=gap, 2=loop
+    weight: float,
+}
+
+export struct ChangelogItem {
+    label: string,
+    detail: string,
+}
+
+// Precision Graphite Palette (quiet tinted dark surfaces + crisp pure white active controls)
+export global Mac {
+    out property <color> sidebar: #111111;
+    out property <color> window: #171717;
+    out property <color> footer: #111111;
+    out property <color> group: #1E1E1E;
+    out property <color> well: #131313;
+
+    out property <color> seam: #FFFFFF0E;
+    out property <color> group-border: #FFFFFF0E;
+    out property <color> divider: #FFFFFF0A;
+    out property <color> rim-top: #FFFFFF1A;
+
+    out property <color> btn-top: #282828;
+    out property <color> btn-bot: #282828;
+    out property <color> btn-hover-top: #323232;
+    out property <color> btn-hover-bot: #323232;
+    out property <color> btn-press: #202020;
+    out property <color> seg-thumb-top: #323232;
+    out property <color> seg-thumb-bot: #323232;
+    out property <color> chip-active-bg: #FFFFFF1A;
+    out property <color> chip-active-border: #FFFFFF52;
+    out property <color> sidebar-active: #212121;
+    out property <color> sidebar-hover: #1A1A1A;
+
+    out property <color> blue: #FFFFFF;
+    out property <color> blue-top: #FFFFFF;
+    out property <color> blue-bot: #FFFFFF;
+    out property <color> accent-blue: #4C8DFF;
+    out property <color> accent-purple: #A78BFA;
+    out property <color> green: #34D399;
+    out property <color> red: #E5484D;
+    out property <color> red-top: #E5484D;
+    out property <color> red-bot: #CC3B40;
+    out property <color> amber: #F59E0B;
+
+    out property <color> label: #FFFFFF;
+    out property <color> label-sec: #D2D4DB;
+    out property <color> label-ter: #A8ABB5;
+}
+
+/// UI effects on/off (Settings > General). Every animation reads its duration from here.
+export global Fx {
+    in-out property <bool> on: true;
+}
+
+// Section heading: white title so sections read as structure, not loose grey text.

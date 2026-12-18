@@ -1,0 +1,150 @@
+import { Mac, Fx } from "theme.slint";
+import { MacBtn } from "widgets.slint";
+
+export component FloatingBarWindow inherits Window {
+    default-font-family: "Segoe UI";
+    title: "Relay Bar";
+    icon: @image-url("../assets/relay_icon.png");
+    no-frame: true;
+    always-on-top: true;
+    in-out property <length> bar-width: 432px;
+    width: root.bar-width;
+    height: 44px;
+    background: Mac.window;
+
+    in-out property <int> status-kind: 0;
+    in-out property <string> metrics-text: "0 clicks, 0.0/s";
+    in-out property <string> hk-clicker: "F6";
+    in-out property <string> hk-play: "F8";
+    in-out property <string> hk-record: "F7";
+    in-out property <bool> is-running: false;
+    in-out property <bool> is-playing: false;
+    in-out property <bool> is-recording: false;
+
+    in-out property <bool> show-status: true;
+    in-out property <bool> show-metrics: true;
+    in-out property <bool> show-clicker-btn: true;
+    in-out property <bool> show-play-btn: false;
+    in-out property <bool> show-rec-btn: true;
+    in-out property <bool> show-open-btn: true;
+
+    callback toggle-clicker();
+    callback toggle-play();
+    callback toggle-record();
+    callback open-main();
+    callback close-hud();
+    callback drag-delta(length, length);
+    callback drag-end();
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: 8px;
+        clip: true;
+        background: Mac.window;
+
+        drag-ta := TouchArea {
+            mouse-cursor: move;
+            property <length> press-x;
+            property <length> press-y;
+            pointer-event(ev) => {
+                if ev.kind == PointerEventKind.down {
+                    self.press-x = self.mouse-x;
+                    self.press-y = self.mouse-y;
+                } else if ev.kind == PointerEventKind.up {
+                    root.drag-end();
+                }
+            }
+            moved => {
+                if self.pressed {
+                    root.drag-delta(self.mouse-x - self.press-x, self.mouse-y - self.press-y);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 6px;
+            spacing: 8px;
+
+            // 2x3 drag grip cue
+            Rectangle {
+                width: 8px;
+                height: 14px;
+                y: (parent.height - self.height) / 2;
+                Rectangle { x: 1px; y: 1px; width: 2px; height: 2px; border-radius: 1px; background: drag-ta.has-hover ? #FFFFFFAA : #FFFFFF66; }
+                Rectangle { x: 5px; y: 1px; width: 2px; height: 2px; border-radius: 1px; background: drag-ta.has-hover ? #FFFFFFAA : #FFFFFF66; }
+                Rectangle { x: 1px; y: 6px; width: 2px; height: 2px; border-radius: 1px; background: drag-ta.has-hover ? #FFFFFFAA : #FFFFFF66; }
+                Rectangle { x: 5px; y: 6px; width: 2px; height: 2px; border-radius: 1px; background: drag-ta.has-hover ? #FFFFFFAA : #FFFFFF66; }
+                Rectangle { x: 1px; y: 11px; width: 2px; height: 2px; border-radius: 1px; background: drag-ta.has-hover ? #FFFFFFAA : #FFFFFF66; }
+                Rectangle { x: 5px; y: 11px; width: 2px; height: 2px; border-radius: 1px; background: drag-ta.has-hover ? #FFFFFFAA : #FFFFFF66; }
+            }
+
+            if root.show-status : Rectangle {
+                width: 8px; height: 8px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                background: status-kind == 1 ? Mac.green
+                    : status-kind == 2 ? Mac.red
+                    : status-kind == 3 ? Mac.amber
+                    : Mac.label-ter;
+                animate background { duration: Fx.on ? 200ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            }
+
+            if root.show-metrics : Text {
+                horizontal-stretch: 1;
+                text: root.metrics-text;
+                font-family: "Cascadia Mono";
+                font-size: 13px;
+                font-weight: 600;
+                color: Mac.label;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if root.show-clicker-btn : MacBtn { width: 86px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: root.is-running ? "Stop" : "Click"; shortcut: root.hk-clicker; primary: true; running: root.is-running; disabled: root.is-recording || root.is-playing; font-sz: 12px; clicked => { root.toggle-clicker(); } }
+            if root.show-play-btn : MacBtn { width: 80px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: root.is-playing ? "Stop" : "Play"; shortcut: root.hk-play; running: root.is-playing; disabled: root.is-recording || root.is-running; font-sz: 12px; clicked => { root.toggle-play(); } }
+            if root.show-rec-btn : MacBtn { width: 86px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: root.is-recording ? "Stop" : "Rec"; shortcut: root.hk-record; record-dot: true; running: root.is-recording; disabled: root.is-running || root.is-playing; font-sz: 12px; clicked => { root.toggle-record(); } }
+            if root.show-open-btn : MacBtn { width: 54px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: "Open"; font-sz: 12px; clicked => { root.open-main(); } }
+
+            // Dismiss button to hide floating bar without returning to Settings
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: hcta.has-hover ? Mac.red.with-alpha(0.55) : #FFFFFF12;
+                background: hcta.pressed ? Mac.red-bot : hcta.has-hover ? Mac.red.with-alpha(0.24) : transparent;
+                animate background, border-color { duration: Fx.on ? 120ms : 0ms; }
+                hcta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.close-hud(); }
+                }
+                Path {
+                    x: (parent.width - 10px) / 2;
+                    y: (parent.height - 10px) / 2;
+                    width: 10px;
+                    height: 10px;
+                    viewbox-width: 10;
+                    viewbox-height: 10;
+                    stroke: hcta.has-hover ? Mac.red : Mac.label-sec;
+                    stroke-width: 1.5px;
+                    MoveTo { x: 1.5; y: 1.5; }
+                    LineTo { x: 8.5; y: 8.5; }
+                    MoveTo { x: 8.5; y: 1.5; }
+                    LineTo { x: 1.5; y: 8.5; }
+                }
+            }
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            border-radius: 8px;
+            background: transparent;
+            border-width: 1px;
+            border-color: #FFFFFF22;
+        }
+    }
+}
