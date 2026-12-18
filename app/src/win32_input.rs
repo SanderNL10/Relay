@@ -3,12 +3,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{BOOL, FILETIME, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
 use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, ScreenToClient, SetWindowRgn};
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet;
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, GetSystemTimes};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcess, GetCurrentProcessId, GetSystemTimes,
+};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE,
@@ -123,7 +125,12 @@ pub fn move_mouse_abs(x: i32, y: i32) {
         let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1);
         let nx = (((x - vx) as i64 * 65535) / vw as i64).clamp(0, 65535) as i32;
         let ny = (((y - vy) as i64 * 65535) / vh as i64).clamp(0, 65535) as i32;
-        send_mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, nx, ny, 0);
+        send_mouse(
+            MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+            nx,
+            ny,
+            0,
+        );
     }
 }
 
@@ -242,7 +249,10 @@ pub fn post_bg_click(hwnd: isize, button: u8, screen_x: i32, screen_y: i32) -> b
     if h.is_null() || unsafe { IsWindow(h) == 0 } {
         return false;
     }
-    let mut pt = POINT { x: screen_x, y: screen_y };
+    let mut pt = POINT {
+        x: screen_x,
+        y: screen_y,
+    };
     unsafe { ScreenToClient(h, &mut pt) };
     let lparam = ((pt.y as isize & 0xFFFF) << 16) | (pt.x as isize & 0xFFFF);
     let (down_msg, up_msg, wparam) = match button {
@@ -264,7 +274,12 @@ pub fn post_bg_key(hwnd: isize, vk: u32) -> bool {
     }
     unsafe {
         PostMessageW(h, WM_KEYDOWN, vk as usize, 1);
-        PostMessageW(h, WM_KEYUP, vk as usize, 1 | (1isize << 30) | (1isize << 31));
+        PostMessageW(
+            h,
+            WM_KEYUP,
+            vk as usize,
+            1 | (1isize << 30) | (1isize << 31),
+        );
     }
     true
 }
@@ -307,9 +322,18 @@ pub fn enumerate_windows(self_hwnd: isize) -> Vec<WindowInfo> {
 /// Returns `(idle_ticks, total_ticks)` from Win32 `GetSystemTimes` (100ns units).
 /// Note: Windows `kernel_time` already includes `idle_time`, so `total = kernel + user`.
 pub fn system_cpu_times() -> Option<(u64, u64)> {
-    let mut idle = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-    let mut kernel = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-    let mut user = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut idle = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut kernel = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut user = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
     let ok = unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) };
     if ok == 0 {
         return None;
@@ -347,7 +371,12 @@ pub fn apply_rounded_corners_to_own_windows() {
                     std::mem::size_of_val(&border_color) as u32,
                 );
             } else {
-                let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                let mut rc = RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
                 if GetWindowRect(hwnd, &mut rc) != 0 {
                     let w = (rc.right - rc.left).max(1);
                     let h = (rc.bottom - rc.top).max(1);

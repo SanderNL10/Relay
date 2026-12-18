@@ -99,7 +99,11 @@ impl TrayHandle {
                 nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
                 nid.uCallbackMessage = WM_TRAY;
                 nid.hIcon = icon;
-                for (i, u) in "Relay — Auto Clicker & Macro".encode_utf16().take(127).enumerate() {
+                for (i, u) in "Relay — Auto Clicker & Macro"
+                    .encode_utf16()
+                    .take(127)
+                    .enumerate()
+                {
                     nid.szTip[i] = u;
                 }
                 Shell_NotifyIconW(NIM_ADD, &nid);
@@ -131,7 +135,12 @@ impl TrayHandle {
     }
 }
 
-unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+unsafe extern "system" fn tray_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     match msg {
         WM_TRAY => {
             let p = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Sender<TrayEvent>;
@@ -167,10 +176,18 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                     ) as usize;
                     DestroyMenu(menu);
                     match cmd {
-                        CMD_OPEN => { let _ = tx.send(TrayEvent::Open); }
-                        CMD_TOGGLE => { let _ = tx.send(TrayEvent::ToggleClicker); }
-                        CMD_HUD => { let _ = tx.send(TrayEvent::ToggleHud); }
-                        CMD_EXIT => { let _ = tx.send(TrayEvent::Exit); }
+                        CMD_OPEN => {
+                            let _ = tx.send(TrayEvent::Open);
+                        }
+                        CMD_TOGGLE => {
+                            let _ = tx.send(TrayEvent::ToggleClicker);
+                        }
+                        CMD_HUD => {
+                            let _ = tx.send(TrayEvent::ToggleHud);
+                        }
+                        CMD_EXIT => {
+                            let _ = tx.send(TrayEvent::Exit);
+                        }
                         _ => {}
                     }
                 }

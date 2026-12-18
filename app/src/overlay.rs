@@ -4,11 +4,10 @@
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC,
-    DeleteObject, GdiFlush, GetDC, GetTextExtentPoint32W,
-    ReleaseDC, SelectObject, SetBkMode, SetTextColor, TextOutW, AC_SRC_ALPHA,
-    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HDC,
-    TRANSPARENT,
+    CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, GdiFlush, GetDC,
+    GetTextExtentPoint32W, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TextOutW,
+    AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS,
+    HDC, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
@@ -63,8 +62,14 @@ impl PickOverlay {
                 ..std::mem::zeroed()
             };
             RegisterClassW(&wc); // fails harmlessly when already registered
-            let (x, y) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
-            let (w, h) = (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+            let (x, y) = (
+                GetSystemMetrics(SM_XVIRTUALSCREEN),
+                GetSystemMetrics(SM_YVIRTUALSCREEN),
+            );
+            let (w, h) = (
+                GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                GetSystemMetrics(SM_CYVIRTUALSCREEN),
+            );
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 class.as_ptr(),
@@ -105,142 +110,207 @@ impl PickOverlay {
                 SourceConstantAlpha: 255,
                 AlphaFormat: AC_SRC_ALPHA as u8,
             };
-            UpdateLayeredWindow(self_hwnd, screen, &dst, &size, mem, &src, 0, &blend, ULW_ALPHA);
-
+            UpdateLayeredWindow(
+                self_hwnd, screen, &dst, &size, mem, &src, 0, &blend, ULW_ALPHA,
+            );
         });
     }
 }
 
 /// Draws the overlay for the virtual-screen box (`ox`, `oy`, `w`, `h`) into an offscreen
 /// premultiplied DIB, then hands the screen DC and the memory DC to `present`.
-fn render(ox: i32, oy: i32, w: i32, h: i32, title: &str, spots: &[(i32, i32)], present: impl FnOnce(HDC, HDC)) {
-        unsafe {
-            let screen = GetDC(null_mut());
-            let mem = CreateCompatibleDC(screen);
-            let mut bmi: BITMAPINFO = std::mem::zeroed();
-            bmi.bmiHeader = BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h, // top-down
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB,
-                ..std::mem::zeroed()
-            };
-            let mut bits: *mut std::ffi::c_void = null_mut();
-            let bmp = CreateDIBSection(screen, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-            if bmp.is_null() || bits.is_null() {
-                DeleteDC(mem);
-                ReleaseDC(null_mut(), screen);
-                return;
+fn render(
+    ox: i32,
+    oy: i32,
+    w: i32,
+    h: i32,
+    title: &str,
+    spots: &[(i32, i32)],
+    present: impl FnOnce(HDC, HDC),
+) {
+    unsafe {
+        let screen = GetDC(null_mut());
+        let mem = CreateCompatibleDC(screen);
+        let mut bmi: BITMAPINFO = std::mem::zeroed();
+        bmi.bmiHeader = BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h, // top-down
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..std::mem::zeroed()
+        };
+        let mut bits: *mut std::ffi::c_void = null_mut();
+        let bmp = CreateDIBSection(screen, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        if bmp.is_null() || bits.is_null() {
+            DeleteDC(mem);
+            ReleaseDC(null_mut(), screen);
+            return;
+        }
+        let old_bmp = SelectObject(mem, bmp);
+        let px = std::slice::from_raw_parts_mut(bits as *mut u32, (w * h) as usize);
+
+        let s = GetDpiForSystem().max(96) as i32;
+        let sc = |v: i32| v * s / 96;
+        let scf = |v: f32| v * s as f32 / 96.0;
+
+        // Corner vignette: each corner darkens radially; the rest stays clear (alpha 1 keeps it clickable).
+        let reach = (w.min(h) as f32 * 0.45).max(1.0);
+        for y in 0..h {
+            let dy = y.min(h - 1 - y) as f32;
+            let row = &mut px[(y * w) as usize..((y + 1) * w) as usize];
+            for (x, p) in row.iter_mut().enumerate() {
+                let dx = (x as i32).min(w - 1 - x as i32) as f32;
+                let t = ((dx * dx + dy * dy).sqrt() / reach).min(1.0);
+                let a = (VIG_CORNER * (1.0 - smooth(t))).max(1.0 / 255.0);
+                *p = ((a * 255.0) as u32) << 24;
             }
-            let old_bmp = SelectObject(mem, bmp);
-            let px = std::slice::from_raw_parts_mut(bits as *mut u32, (w * h) as usize);
+        }
 
-            let s = GetDpiForSystem().max(96) as i32;
-            let sc = |v: i32| v * s / 96;
-            let scf = |v: f32| v * s as f32 / 96.0;
+        let face = wide("Segoe UI");
+        let font_title = CreateFontW(-sc(17), 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 4, 0, face.as_ptr());
+        let font_num = CreateFontW(-sc(13), 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 4, 0, face.as_ptr());
+        let measure = |dc: HDC, txt: &[u16]| {
+            let mut sz = SIZE { cx: 0, cy: 0 };
+            GetTextExtentPoint32W(dc, txt.as_ptr(), txt.len() as i32, &mut sz);
+            sz
+        };
 
-            // Corner vignette: each corner darkens radially; the rest stays clear (alpha 1 keeps it clickable).
-            let reach = (w.min(h) as f32 * 0.45).max(1.0);
-            for y in 0..h {
-                let dy = y.min(h - 1 - y) as f32;
-                let row = &mut px[(y * w) as usize..((y + 1) * w) as usize];
-                for (x, p) in row.iter_mut().enumerate() {
-                    let dx = (x as i32).min(w - 1 - x as i32) as f32;
-                    let t = ((dx * dx + dy * dy).sqrt() / reach).min(1.0);
-                    let a = (VIG_CORNER * (1.0 - smooth(t))).max(1.0 / 255.0);
-                    *p = ((a * 255.0) as u32) << 24;
-                }
-            }
-
-            let face = wide("Segoe UI");
-            let font_title = CreateFontW(-sc(17), 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 4, 0, face.as_ptr());
-            let font_num = CreateFontW(-sc(13), 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 4, 0, face.as_ptr());
-            let measure = |dc: HDC, txt: &[u16]| {
-                let mut sz = SIZE { cx: 0, cy: 0 };
-                GetTextExtentPoint32W(dc, txt.as_ptr(), txt.len() as i32, &mut sz);
-                sz
-            };
-
-            // Banner: dark rounded panel with a hairline and a soft shadow, centered on the primary monitor.
-            let tw: Vec<u16> = title.encode_utf16().collect();
-            let old_font = SelectObject(mem, font_title);
-            let ts = measure(mem, &tw);
-            let (pad_x, pad_y) = (sc(22), sc(12));
-            let bw = ts.cx + pad_x * 2;
-            let bh = ts.cy + pad_y * 2;
-            let cx = -ox + GetSystemMetrics(SM_CXSCREEN) / 2;
-            let (bl, bt) = (cx - bw / 2, -oy + sc(32));
-            let rad = (bh as f32 / 2.0).min(scf(14.0));
-            let rect = (bl as f32, bt as f32, (bl + bw) as f32, (bt + bh) as f32);
-            let shadow = scf(18.0);
-            shade(px, w, h, (rect.0 - shadow) as i32, (rect.1 - shadow) as i32, (rect.2 + shadow) as i32, (rect.3 + shadow * 1.5) as i32, |x, y| {
+        // Banner: dark rounded panel with a hairline and a soft shadow, centered on the primary monitor.
+        let tw: Vec<u16> = title.encode_utf16().collect();
+        let old_font = SelectObject(mem, font_title);
+        let ts = measure(mem, &tw);
+        let (pad_x, pad_y) = (sc(22), sc(12));
+        let bw = ts.cx + pad_x * 2;
+        let bh = ts.cy + pad_y * 2;
+        let cx = -ox + GetSystemMetrics(SM_CXSCREEN) / 2;
+        let (bl, bt) = (cx - bw / 2, -oy + sc(32));
+        let rad = (bh as f32 / 2.0).min(scf(14.0));
+        let rect = (bl as f32, bt as f32, (bl + bw) as f32, (bt + bh) as f32);
+        let shadow = scf(18.0);
+        shade(
+            px,
+            w,
+            h,
+            (rect.0 - shadow) as i32,
+            (rect.1 - shadow) as i32,
+            (rect.2 + shadow) as i32,
+            (rect.3 + shadow * 1.5) as i32,
+            |x, y| {
                 let d = sd_round_rect(x, y - scf(4.0), rect, rad);
                 let a = 0.45 * (1.0 - smooth((d / shadow).clamp(0.0, 1.0)));
                 [(0x000000, if d > 0.0 { a } else { 0.0 }), (0, 0.0)]
-            });
-            shade(px, w, h, bl - 2, bt - 2, bl + bw + 2, bt + bh + 2, |x, y| {
+            },
+        );
+        shade(
+            px,
+            w,
+            h,
+            bl - 2,
+            bt - 2,
+            bl + bw + 2,
+            bt + bh + 2,
+            |x, y| {
                 let d = sd_round_rect(x, y, rect, rad);
                 let fill = cover(d);
                 let line = cover(d.abs() - 0.5) * 0.10; // hairline, ink at 10%
                 [(PANEL, fill), (0xFFFFFF, line)]
-            });
+            },
+        );
 
-            SetBkMode(mem, TRANSPARENT as i32);
-            SetTextColor(mem, INK_TEXT);
-            SelectObject(mem, font_title);
-            TextOutW(mem, cx - ts.cx / 2, bt + pad_y, tw.as_ptr(), tw.len() as i32);
+        SetBkMode(mem, TRANSPARENT as i32);
+        SetTextColor(mem, INK_TEXT);
+        SelectObject(mem, font_title);
+        TextOutW(
+            mem,
+            cx - ts.cx / 2,
+            bt + pad_y,
+            tw.as_ptr(),
+            tw.len() as i32,
+        );
 
-            // Spot markers. The newest spot carries the accent.
-            let (halo, ring_r, ring_w, dot_r, badge_r) = (scf(30.0), scf(14.0), scf(2.0), scf(2.5), scf(11.0));
-            let mut badges = Vec::with_capacity(spots.len());
-            for (i, &(sx, sy)) in spots.iter().enumerate() {
-                let (mx, my) = ((sx - ox) as f32 + 0.5, (sy - oy) as f32 + 0.5);
-                let tint = if i + 1 == spots.len() { ACCENT } else { 0xFFFFFF };
-                let r = halo as i32 + 2;
-                shade(px, w, h, mx as i32 - r, my as i32 - r, mx as i32 + r, my as i32 + r, |x, y| {
+        // Spot markers. The newest spot carries the accent.
+        let (halo, ring_r, ring_w, dot_r, badge_r) =
+            (scf(30.0), scf(14.0), scf(2.0), scf(2.5), scf(11.0));
+        let mut badges = Vec::with_capacity(spots.len());
+        for (i, &(sx, sy)) in spots.iter().enumerate() {
+            let (mx, my) = ((sx - ox) as f32 + 0.5, (sy - oy) as f32 + 0.5);
+            let tint = if i + 1 == spots.len() {
+                ACCENT
+            } else {
+                0xFFFFFF
+            };
+            let r = halo as i32 + 2;
+            shade(
+                px,
+                w,
+                h,
+                mx as i32 - r,
+                my as i32 - r,
+                mx as i32 + r,
+                my as i32 + r,
+                |x, y| {
                     let d = ((x - mx).powi(2) + (y - my).powi(2)).sqrt();
                     let glow = 0.35 * (1.0 - smooth((d / halo).min(1.0))); // dark halo lifts the ring off any background
                     let ring = cover((d - ring_r).abs() - ring_w / 2.0);
                     let dot = cover(d - dot_r);
                     [(0x000000, glow), (tint, ring.max(dot))]
-                });
-                // Number badge to the upper right, clear of the click point.
-                let (bx, by) = (mx + ring_r * 0.95 + badge_r * 0.6, my - ring_r * 0.95 - badge_r * 0.6);
-                let br = badge_r as i32 + 2;
-                shade(px, w, h, bx as i32 - br, by as i32 - br, bx as i32 + br, by as i32 + br, |x, y| {
+                },
+            );
+            // Number badge to the upper right, clear of the click point.
+            let (bx, by) = (
+                mx + ring_r * 0.95 + badge_r * 0.6,
+                my - ring_r * 0.95 - badge_r * 0.6,
+            );
+            let br = badge_r as i32 + 2;
+            shade(
+                px,
+                w,
+                h,
+                bx as i32 - br,
+                by as i32 - br,
+                bx as i32 + br,
+                by as i32 + br,
+                |x, y| {
                     let d = ((x - bx).powi(2) + (y - by).powi(2)).sqrt() - badge_r;
                     [(PANEL, cover(d)), (tint, cover(d.abs() - 0.5) * 0.5)]
-                });
-                badges.push((bx as i32, by as i32, i + 1));
-            }
-            SelectObject(mem, font_num);
-            SetTextColor(mem, INK_TEXT);
-            for (bx, by, n) in badges {
-                let n: Vec<u16> = n.to_string().encode_utf16().collect();
-                let ns = measure(mem, &n);
-                TextOutW(mem, bx - ns.cx / 2, by - ns.cy / 2, n.as_ptr(), n.len() as i32);
-            }
-
-            GdiFlush();
-            // GDI leaves alpha at 0 on the text it drew (always over opaque panels): make it opaque.
-            for p in px.iter_mut() {
-                if *p >> 24 == 0 {
-                    *p |= 0xFF00_0000;
-                }
-            }
-
-            present(screen, mem);
-
-            SelectObject(mem, old_font);
-            SelectObject(mem, old_bmp);
-            for obj in [font_title, font_num, bmp as _] {
-                DeleteObject(obj);
-            }
-            DeleteDC(mem);
-            ReleaseDC(null_mut(), screen);
+                },
+            );
+            badges.push((bx as i32, by as i32, i + 1));
         }
+        SelectObject(mem, font_num);
+        SetTextColor(mem, INK_TEXT);
+        for (bx, by, n) in badges {
+            let n: Vec<u16> = n.to_string().encode_utf16().collect();
+            let ns = measure(mem, &n);
+            TextOutW(
+                mem,
+                bx - ns.cx / 2,
+                by - ns.cy / 2,
+                n.as_ptr(),
+                n.len() as i32,
+            );
+        }
+
+        GdiFlush();
+        // GDI leaves alpha at 0 on the text it drew (always over opaque panels): make it opaque.
+        for p in px.iter_mut() {
+            if *p >> 24 == 0 {
+                *p |= 0xFF00_0000;
+            }
+        }
+
+        present(screen, mem);
+
+        SelectObject(mem, old_font);
+        SelectObject(mem, old_bmp);
+        for obj in [font_title, font_num, bmp as _] {
+            DeleteObject(obj);
+        }
+        DeleteDC(mem);
+        ReleaseDC(null_mut(), screen);
+    }
 }
 
 fn smooth(t: f32) -> f32 {
@@ -261,7 +331,16 @@ fn sd_round_rect(x: f32, y: f32, (l, t, r, b): (f32, f32, f32, f32), rad: f32) -
 
 /// Composites `f(x, y)` (two layers of sRGB 0xRRGGBB + coverage, lower first) over the
 /// premultiplied BGRA buffer inside the clipped box.
-fn shade(px: &mut [u32], w: i32, h: i32, l: i32, t: i32, r: i32, b: i32, f: impl Fn(f32, f32) -> [(u32, f32); 2]) {
+fn shade(
+    px: &mut [u32],
+    w: i32,
+    h: i32,
+    l: i32,
+    t: i32,
+    r: i32,
+    b: i32,
+    f: impl Fn(f32, f32) -> [(u32, f32); 2],
+) {
     for y in t.max(0)..b.min(h) {
         for x in l.max(0)..r.min(w) {
             let p = &mut px[(y * w + x) as usize];
@@ -274,7 +353,10 @@ fn shade(px: &mut [u32], w: i32, h: i32, l: i32, t: i32, r: i32, b: i32, f: impl
                 let dch = |sh: u32| ((*p >> sh) & 0xFF) as f32;
                 let k = 1.0 - a;
                 let out = |src: f32, dst: f32| (src * a + dst * k).round().min(255.0) as u32;
-                *p = (out(255.0, dch(24)) << 24) | (out(sr, dch(16)) << 16) | (out(sg, dch(8)) << 8) | out(sb, dch(0));
+                *p = (out(255.0, dch(24)) << 24)
+                    | (out(sr, dch(16)) << 16)
+                    | (out(sg, dch(8)) << 8)
+                    | out(sb, dch(0));
             }
         }
     }
@@ -293,15 +375,28 @@ mod tests {
     fn overlay_renders_headless() {
         let (w, h) = (1920, 1080);
         let mut alpha_mid = 0;
-        super::render(0, 0, w, h, "3 spots  ·  click to add more, Enter when done",
-            &[(520, 420), (900, 600), (1300, 480)], |_, mem| unsafe {
+        super::render(
+            0,
+            0,
+            w,
+            h,
+            "3 spots  ·  click to add more, Enter when done",
+            &[(520, 420), (900, 600), (1300, 480)],
+            |_, mem| unsafe {
                 use windows_sys::Win32::Graphics::Gdi::*;
                 let bmp = GetCurrentObject(mem, OBJ_BITMAP as u32);
                 let mut ds: DIBSECTION = std::mem::zeroed();
-                GetObjectW(bmp, std::mem::size_of::<DIBSECTION>() as i32, &mut ds as *mut _ as _);
+                GetObjectW(
+                    bmp,
+                    std::mem::size_of::<DIBSECTION>() as i32,
+                    &mut ds as *mut _ as _,
+                );
                 let px = std::slice::from_raw_parts(ds.dsBm.bmBits as *const u32, (w * h) as usize);
                 alpha_mid = px[(540 * w + 960) as usize] >> 24;
-                assert!(px[0] >> 24 > alpha_mid && px[(540 * w + 40) as usize] >> 24 == alpha_mid, "only the corners darken");
+                assert!(
+                    px[0] >> 24 > alpha_mid && px[(540 * w + 40) as usize] >> 24 == alpha_mid,
+                    "only the corners darken"
+                );
                 if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
                     // Composite over mid grey so the preview shows the dim and the markers.
                     let mut out = Vec::with_capacity((w * h * 3) as usize);
@@ -317,15 +412,24 @@ mod tests {
                     let mut f = Vec::new();
                     let size = 54 + out.len() as u32;
                     f.extend_from_slice(b"BM");
-                    for v in [size, 0, 54, 40, w as u32, h as u32] { f.extend_from_slice(&v.to_le_bytes()); }
+                    for v in [size, 0, 54, 40, w as u32, h as u32] {
+                        f.extend_from_slice(&v.to_le_bytes());
+                    }
                     f.extend_from_slice(&1u16.to_le_bytes());
                     f.extend_from_slice(&24u16.to_le_bytes());
-                    for _ in 0..6 { f.extend_from_slice(&0u32.to_le_bytes()); }
+                    for _ in 0..6 {
+                        f.extend_from_slice(&0u32.to_le_bytes());
+                    }
                     f.extend_from_slice(&out);
-                    std::fs::write(std::path::Path::new(&dir).join("overlay_preview.bmp"), f).unwrap();
+                    std::fs::write(std::path::Path::new(&dir).join("overlay_preview.bmp"), f)
+                        .unwrap();
                 }
-            });
-        assert!(alpha_mid > 0, "middle keeps non-zero alpha so clicks hit the overlay");
+            },
+        );
+        assert!(
+            alpha_mid > 0,
+            "middle keeps non-zero alpha so clicks hit the overlay"
+        );
     }
 
     #[test]
@@ -333,6 +437,7 @@ mod tests {
         assert_eq!(super::cover(-2.0), 1.0);
         assert_eq!(super::cover(2.0), 0.0);
         assert!(super::sd_round_rect(50.0, 50.0, (0.0, 0.0, 100.0, 100.0), 10.0) < 0.0);
-        assert!(super::sd_round_rect(1.0, 1.0, (0.0, 0.0, 100.0, 100.0), 10.0) > 0.0); // rounded corner is outside
+        assert!(super::sd_round_rect(1.0, 1.0, (0.0, 0.0, 100.0, 100.0), 10.0) > 0.0);
+        // rounded corner is outside
     }
 }

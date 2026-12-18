@@ -9,5 +9,6 @@ fn main() {
     res.set_icon_with_id("assets/relay.ico", "1");
     res.set("ProductName", "Relay");
     res.set("FileDescription", "Relay — Auto Clicker & Macro Workbench");
-    res.compile().expect("failed to compile Windows icon resource");
+    res.compile()
+        .expect("failed to compile Windows icon resource");
 }

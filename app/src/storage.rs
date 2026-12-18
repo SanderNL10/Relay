@@ -66,10 +66,17 @@ pub fn parse_macro_json(raw: &str) -> Option<MacroDoc> {
             let x = item.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
             let y = item.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
             let button = item.get("button").and_then(|v| v.as_u64()).unwrap_or(0) as u8;
-            let scroll = item.get("scrollDelta").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let scroll = item
+                .get("scrollDelta")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32;
             let vk = item.get("vkCode").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
             let mods = item.get("modifiers").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-            let text = item.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let text = item
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
 
             let mapped = match t {
                 0 => {
@@ -143,7 +150,10 @@ pub fn load_last_macro() -> MacroDoc {
         .unwrap_or_default();
     // Self-heal if last_macro_rs.json was previously corrupted by pre-fix legacy load (all default Key A)
     let all_default_a = doc.steps.len() >= 2
-        && doc.steps.iter().all(|s| s.step_type == 2 && s.vk_code == 0x41 && s.modifiers == 0);
+        && doc
+            .steps
+            .iter()
+            .all(|s| s.step_type == 2 && s.vk_code == 0x41 && s.modifiers == 0);
     if all_default_a && !doc.name.is_empty() && doc.name != "Untitled" {
         if let Some(recovered) = load_named_macro(&doc.name) {
             save_last_macro(&recovered);

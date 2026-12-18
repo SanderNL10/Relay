@@ -12,10 +12,10 @@
   </p>
 
   <br />
-  <a href="https://github.com/SanderNL10/Relay/raw/main/app/assets/trailer.mp4">
-    <img src="app/assets/trailer-poster.jpg" width="760" alt="Watch Relay v2.3.3 trailer (13s, 1080p)" />
+  <a href="https://github.com/SanderNL10/Relay/raw/main/docs/trailer.mp4">
+    <img src="docs/trailer.gif" width="800" alt="Relay v2.5 trailer: auto clicker, macros, multi-spot picking" />
   </a>
-  <p><sub><a href="https://github.com/SanderNL10/Relay/raw/main/app/assets/trailer.mp4">▶ Watch 13s Trailer (1080p MP4)</a> · <a href="app/assets/demo-overview.gif">Interactive walkthrough GIF</a></sub></p>
+  <p><sub><a href="https://github.com/SanderNL10/Relay/raw/main/docs/trailer.mp4">Watch with sound (15 s, 1080p MP4)</a></sub></p>
 </div>
 
 ---

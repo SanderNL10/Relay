@@ -1,14 +1,16 @@
 use crate::storage;
 use crate::types::{
-    AppConfig, HotkeyBind, LiveStats, MacroDoc, MacroStep, STATE_BURST,
-    STATE_CLICKING, STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING,
+    AppConfig, HotkeyBind, LiveStats, MacroDoc, MacroStep, STATE_BURST, STATE_CLICKING,
+    STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING,
 };
 use crate::win32_input::{
     current_modifiers, get_cursor_pos, is_point_in_own_window, is_vk_down, mouse_button_down,
     mouse_button_up, mouse_click, mouse_scroll, move_mouse_abs, post_bg_click, post_bg_key,
     press_key_combo, sleep_interruptible, system_cpu_times, type_unicode_text, HighResTimerGuard,
 };
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{
+    AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, Ordering,
+};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -116,12 +118,13 @@ impl Engine {
         let _ = std::thread::Builder::new()
             .stack_size(64 * 1024)
             .spawn(move || {
-                let (rec, avg_jitter, load_pct, threads) = run_cpu_bench_probe(&eng.shutdown, |rem| {
-                    if let Ok(mut b) = eng.bench.lock() {
-                        b.remaining_sec = rem;
-                    }
-                    eng.dirty_ui.store(true, Ordering::Relaxed);
-                });
+                let (rec, avg_jitter, load_pct, threads) =
+                    run_cpu_bench_probe(&eng.shutdown, |rem| {
+                        if let Ok(mut b) = eng.bench.lock() {
+                            b.remaining_sec = rem;
+                        }
+                        eng.dirty_ui.store(true, Ordering::Relaxed);
+                    });
                 if eng.shutdown.load(Ordering::Relaxed) {
                     return;
                 }
@@ -200,158 +203,174 @@ impl Engine {
         let handle = std::thread::Builder::new()
             .stack_size(64 * 1024)
             .spawn(move || {
-            let _timer = HighResTimerGuard::new();
-            if clicker.start_delay_sec > 0 {
-                eng.state.store(STATE_COUNTDOWN, Ordering::SeqCst);
-                for rem in (1..=clicker.start_delay_sec).rev() {
-                    eng.countdown_sec.store(rem, Ordering::Relaxed);
-                    eng.dirty_ui.store(true, Ordering::Relaxed);
-                    if !sleep_interruptible(1000, &eng.stop_flag) {
-                        eng.state.store(STATE_IDLE, Ordering::SeqCst);
-                        return;
+                let _timer = HighResTimerGuard::new();
+                if clicker.start_delay_sec > 0 {
+                    eng.state.store(STATE_COUNTDOWN, Ordering::SeqCst);
+                    for rem in (1..=clicker.start_delay_sec).rev() {
+                        eng.countdown_sec.store(rem, Ordering::Relaxed);
+                        eng.dirty_ui.store(true, Ordering::Relaxed);
+                        if !sleep_interruptible(1000, &eng.stop_flag) {
+                            eng.state.store(STATE_IDLE, Ordering::SeqCst);
+                            return;
+                        }
                     }
+                    eng.countdown_sec.store(0, Ordering::Relaxed);
                 }
-                eng.countdown_sec.store(0, Ordering::Relaxed);
-            }
 
-            let is_burst = clicker.trigger_mode == 2;
-            eng.state.store(if is_burst { STATE_BURST } else { STATE_CLICKING }, Ordering::SeqCst);
-            eng.dirty_ui.store(true, Ordering::Relaxed);
+                let is_burst = clicker.trigger_mode == 2;
+                eng.state.store(
+                    if is_burst {
+                        STATE_BURST
+                    } else {
+                        STATE_CLICKING
+                    },
+                    Ordering::SeqCst,
+                );
+                eng.dirty_ui.store(true, Ordering::Relaxed);
 
-            if clicker.action == 3 {
-                // Hold mode
-                if clicker.target_mode == 1 {
-                    move_mouse_abs(clicker.fixed_x, clicker.fixed_y);
+                if clicker.action == 3 {
+                    // Hold mode
+                    if clicker.target_mode == 1 {
+                        move_mouse_abs(clicker.fixed_x, clicker.fixed_y);
+                    }
+                    mouse_button_down(clicker.button);
+                    let start = Instant::now();
+                    while !eng.stop_flag.load(Ordering::Relaxed) {
+                        if safety.corner_flick_failsafe {
+                            let (cx, cy) = get_cursor_pos();
+                            if cx <= 4 && cy <= 4 {
+                                break;
+                            }
+                        }
+                        if clicker.repeat_mode == 2
+                            && start.elapsed().as_secs() >= clicker.repeat_seconds.max(1) as u64
+                        {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(8));
+                    }
+                    mouse_button_up(clicker.button);
+                    eng.state.store(STATE_IDLE, Ordering::SeqCst);
+                    eng.dirty_ui.store(true, Ordering::Relaxed);
+                    return;
                 }
-                mouse_button_down(clicker.button);
+
+                let eff_cps = clicker.effective_cps();
+                let base_interval_ms = (1000.0 / eff_cps).max(1.0);
                 let start = Instant::now();
-                while !eng.stop_flag.load(Ordering::Relaxed) {
+                let mut rng: u64 = 0x9E37_79B9_7F4A_7C15 ^ (start.elapsed().as_nanos() as u64);
+                let mut next_tick = Instant::now();
+                let mut clicks: u64 = 0;
+                let mut multi_idx: usize = 0;
+
+                loop {
+                    if eng.stop_flag.load(Ordering::Relaxed) {
+                        break;
+                    }
                     if safety.corner_flick_failsafe {
                         let (cx, cy) = get_cursor_pos();
                         if cx <= 4 && cy <= 4 {
                             break;
                         }
                     }
-                    if clicker.repeat_mode == 2
+                    if is_burst && clicks >= clicker.burst_count.max(1) as u64 {
+                        break;
+                    }
+                    if !is_burst
+                        && clicker.repeat_mode == 1
+                        && clicks >= clicker.repeat_count.max(1) as u64
+                    {
+                        break;
+                    }
+                    if !is_burst
+                        && clicker.repeat_mode == 2
                         && start.elapsed().as_secs() >= clicker.repeat_seconds.max(1) as u64
                     {
                         break;
                     }
-                    std::thread::sleep(Duration::from_millis(8));
+
+                    let use_abs = clicker.target_mode == 1
+                        || (clicker.target_mode == 2 && !clicker.multi_points.is_empty());
+                    let (mut tx, mut ty) =
+                        if clicker.target_mode == 2 && !clicker.multi_points.is_empty() {
+                            let pt = clicker.multi_points[multi_idx % clicker.multi_points.len()];
+                            multi_idx = multi_idx.wrapping_add(1);
+                            pt
+                        } else {
+                            (clicker.fixed_x, clicker.fixed_y)
+                        };
+                    if clicker.humanize && use_abs {
+                        rng = xorshift64(rng);
+                        tx += ((rng % 5) as i32) - 2;
+                        rng = xorshift64(rng);
+                        ty += ((rng % 5) as i32) - 2;
+                    }
+
+                    let taps = match clicker.action {
+                        1 => 2,
+                        2 => 3,
+                        _ => 1,
+                    };
+                    for t in 0..taps {
+                        if safety.corner_flick_failsafe {
+                            let (cx, cy) = get_cursor_pos();
+                            if cx <= 4 && cy <= 4 {
+                                eng.stop_flag.store(true, Ordering::Relaxed);
+                                break;
+                            }
+                        }
+                        if safety.background_window_mode && safety.target_hwnd != 0 {
+                            let (px, py) = if use_abs { (tx, ty) } else { get_cursor_pos() };
+                            post_bg_click(safety.target_hwnd, clicker.button, px, py);
+                        } else {
+                            if use_abs {
+                                move_mouse_abs(tx, ty);
+                            }
+                            mouse_click(clicker.button, 0, &eng.stop_flag);
+                        }
+                        if t + 1 < taps {
+                            let _ = sleep_interruptible(25, &eng.stop_flag);
+                        }
+                    }
+
+                    clicks += 1;
+                    eng.click_count.store(clicks, Ordering::Relaxed);
+                    let elapsed_s = start.elapsed().as_secs_f64().max(0.05);
+                    eng.actual_cps_x10.store(
+                        ((clicks as f64 / elapsed_s) * 10.0) as u32,
+                        Ordering::Relaxed,
+                    );
+
+                    let mut wait_ms = base_interval_ms;
+                    if clicker.humanize {
+                        rng = xorshift64(rng);
+                        let jitter = ((rng % 25) as f64 - 12.0) / 100.0; // -12%..+12%
+                        wait_ms = (base_interval_ms * (1.0 + jitter)).max(1.0);
+                    }
+                    next_tick += Duration::from_micros((wait_ms * 1000.0) as u64);
+                    let now = Instant::now();
+                    if next_tick > now {
+                        let rem_ms = (next_tick - now).as_millis() as u64;
+                        if rem_ms > 2 {
+                            if !sleep_interruptible(rem_ms, &eng.stop_flag) {
+                                break;
+                            }
+                        } else {
+                            while Instant::now() < next_tick
+                                && !eng.stop_flag.load(Ordering::Relaxed)
+                            {
+                                std::thread::yield_now();
+                            }
+                        }
+                    } else if now - next_tick > Duration::from_millis(50) {
+                        next_tick = now;
+                    }
                 }
-                mouse_button_up(clicker.button);
+
                 eng.state.store(STATE_IDLE, Ordering::SeqCst);
+                eng.actual_cps_x10.store(0, Ordering::Relaxed);
                 eng.dirty_ui.store(true, Ordering::Relaxed);
-                return;
-            }
-
-            let eff_cps = clicker.effective_cps();
-            let base_interval_ms = (1000.0 / eff_cps).max(1.0);
-            let start = Instant::now();
-            let mut rng: u64 = 0x9E37_79B9_7F4A_7C15 ^ (start.elapsed().as_nanos() as u64);
-            let mut next_tick = Instant::now();
-            let mut clicks: u64 = 0;
-            let mut multi_idx: usize = 0;
-
-            loop {
-                if eng.stop_flag.load(Ordering::Relaxed) {
-                    break;
-                }
-                if safety.corner_flick_failsafe {
-                    let (cx, cy) = get_cursor_pos();
-                    if cx <= 4 && cy <= 4 {
-                        break;
-                    }
-                }
-                if is_burst && clicks >= clicker.burst_count.max(1) as u64 {
-                    break;
-                }
-                if !is_burst && clicker.repeat_mode == 1 && clicks >= clicker.repeat_count.max(1) as u64 {
-                    break;
-                }
-                if !is_burst
-                    && clicker.repeat_mode == 2
-                    && start.elapsed().as_secs() >= clicker.repeat_seconds.max(1) as u64
-                {
-                    break;
-                }
-
-                let use_abs = clicker.target_mode == 1
-                    || (clicker.target_mode == 2 && !clicker.multi_points.is_empty());
-                let (mut tx, mut ty) = if clicker.target_mode == 2 && !clicker.multi_points.is_empty() {
-                    let pt = clicker.multi_points[multi_idx % clicker.multi_points.len()];
-                    multi_idx = multi_idx.wrapping_add(1);
-                    pt
-                } else {
-                    (clicker.fixed_x, clicker.fixed_y)
-                };
-                if clicker.humanize && use_abs {
-                    rng = xorshift64(rng);
-                    tx += ((rng % 5) as i32) - 2;
-                    rng = xorshift64(rng);
-                    ty += ((rng % 5) as i32) - 2;
-                }
-
-                let taps = match clicker.action {
-                    1 => 2,
-                    2 => 3,
-                    _ => 1,
-                };
-                for t in 0..taps {
-                    if safety.corner_flick_failsafe {
-                        let (cx, cy) = get_cursor_pos();
-                        if cx <= 4 && cy <= 4 {
-                            eng.stop_flag.store(true, Ordering::Relaxed);
-                            break;
-                        }
-                    }
-                    if safety.background_window_mode && safety.target_hwnd != 0 {
-                        let (px, py) = if use_abs { (tx, ty) } else { get_cursor_pos() };
-                        post_bg_click(safety.target_hwnd, clicker.button, px, py);
-                    } else {
-                        if use_abs {
-                            move_mouse_abs(tx, ty);
-                        }
-                        mouse_click(clicker.button, 0, &eng.stop_flag);
-                    }
-                    if t + 1 < taps {
-                        let _ = sleep_interruptible(25, &eng.stop_flag);
-                    }
-                }
-
-                clicks += 1;
-                eng.click_count.store(clicks, Ordering::Relaxed);
-                let elapsed_s = start.elapsed().as_secs_f64().max(0.05);
-                eng.actual_cps_x10.store(((clicks as f64 / elapsed_s) * 10.0) as u32, Ordering::Relaxed);
-
-                let mut wait_ms = base_interval_ms;
-                if clicker.humanize {
-                    rng = xorshift64(rng);
-                    let jitter = ((rng % 25) as f64 - 12.0) / 100.0; // -12%..+12%
-                    wait_ms = (base_interval_ms * (1.0 + jitter)).max(1.0);
-                }
-                next_tick += Duration::from_micros((wait_ms * 1000.0) as u64);
-                let now = Instant::now();
-                if next_tick > now {
-                    let rem_ms = (next_tick - now).as_millis() as u64;
-                    if rem_ms > 2 {
-                        if !sleep_interruptible(rem_ms, &eng.stop_flag) {
-                            break;
-                        }
-                    } else {
-                        while Instant::now() < next_tick && !eng.stop_flag.load(Ordering::Relaxed) {
-                            std::thread::yield_now();
-                        }
-                    }
-                } else if now - next_tick > Duration::from_millis(50) {
-                    next_tick = now;
-                }
-            }
-
-            eng.state.store(STATE_IDLE, Ordering::SeqCst);
-            eng.actual_cps_x10.store(0, Ordering::Relaxed);
-            eng.dirty_ui.store(true, Ordering::Relaxed);
-        });
+            });
         *self.worker.lock().unwrap() = handle.ok();
     }
 
@@ -363,7 +382,11 @@ impl Engine {
         let safety = self.config.lock().unwrap().safety.clone();
         self.stop_flag.store(false, Ordering::SeqCst);
         self.state.store(
-            if min_delay_sec > 0 { STATE_COUNTDOWN } else { STATE_PLAYING },
+            if min_delay_sec > 0 {
+                STATE_COUNTDOWN
+            } else {
+                STATE_PLAYING
+            },
             Ordering::SeqCst,
         );
         self.dirty_ui.store(true, Ordering::Relaxed);
@@ -372,39 +395,39 @@ impl Engine {
         let handle = std::thread::Builder::new()
             .stack_size(64 * 1024)
             .spawn(move || {
-            let _timer = HighResTimerGuard::new();
-            if min_delay_sec > 0 {
-                for rem in (1..=min_delay_sec).rev() {
-                    eng.countdown_sec.store(rem, Ordering::Relaxed);
-                    eng.dirty_ui.store(true, Ordering::Relaxed);
-                    if !sleep_interruptible(1000, &eng.stop_flag) {
-                        eng.state.store(STATE_IDLE, Ordering::SeqCst);
-                        eng.countdown_sec.store(0, Ordering::Relaxed);
+                let _timer = HighResTimerGuard::new();
+                if min_delay_sec > 0 {
+                    for rem in (1..=min_delay_sec).rev() {
+                        eng.countdown_sec.store(rem, Ordering::Relaxed);
                         eng.dirty_ui.store(true, Ordering::Relaxed);
-                        return;
+                        if !sleep_interruptible(1000, &eng.stop_flag) {
+                            eng.state.store(STATE_IDLE, Ordering::SeqCst);
+                            eng.countdown_sec.store(0, Ordering::Relaxed);
+                            eng.dirty_ui.store(true, Ordering::Relaxed);
+                            return;
+                        }
                     }
+                    eng.countdown_sec.store(0, Ordering::Relaxed);
+                    eng.state.store(STATE_PLAYING, Ordering::SeqCst);
+                    eng.dirty_ui.store(true, Ordering::Relaxed);
                 }
-                eng.countdown_sec.store(0, Ordering::Relaxed);
-                eng.state.store(STATE_PLAYING, Ordering::SeqCst);
+                let bg_hwnd = if safety.background_window_mode && safety.target_hwnd != 0 {
+                    Some(safety.target_hwnd)
+                } else {
+                    None
+                };
+                run_macro_loop(
+                    &doc,
+                    safety.corner_flick_failsafe,
+                    bg_hwnd,
+                    &eng.stop_flag,
+                    &eng.current_macro_step,
+                    true,
+                );
+                eng.state.store(STATE_IDLE, Ordering::SeqCst);
+                eng.current_macro_step.store(-1, Ordering::Relaxed);
                 eng.dirty_ui.store(true, Ordering::Relaxed);
-            }
-            let bg_hwnd = if safety.background_window_mode && safety.target_hwnd != 0 {
-                Some(safety.target_hwnd)
-            } else {
-                None
-            };
-            run_macro_loop(
-                &doc,
-                safety.corner_flick_failsafe,
-                bg_hwnd,
-                &eng.stop_flag,
-                &eng.current_macro_step,
-                true,
-            );
-            eng.state.store(STATE_IDLE, Ordering::SeqCst);
-            eng.current_macro_step.store(-1, Ordering::Relaxed);
-            eng.dirty_ui.store(true, Ordering::Relaxed);
-        });
+            });
         *self.worker.lock().unwrap() = handle.ok();
     }
 
@@ -417,107 +440,107 @@ impl Engine {
         let handle = std::thread::Builder::new()
             .stack_size(64 * 1024)
             .spawn(move || {
-            let rec_hk = eng.config.lock().unwrap().hotkeys.macro_record;
-            let stop_hk = eng.config.lock().unwrap().hotkeys.emergency_stop;
-            let mut prev_down = [false; 256];
-            let mut down_at: [Option<(Instant, usize)>; 256] = [None; 256];
-            // Snapshot currently held keys so hotkey release isn't recorded
-            for vk in 1..255 {
-                prev_down[vk] = is_vk_down(vk as i32);
-            }
-            let mut last_event = Instant::now();
+                let rec_hk = eng.config.lock().unwrap().hotkeys.macro_record;
+                let stop_hk = eng.config.lock().unwrap().hotkeys.emergency_stop;
+                let mut prev_down = [false; 256];
+                let mut down_at: [Option<(Instant, usize)>; 256] = [None; 256];
+                // Snapshot currently held keys so hotkey release isn't recorded
+                for vk in 1..255 {
+                    prev_down[vk] = is_vk_down(vk as i32);
+                }
+                let mut last_event = Instant::now();
 
-            while !eng.stop_flag.load(Ordering::Relaxed) {
-                let mods = current_modifiers();
-                for vk in 1..255u32 {
-                    // Skip modifier-only VKs (Ctrl/Shift/Alt) and record/stop hotkeys
-                    if matches!(vk, 0x10..=0x12 | 0xA0..=0xA5) {
-                        continue;
-                    }
-                    let down = is_vk_down(vk as i32);
-                    let was = prev_down[vk as usize];
-                    prev_down[vk as usize] = down;
-
-                    if !down && was {
-                        // Record real hold duration on key/mouse release (>= 40ms)
-                        if let Some((t0, step_idx)) = down_at[vk as usize].take() {
-                            let held_ms = t0.elapsed().as_millis() as u32;
-                            if held_ms >= 40 {
-                                if let Ok(mut doc) = eng.macro_doc.lock() {
-                                    if let Some(step) = doc.steps.get_mut(step_idx) {
-                                        step.hold_ms = held_ms.min(60_000);
-                                    }
-                                }
-                                eng.dirty_ui.store(true, Ordering::Relaxed);
-                            }
-                            last_event = Instant::now();
-                        }
-                    } else if down && !was {
-                        if (vk == rec_hk.vk && mods == rec_hk.modifiers)
-                            || (vk == stop_hk.vk && mods == stop_hk.modifiers)
-                        {
+                while !eng.stop_flag.load(Ordering::Relaxed) {
+                    let mods = current_modifiers();
+                    for vk in 1..255u32 {
+                        // Skip modifier-only VKs (Ctrl/Shift/Alt) and record/stop hotkeys
+                        if matches!(vk, 0x10..=0x12 | 0xA0..=0xA5) {
                             continue;
                         }
-                        let gap_ms = last_event.elapsed().as_millis() as u32;
-                        last_event = Instant::now();
+                        let down = is_vk_down(vk as i32);
+                        let was = prev_down[vk as usize];
+                        prev_down[vk as usize] = down;
 
-                        let step = if matches!(vk, 0x01 | 0x02 | 0x04) {
-                            let (x, y) = get_cursor_pos();
-                            // Ignore clicks inside Relay's own windows so clicking Stop isn't recorded
-                            if is_point_in_own_window(x, y) {
+                        if !down && was {
+                            // Record real hold duration on key/mouse release (>= 40ms)
+                            if let Some((t0, step_idx)) = down_at[vk as usize].take() {
+                                let held_ms = t0.elapsed().as_millis() as u32;
+                                if held_ms >= 40 {
+                                    if let Ok(mut doc) = eng.macro_doc.lock() {
+                                        if let Some(step) = doc.steps.get_mut(step_idx) {
+                                            step.hold_ms = held_ms.min(60_000);
+                                        }
+                                    }
+                                    eng.dirty_ui.store(true, Ordering::Relaxed);
+                                }
+                                last_event = Instant::now();
+                            }
+                        } else if down && !was {
+                            if (vk == rec_hk.vk && mods == rec_hk.modifiers)
+                                || (vk == stop_hk.vk && mods == stop_hk.modifiers)
+                            {
                                 continue;
                             }
-                            let btn = match vk {
-                                0x02 => 1,
-                                0x04 => 2,
-                                _ => 0,
-                            };
-                            MacroStep {
-                                step_type: 1,
-                                enabled: true,
-                                button: btn,
-                                x,
-                                y,
-                                delay_after_ms: -1,
-                                repeat_count: 1,
-                                ..Default::default()
-                            }
-                        } else {
-                            MacroStep {
-                                step_type: 2,
-                                enabled: true,
-                                vk_code: vk,
-                                modifiers: mods,
-                                delay_after_ms: -1,
-                                repeat_count: 1,
-                                ..Default::default()
-                            }
-                        };
+                            let gap_ms = last_event.elapsed().as_millis() as u32;
+                            last_event = Instant::now();
 
-                        if let Ok(mut doc) = eng.macro_doc.lock() {
-                            if !doc.steps.is_empty() && gap_ms >= 40 {
-                                doc.steps.push(MacroStep {
-                                    step_type: 0,
+                            let step = if matches!(vk, 0x01 | 0x02 | 0x04) {
+                                let (x, y) = get_cursor_pos();
+                                // Ignore clicks inside Relay's own windows so clicking Stop isn't recorded
+                                if is_point_in_own_window(x, y) {
+                                    continue;
+                                }
+                                let btn = match vk {
+                                    0x02 => 1,
+                                    0x04 => 2,
+                                    _ => 0,
+                                };
+                                MacroStep {
+                                    step_type: 1,
                                     enabled: true,
-                                    delay_ms: gap_ms.min(60_000),
+                                    button: btn,
+                                    x,
+                                    y,
+                                    delay_after_ms: -1,
+                                    repeat_count: 1,
                                     ..Default::default()
-                                });
+                                }
+                            } else {
+                                MacroStep {
+                                    step_type: 2,
+                                    enabled: true,
+                                    vk_code: vk,
+                                    modifiers: mods,
+                                    delay_after_ms: -1,
+                                    repeat_count: 1,
+                                    ..Default::default()
+                                }
+                            };
+
+                            if let Ok(mut doc) = eng.macro_doc.lock() {
+                                if !doc.steps.is_empty() && gap_ms >= 40 {
+                                    doc.steps.push(MacroStep {
+                                        step_type: 0,
+                                        enabled: true,
+                                        delay_ms: gap_ms.min(60_000),
+                                        ..Default::default()
+                                    });
+                                }
+                                let step_idx = doc.steps.len();
+                                doc.steps.push(step);
+                                down_at[vk as usize] = Some((Instant::now(), step_idx));
                             }
-                            let step_idx = doc.steps.len();
-                            doc.steps.push(step);
-                            down_at[vk as usize] = Some((Instant::now(), step_idx));
+                            eng.dirty_ui.store(true, Ordering::Relaxed);
                         }
-                        eng.dirty_ui.store(true, Ordering::Relaxed);
                     }
+                    std::thread::sleep(Duration::from_millis(8));
                 }
-                std::thread::sleep(Duration::from_millis(8));
-            }
-            if let Ok(doc) = eng.macro_doc.lock() {
-                storage::save_last_macro(&doc);
-            }
-            eng.state.store(STATE_IDLE, Ordering::SeqCst);
-            eng.dirty_ui.store(true, Ordering::Relaxed);
-        });
+                if let Ok(doc) = eng.macro_doc.lock() {
+                    storage::save_last_macro(&doc);
+                }
+                eng.state.store(STATE_IDLE, Ordering::SeqCst);
+                eng.dirty_ui.store(true, Ordering::Relaxed);
+            });
         *self.worker.lock().unwrap() = handle.ok();
     }
 
@@ -547,7 +570,8 @@ impl Engine {
                     };
                     let mods = current_modifiers();
 
-                    let hit = |b: HotkeyBind| b.vk != 0 && is_vk_down(b.vk as i32) && mods == b.modifiers;
+                    let hit =
+                        |b: HotkeyBind| b.vk != 0 && is_vk_down(b.vk as i32) && mods == b.modifiers;
                     // Emergency stop triggers even if unrelated modifiers (e.g. Ctrl) are also held
                     let hit_stop = |b: HotkeyBind| {
                         b.vk != 0 && is_vk_down(b.vk as i32) && (mods & b.modifiers) == b.modifiers
@@ -567,7 +591,10 @@ impl Engine {
                                     eng.start_clicker_worker(0);
                                 }
                             } else if !d_click && prev_click {
-                                if matches!(eng.state.load(Ordering::SeqCst), STATE_COUNTDOWN | STATE_CLICKING) {
+                                if matches!(
+                                    eng.state.load(Ordering::SeqCst),
+                                    STATE_COUNTDOWN | STATE_CLICKING
+                                ) {
                                     eng.stop_all();
                                 }
                             }
@@ -660,7 +687,11 @@ pub fn run_macro_loop(
             }
 
             let reps = s.repeat_count.clamp(1, 1000);
-            let hold = if s.hold_ms > 0 { s.hold_ms } else { pb.default_key_hold_ms };
+            let hold = if s.hold_ms > 0 {
+                s.hold_ms
+            } else {
+                pb.default_key_hold_ms
+            };
             let mut hold_scaled = (hold as f64 / speed).round() as u32;
             let next_is_delay = enabled_indices
                 .get(pos + 1)
@@ -749,10 +780,10 @@ pub fn run_macro_loop(
 /// Real-time hardware & OS measurements collected during the benchmark (zero hardcoded CPU models).
 #[derive(Clone, Copy, Debug)]
 pub struct CpuProbeMetrics {
-    pub free_threads: f64,       // logical_threads * (1.0 - live_cpu_load)
-    pub p95_wake_ms: f64,        // 95th-percentile OS 1ms sleep wake latency (captures timer/DPC/load)
-    pub click_path_us: f64,      // measured Win32 kernel query + L3 cache round-trip cost (us)
-    pub cpu_load_frac: f64,      // live system-wide CPU utilization (0.0..=1.0)
+    pub free_threads: f64,  // logical_threads * (1.0 - live_cpu_load)
+    pub p95_wake_ms: f64,   // 95th-percentile OS 1ms sleep wake latency (captures timer/DPC/load)
+    pub click_path_us: f64, // measured Win32 kernel query + L3 cache round-trip cost (us)
+    pub cpu_load_frac: f64, // live system-wide CPU utilization (0.0..=1.0)
 }
 
 /// Computes safe non-freezing CPS purely from measured OS wake latency, Win32/cache path cost,
@@ -825,7 +856,9 @@ fn measure_os_p95_wake_ms(stop: &AtomicBool, samples: usize) -> f64 {
 fn measure_click_path_us(stop: &AtomicBool, duration_ms: u64) -> f64 {
     const LEN: usize = 512 * 1024; // 4 MB working set (exceeds L2, hits L3/RAM)
     const MASK: usize = LEN - 1;
-    let mut buf: Vec<u64> = (0..LEN as u64).map(|i| i.wrapping_mul(0x517C_C1B7_2722_0A95)).collect();
+    let mut buf: Vec<u64> = (0..LEN as u64)
+        .map(|i| i.wrapping_mul(0x517C_C1B7_2722_0A95))
+        .collect();
     let t0 = Instant::now();
     let mut idx: usize = 0;
     let mut acc: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -1017,7 +1050,10 @@ mod tests {
         let loops = run_macro_loop(&doc, false, None, &stop, &cur, false);
         let elapsed = t0.elapsed().as_millis();
         assert_eq!(loops, 4);
-        assert!(elapsed >= 25, "expected anti-freeze floor pacing >=25ms, got {elapsed}ms");
+        assert!(
+            elapsed >= 25,
+            "expected anti-freeze floor pacing >=25ms, got {elapsed}ms"
+        );
     }
 
     #[test]
@@ -1025,8 +1061,14 @@ mod tests {
         let stop = AtomicBool::new(false);
         let (rec, jitter, load_pct, threads) = run_cpu_bench_probe(&stop, |_| {});
         assert!(threads >= 1);
-        assert!(load_pct >= 0.0 && load_pct <= 100.0, "unexpected load {load_pct}%");
-        assert!(jitter >= 0.0 && jitter < 20.0, "unexpected jitter {jitter}ms");
+        assert!(
+            load_pct >= 0.0 && load_pct <= 100.0,
+            "unexpected load {load_pct}%"
+        );
+        assert!(
+            jitter >= 0.0 && jitter < 20.0,
+            "unexpected jitter {jitter}ms"
+        );
         assert!(rec >= 15.0 && rec <= 300.0, "unexpected rec CPS {rec}");
     }
 
@@ -1050,9 +1092,21 @@ mod tests {
             click_path_us: 45.0,
             cpu_load_frac: 0.25,
         });
-        assert!(idle > busy_game, "busy game ({busy_game}) should recommend less than idle ({idle})");
-        assert!(busy_game > weak_laptop, "weak laptop ({weak_laptop}) should recommend less than busy desktop ({busy_game})");
-        assert!(idle >= 150.0 && idle <= 200.0, "idle mid-range desktop should land near ~180 CPS, got {idle}");
-        assert!(weak_laptop >= 15.0 && weak_laptop <= 80.0, "unexpected weak laptop CPS {weak_laptop}");
+        assert!(
+            idle > busy_game,
+            "busy game ({busy_game}) should recommend less than idle ({idle})"
+        );
+        assert!(
+            busy_game > weak_laptop,
+            "weak laptop ({weak_laptop}) should recommend less than busy desktop ({busy_game})"
+        );
+        assert!(
+            idle >= 150.0 && idle <= 200.0,
+            "idle mid-range desktop should land near ~180 CPS, got {idle}"
+        );
+        assert!(
+            weak_laptop >= 15.0 && weak_laptop <= 80.0,
+            "unexpected weak laptop CPS {weak_laptop}"
+        );
     }
 }

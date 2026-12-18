@@ -17,13 +17,13 @@ use slint::{
     CloseRequestResponse, ComponentHandle, LogicalSize, ModelRc, PhysicalPosition, SharedString,
     Timer, TimerMode, VecModel,
 };
-use tray::{TrayEvent, TrayHandle};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tray::{TrayEvent, TrayHandle};
 use types::{
     compute_macro_cycle_ms, format_hotkey, HotkeyBind, MacroStep, WindowInfo, STATE_BURST,
     STATE_CLICKING, STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING,
@@ -52,11 +52,10 @@ struct UiState {
     pick_armed: bool,
     pick_placed: usize,
     last_live_state: std::cell::Cell<u8>,
-    cps_hist: RefCell<(Vec<f32>, Option<Instant>)>,
     prev_keys: [bool; 256],
     windows: Vec<WindowInfo>,
     win_idx: usize,
-    saved_macros: Vec<(String, usize)>,
+    saved_macros: Vec<(String, usize, Option<String>)>,
     toast_until: Option<Instant>,
     clear_confirm_until: Option<Instant>,
     delete_preset_confirm: Option<(usize, Instant)>,
@@ -75,14 +74,18 @@ struct UiState {
     update_rx: Receiver<UpdateEvent>,
 }
 
-fn load_saved_macro_summaries() -> Vec<(String, usize)> {
+/// (name, step count, its own play key if it has one)
+fn load_saved_macro_summaries() -> Vec<(String, usize, Option<String>)> {
     storage::list_named_macros()
         .into_iter()
         .map(|n| {
-            let count = storage::load_named_macro(&n)
-                .map(|m| m.steps.len())
-                .unwrap_or(0);
-            (n, count)
+            let m = storage::load_named_macro(&n);
+            let count = m.as_ref().map(|m| m.steps.len()).unwrap_or(0);
+            let key = m
+                .and_then(|m| m.hotkeys)
+                .filter(|h| h.play.vk != 0)
+                .map(|h| types::format_hotkey(h.play.vk, h.play.modifiers));
+            (n, count, key)
         })
         .collect()
 }
@@ -99,7 +102,6 @@ impl UiState {
             pick_armed: false,
             pick_placed: 0,
             last_live_state: std::cell::Cell::new(STATE_IDLE),
-            cps_hist: RefCell::new((Vec::new(), None)),
             prev_keys: [false; 256],
             windows: Vec::new(),
             win_idx: 0,
@@ -171,9 +173,7 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         ui.set_bench_rec_cps(0);
     } else if bench.done {
         ui.set_bench_btn_label("Speed test".into());
-        ui.set_bench_status_text(
-            format!("Safe max {:.0} clicks/s", bench.recommended_cps).into(),
-        );
+        ui.set_bench_status_text(format!("Safe max {:.0} clicks/s", bench.recommended_cps).into());
         ui.set_bench_rec_cps(bench.recommended_cps as i32);
     } else {
         ui.set_bench_btn_label("Speed test".into());
@@ -189,7 +189,11 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         format!(
             "every {:.0} ms · {}",
             1000.0 / eff,
-            if cl.humanize { "Natural pace" } else { "Steady" }
+            if cl.humanize {
+                "Natural pace"
+            } else {
+                "Steady"
+            }
         )
         .into(),
     );
@@ -218,7 +222,11 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         .unwrap_or(0);
     ui.set_cps_preset(preset);
     ui.set_click_btn(cl.button.min(2) as i32);
-    ui.set_click_act(if cl.action == 3 { 2 } else { cl.action.min(1) as i32 });
+    ui.set_click_act(if cl.action == 3 {
+        2
+    } else {
+        cl.action.min(1) as i32
+    });
     ui.set_click_rep_mode(cl.repeat_mode.min(2) as i32);
     ui.set_click_target_mode(cl.target_mode.min(2) as i32);
     ui.set_click_trig_mode(cl.trigger_mode.min(2) as i32);
@@ -236,11 +244,7 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     ui.set_multi_points(ModelRc::new(VecModel::from(pts)));
     let mp_len = cl.multi_points.len();
     ui.set_multi_points_label(
-        format!(
-            "{mp_len} {}",
-            if mp_len == 1 { "spot" } else { "spots" }
-        )
-        .into(),
+        format!("{mp_len} {}", if mp_len == 1 { "spot" } else { "spots" }).into(),
     );
 
     let tgt_name = match cl.target_mode {
@@ -278,7 +282,11 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         format!(
             "{} {}, {}",
             doc.steps.len(),
-            if doc.steps.len() == 1 { "step" } else { "steps" },
+            if doc.steps.len() == 1 {
+                "step"
+            } else {
+                "steps"
+            },
             dur_str,
         )
         .into(),
@@ -316,6 +324,7 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         .map(|(i, s)| {
             let desc = match s.step_type {
                 0 => format!("Wait {} ms", s.delay_ms),
+                1 if !s.name.is_empty() => format!("Click \"{}\"", s.name),
                 1 => format!(
                     "{} at ({}, {})",
                     ["Click", "Right-click", "Middle-click"][s.button.min(2) as usize],
@@ -334,7 +343,11 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
                 if s.repeat_count > 1 {
                     m.push(format!("{} times", s.repeat_count));
                 }
-                let eff_hold = if s.hold_ms > 0 { s.hold_ms } else { pb.default_key_hold_ms };
+                let eff_hold = if s.hold_ms > 0 {
+                    s.hold_ms
+                } else {
+                    pb.default_key_hold_ms
+                };
                 let eff_after = if s.delay_after_ms >= 0 {
                     s.delay_after_ms as u32
                 } else {
@@ -369,6 +382,7 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         if update_text_fields {
             ui.set_insp_delay_text(s.delay_ms.to_string().into());
             ui.set_insp_x_text(s.x.to_string().into());
+            ui.set_insp_name_text(s.name.clone().into());
             ui.set_insp_y_text(s.y.to_string().into());
             ui.set_insp_text_val(s.text.clone().into());
             ui.set_insp_hold_text(
@@ -397,7 +411,11 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
         format!(
             "{} {} · {}",
             doc.steps.len(),
-            if doc.steps.len() == 1 { "step" } else { "steps" },
+            if doc.steps.len() == 1 {
+                "step"
+            } else {
+                "steps"
+            },
             dur_str
         )
         .into(),
@@ -412,10 +430,30 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
 
     // Settings
     ui.set_app_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
-    ui.set_hk_clicker(format_hotkey(cfg.hotkeys.clicker_toggle.vk, cfg.hotkeys.clicker_toggle.modifiers).into());
-    ui.set_hk_record(format_hotkey(cfg.hotkeys.macro_record.vk, cfg.hotkeys.macro_record.modifiers).into());
-    ui.set_hk_play(format_hotkey(cfg.hotkeys.macro_play.vk, cfg.hotkeys.macro_play.modifiers).into());
-    ui.set_hk_stop(format_hotkey(cfg.hotkeys.emergency_stop.vk, cfg.hotkeys.emergency_stop.modifiers).into());
+    ui.set_hk_clicker(
+        format_hotkey(
+            cfg.hotkeys.clicker_toggle.vk,
+            cfg.hotkeys.clicker_toggle.modifiers,
+        )
+        .into(),
+    );
+    ui.set_hk_record(
+        format_hotkey(
+            cfg.hotkeys.macro_record.vk,
+            cfg.hotkeys.macro_record.modifiers,
+        )
+        .into(),
+    );
+    ui.set_hk_play(
+        format_hotkey(cfg.hotkeys.macro_play.vk, cfg.hotkeys.macro_play.modifiers).into(),
+    );
+    ui.set_hk_stop(
+        format_hotkey(
+            cfg.hotkeys.emergency_stop.vk,
+            cfg.hotkeys.emergency_stop.modifiers,
+        )
+        .into(),
+    );
     ui.set_rebinding_slot(st.rebinding_slot.map(|v| v as i32).unwrap_or(-1));
     ui.set_minimize_to_tray(cfg.safety.minimize_to_tray);
     ui.set_corner_failsafe(cfg.safety.corner_flick_failsafe);
@@ -423,24 +461,27 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     ui.set_sounds_on(cfg.safety.sounds);
     sfx::set_enabled(cfg.safety.sounds);
     ui.set_target_window_set(cfg.safety.target_hwnd != 0);
-    ui.set_target_window_title(
-        if cfg.safety.target_title.is_empty() {
-            "Any window (wherever I click)".into()
-        } else {
-            cfg.safety.target_title.clone().into()
-        },
-    );
+    ui.set_target_window_title(if cfg.safety.target_title.is_empty() {
+        "Any window (wherever I click)".into()
+    } else {
+        cfg.safety.target_title.clone().into()
+    });
     ui.set_bg_mode(cfg.safety.background_window_mode);
     let saved: Vec<SavedMacroItem> = st
         .saved_macros
         .iter()
-        .map(|(n, step_count)| SavedMacroItem {
+        .map(|(n, step_count, key)| SavedMacroItem {
             name: n.clone().into(),
-            meta: format!("{step_count} {}", if *step_count == 1 { "step" } else { "steps" }).into(),
+            meta: format!(
+                "{step_count} {}, plays with {}",
+                if *step_count == 1 { "step" } else { "steps" },
+                key.as_deref().unwrap_or("the Play key")
+            )
+            .into(),
             active: doc.name == *n,
         })
         .collect();
-    let preset_lbl = if st.saved_macros.iter().any(|(n, _)| n == &doc.name) {
+    let preset_lbl = if st.saved_macros.iter().any(|(n, ..)| n == &doc.name) {
         doc.name.clone()
     } else {
         "Default (empty slot)".to_string()
@@ -458,14 +499,21 @@ fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: boo
     if let Some(hud) = st.hud.as_ref() {
         apply_hud_layout(hud, &cfg.hud);
         hud.set_hk_clicker(
-            format_hotkey(cfg.hotkeys.clicker_toggle.vk, cfg.hotkeys.clicker_toggle.modifiers)
-                .into(),
+            format_hotkey(
+                cfg.hotkeys.clicker_toggle.vk,
+                cfg.hotkeys.clicker_toggle.modifiers,
+            )
+            .into(),
         );
         hud.set_hk_play(
             format_hotkey(cfg.hotkeys.macro_play.vk, cfg.hotkeys.macro_play.modifiers).into(),
         );
         hud.set_hk_record(
-            format_hotkey(cfg.hotkeys.macro_record.vk, cfg.hotkeys.macro_record.modifiers).into(),
+            format_hotkey(
+                cfg.hotkeys.macro_record.vk,
+                cfg.hotkeys.macro_record.modifiers,
+            )
+            .into(),
         );
     }
 
@@ -540,10 +588,17 @@ fn pick_overlay_content(e: &Engine, mode: PickMode, placed: usize) -> (String, V
         PickMode::FixedClick => ("Click where Relay should click".into(), vec![]),
         PickMode::MultiClick => {
             let n = c.clicker.multi_points.len();
-            let line = if n == 0 { "Click to place spots".into() } else { format!("{}. Enter to finish", plural(n, "spot")) };
+            let line = if n == 0 {
+                "Click to place spots".into()
+            } else {
+                format!("{}. Enter to finish", plural(n, "spot"))
+            };
             (line, c.clicker.multi_points.clone())
         }
-        PickMode::MacroClick if placed > 0 => (format!("{} added. Enter to finish", plural(placed, "click")), vec![]),
+        PickMode::MacroClick if placed > 0 => (
+            format!("{} added. Enter to finish", plural(placed, "click")),
+            vec![],
+        ),
         PickMode::MacroClick => ("Click to add click steps".into(), vec![]),
         _ => ("Click the new spot. Esc to cancel".into(), vec![]),
     }
@@ -579,20 +634,6 @@ fn end_pick(u: &MainWindow, s: &mut UiState) {
     }
 }
 
-/// SVG path for the live speed card: 60 samples across, 0..peak scaled to 100 units high.
-fn cps_path(v: &[f32]) -> String {
-    if v.len() < 2 {
-        return String::new();
-    }
-    let peak = v.iter().copied().fold(1.0f32, f32::max);
-    let off = 60 - v.len();
-    v.iter()
-        .enumerate()
-        .map(|(i, c)| format!("{} {} {:.1}", if i == 0 { 'M' } else { 'L' }, off + i, 100.0 - c / peak * 90.0))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     let live = eng.live_stats();
     let prev = st.last_live_state.replace(live.state);
@@ -622,25 +663,6 @@ fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
         format!("{} clicks, {:.1}/s", live.click_count, live.actual_cps)
     };
     ui.set_clicker_footer_top(top_stats.into());
-    if click_active {
-        let mut h = st.cps_hist.borrow_mut();
-        let due = h.1.is_none_or(|t| t.elapsed() >= Duration::from_millis(250));
-        if due {
-            if h.1.is_none() {
-                h.0.clear();
-            }
-            h.0.push(live.actual_cps as f32);
-            let over = h.0.len().saturating_sub(60);
-            h.0.drain(..over);
-            h.1 = Some(Instant::now());
-            ui.set_cps_path(cps_path(&h.0).into());
-        }
-        ui.set_cps_now(format!("{:.1}", live.actual_cps).into());
-    } else {
-        // Keep the last run's graph; the next start begins a fresh one.
-        st.cps_hist.borrow_mut().1 = None;
-        ui.set_cps_now("0".into());
-    }
 
     let rec = live.state == STATE_RECORDING;
     let play = live.state == STATE_PLAYING;
@@ -742,9 +764,18 @@ fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st: &mut UiSta
                 });
                 let hud_cfg = eng.config.lock().unwrap().hud;
                 apply_hud_layout(&hud, &hud_cfg);
-                let init_x = if hud_cfg.pos_x >= 0 { hud_cfg.pos_x } else { 320 };
-                let init_y = if hud_cfg.pos_y >= 0 { hud_cfg.pos_y } else { 24 };
-                hud.window().set_position(PhysicalPosition::new(init_x, init_y));
+                let init_x = if hud_cfg.pos_x >= 0 {
+                    hud_cfg.pos_x
+                } else {
+                    320
+                };
+                let init_y = if hud_cfg.pos_y >= 0 {
+                    hud_cfg.pos_y
+                } else {
+                    24
+                };
+                hud.window()
+                    .set_position(PhysicalPosition::new(init_x, init_y));
                 st.hud = Some(hud);
             }
         }
@@ -964,7 +995,11 @@ fn main() {
             };
             if let Some(u) = uw.upgrade() {
                 if blocked {
-                    show_toast(&u, &mut st.borrow_mut(), "Keep at least one widget on the bar");
+                    show_toast(
+                        &u,
+                        &mut st.borrow_mut(),
+                        "Keep at least one widget on the bar",
+                    );
                 }
                 sync_all(&u, &e, &st.borrow(), false);
             }
@@ -1250,7 +1285,9 @@ fn main() {
         ui.on_test_pad_clicked(move || {
             let now = Instant::now();
             let mut s = st.borrow_mut();
-            let delta_ms = s.test_pad_last_click.map(|prev| now.duration_since(prev).as_secs_f64() * 1000.0);
+            let delta_ms = s
+                .test_pad_last_click
+                .map(|prev| now.duration_since(prev).as_secs_f64() * 1000.0);
             s.test_pad_last_click = Some(now);
             s.test_pad_flash_until = Some(now + Duration::from_millis(85));
             s.test_pad_clicks = s.test_pad_clicks.saturating_add(1);
@@ -1309,7 +1346,10 @@ fn main() {
                         c.clicker.target_mode == 0
                             && c.clicker.start_delay_sec == 0
                             && !c.safety.background_window_mode,
-                        format_hotkey(c.hotkeys.clicker_toggle.vk, c.hotkeys.clicker_toggle.modifiers),
+                        format_hotkey(
+                            c.hotkeys.clicker_toggle.vk,
+                            c.hotkeys.clicker_toggle.modifiers,
+                        ),
                     )
                 };
                 if trig == 1 {
@@ -1330,7 +1370,11 @@ fn main() {
                 }
                 if bg_no_win {
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), "Pick a Target window in Settings first");
+                        show_toast(
+                            &u,
+                            &mut st.borrow_mut(),
+                            "Pick a Target window in Settings first",
+                        );
                     }
                     return;
                 }
@@ -1439,7 +1483,8 @@ fn main() {
             s.rebind_step_key = false;
             s.rebinding_slot = None;
             s.snapshot_keys();
-            e.suppress_hotkeys.store(s.is_capturing_any_key(), Ordering::Relaxed);
+            e.suppress_hotkeys
+                .store(s.is_capturing_any_key(), Ordering::Relaxed);
             if let Some(u) = uw.upgrade() {
                 if s.capture_keys {
                     show_toast(&u, &mut s, "Press any key or combo to add (Esc to stop)");
@@ -1536,7 +1581,10 @@ fn main() {
                     show_toast(
                         &u,
                         &mut st.borrow_mut(),
-                        format!("Click Confirm? to clear {count} {}", if count == 1 { "step" } else { "steps" }),
+                        format!(
+                            "Click Confirm? to clear {count} {}",
+                            if count == 1 { "step" } else { "steps" }
+                        ),
                     );
                 }
                 return;
@@ -1580,7 +1628,11 @@ fn main() {
         ui.on_select_step(move |idx| {
             let mut s = st.borrow_mut();
             let i = idx as usize;
-            s.selected_step = if s.selected_step == Some(i) { None } else { Some(i) };
+            s.selected_step = if s.selected_step == Some(i) {
+                None
+            } else {
+                Some(i)
+            };
             s.rebind_step_key = false;
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &s, true);
@@ -1721,7 +1773,8 @@ fn main() {
             let mut s = st.borrow_mut();
             s.selected_step = None;
             s.rebind_step_key = false;
-            e.suppress_hotkeys.store(s.is_capturing_any_key(), Ordering::Relaxed);
+            e.suppress_hotkeys
+                .store(s.is_capturing_any_key(), Ordering::Relaxed);
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &s, false);
             }
@@ -1765,6 +1818,23 @@ fn main() {
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
+        {
+            let uw = uw.clone();
+            let e = e.clone();
+            let st = st.clone();
+            ui.on_rename_step(move |name| {
+                if let Some(idx) = st.borrow().selected_step {
+                    let mut d = e.macro_doc.lock().unwrap();
+                    if let Some(step) = d.steps.get_mut(idx) {
+                        step.name = name.trim().chars().take(40).collect();
+                    }
+                    storage::save_last_macro(&d);
+                }
+                if let Some(u) = uw.upgrade() {
+                    sync_all(&u, &e, &st.borrow(), false);
+                }
+            });
+        }
         ui.on_apply_inspector(move |delay, x, y, txt, hold, after, rep| {
             if let Some(idx) = st.borrow().selected_step {
                 let mut d = e.macro_doc.lock().unwrap();
@@ -1891,7 +1961,11 @@ fn main() {
                 sync_all(&u, &e, &st.borrow(), false);
             }
         };
-        if cb == 0 { ui.on_toggle_effects(handler) } else { ui.on_toggle_sounds(handler) }
+        if cb == 0 {
+            ui.on_toggle_effects(handler)
+        } else {
+            ui.on_toggle_sounds(handler)
+        }
     }
     {
         let uw = ui.as_weak();
@@ -2140,7 +2214,7 @@ fn main() {
                 }
                 return;
             }
-            if let Some((name, _)) = s.saved_macros.get(idx as usize).cloned() {
+            if let Some((name, ..)) = s.saved_macros.get(idx as usize).cloned() {
                 if let Some(loaded) = storage::load_named_macro(&name) {
                     if loaded.hotkeys.is_some() || loaded.hud.is_some() {
                         let mut c = e.config.lock().unwrap();
@@ -2170,7 +2244,7 @@ fn main() {
         let st = state.clone();
         ui.on_delete_saved_macro(move |idx| {
             let mut s = st.borrow_mut();
-            let Some((name, _)) = s.saved_macros.get(idx as usize).cloned() else {
+            let Some((name, ..)) = s.saved_macros.get(idx as usize).cloned() else {
                 return;
             };
             let now = Instant::now();
@@ -2255,7 +2329,10 @@ fn main() {
                 c.safety.windows_app_registered
             };
             let msg = if target {
-                match std::env::current_exe().ok().map(|p| win_app::register_windows_app(&p)) {
+                match std::env::current_exe()
+                    .ok()
+                    .map(|p| win_app::register_windows_app(&p))
+                {
                     Some(Ok(())) => "Registered in Windows Search & Start Menu".to_string(),
                     Some(Err(err)) => err,
                     None => "Could not locate Relay.exe".to_string(),
@@ -2320,7 +2397,11 @@ fn main() {
                 let armed = matches!(s.update_confirm_until, Some(until) if now < until);
                 if !armed {
                     s.update_confirm_until = Some(now + Duration::from_secs(6));
-                    show_toast(&u, &mut s, format!("Click again to download {} & restart", info.tag));
+                    show_toast(
+                        &u,
+                        &mut s,
+                        format!("Click again to download {} & restart", info.tag),
+                    );
                     sync_update_ui(&u, &s);
                     return;
                 }
@@ -2335,7 +2416,11 @@ fn main() {
                     .spawn(move || {
                         let tx_p = tx.clone();
                         let res = updater::download_and_stage_update(&info, move |dl, tot| {
-                            let pct = if tot > 0 { (dl as f32 / tot as f32).clamp(0.0, 1.0) } else { 0.5 };
+                            let pct = if tot > 0 {
+                                (dl as f32 / tot as f32).clamp(0.0, 1.0)
+                            } else {
+                                0.5
+                            };
                             let _ = tx_p.send(UpdateEvent::Progress {
                                 pct,
                                 downloaded_bytes: dl,
@@ -2456,7 +2541,8 @@ fn main() {
                             }
                             Ok(None) => {
                                 s.update_available = None;
-                                s.update_status = format!("Up to date (v{})", updater::CURRENT_VERSION);
+                                s.update_status =
+                                    format!("Up to date (v{})", updater::CURRENT_VERSION);
                                 if manual {
                                     show_toast(&u, &mut s, "You're on the latest version");
                                 }
@@ -2589,7 +2675,11 @@ fn main() {
                                     }
                                     // Moving one step is a single pick.
                                     end_pick(&u, &mut s);
-                                    show_toast(&u, &mut s, format!("Updated step click ({px}, {py})"));
+                                    show_toast(
+                                        &u,
+                                        &mut s,
+                                        format!("Updated step click ({px}, {py})"),
+                                    );
                                     sync_all(&u, &e, &s, true);
                                 }
                                 PickMode::None => {}
@@ -2617,7 +2707,10 @@ fn main() {
                             if vk == 0x1B && mods == 0 {
                                 show_toast(&u, &mut s, "Hotkey rebind cancelled");
                             } else {
-                                let bind = HotkeyBind { vk, modifiers: mods };
+                                let bind = HotkeyBind {
+                                    vk,
+                                    modifiers: mods,
+                                };
                                 let dup = {
                                     let c = e.config.lock().unwrap();
                                     let slots = [
@@ -2628,14 +2721,19 @@ fn main() {
                                     ];
                                     slot < 4
                                         && slots.iter().enumerate().any(|(i, b)| {
-                                            i as u8 != slot && b.vk == bind.vk && b.modifiers == bind.modifiers
+                                            i as u8 != slot
+                                                && b.vk == bind.vk
+                                                && b.modifiers == bind.modifiers
                                         })
                                 };
                                 if dup {
                                     show_toast(
                                         &u,
                                         &mut s,
-                                        format!("{} is already bound to another action", format_hotkey(vk, mods)),
+                                        format!(
+                                            "{} is already bound to another action",
+                                            format_hotkey(vk, mods)
+                                        ),
                                     );
                                 } else {
                                     {
@@ -2648,7 +2746,11 @@ fn main() {
                                         }
                                         storage::save_config(&c);
                                     }
-                                    show_toast(&u, &mut s, format!("Hotkey set to {}", format_hotkey(vk, mods)));
+                                    show_toast(
+                                        &u,
+                                        &mut s,
+                                        format!("Hotkey set to {}", format_hotkey(vk, mods)),
+                                    );
                                 }
                             }
                             sync_all(&u, &e, &s, false);
@@ -2708,7 +2810,11 @@ fn main() {
             }
 
             // Idle in the tray: wake 10x/s instead of 40x/s (tray clicks still feel instant).
-            let want = if active || bench_running || u.window().is_visible() { 25 } else { 100 };
+            let want = if active || bench_running || u.window().is_visible() {
+                25
+            } else {
+                100
+            };
             if let Some(t) = tw.upgrade() {
                 if t.interval() != Duration::from_millis(want) {
                     t.set_interval(Duration::from_millis(want));
@@ -2803,7 +2909,10 @@ mod headless_ui_tests {
 
         let win = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
         // RELAY_HEADLESS_SCALE=2 renders crisp 2x screenshots (trailer/README); layout stays 760x672 logical.
-        let hs: u32 = std::env::var("RELAY_HEADLESS_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+        let hs: u32 = std::env::var("RELAY_HEADLESS_SCALE")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1);
         let (hw, hh) = (760 * hs, 672 * hs);
         win.set_size(PhysicalSize::new(hw, hh));
         let clock_ms = Rc::new(std::cell::Cell::new(0u64));
@@ -2816,9 +2925,25 @@ mod headless_ui_tests {
         cfg.clicker.target_mode = 2;
         cfg.clicker.multi_points = vec![(420, 310), (880, 520)];
         let mut doc = types::MacroDoc::default();
-        doc.steps.push(MacroStep { step_type: 2, vk_code: 0x45, repeat_count: 2, ..Default::default() });
-        doc.steps.push(MacroStep { step_type: 1, button: 0, x: 640, y: 400, delay_after_ms: 40, ..Default::default() });
-        doc.steps.push(MacroStep { step_type: 0, delay_ms: 150, ..Default::default() });
+        doc.steps.push(MacroStep {
+            step_type: 2,
+            vk_code: 0x45,
+            repeat_count: 2,
+            ..Default::default()
+        });
+        doc.steps.push(MacroStep {
+            step_type: 1,
+            button: 0,
+            x: 640,
+            y: 400,
+            delay_after_ms: 40,
+            ..Default::default()
+        });
+        doc.steps.push(MacroStep {
+            step_type: 0,
+            delay_ms: 150,
+            ..Default::default()
+        });
 
         let eng = Engine::new(cfg, doc);
         {
@@ -2829,7 +2954,9 @@ mod headless_ui_tests {
             b.threads = 12;
         }
         let ui = MainWindow::new().unwrap();
-        win.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: hs as f32 });
+        win.dispatch_event(WindowEvent::ScaleFactorChanged {
+            scale_factor: hs as f32,
+        });
         win.set_size(PhysicalSize::new(hw, hh));
         let mut st = UiState::new();
         st.selected_step = Some(0);
@@ -2846,31 +2973,45 @@ mod headless_ui_tests {
         let win_drag_sum = Arc::new(std::sync::Mutex::new((0.0f32, 0.0f32)));
         {
             let c = clicker_toggles.clone();
-            ui.on_toggle_clicker(move || { c.fetch_add(1, Ordering::Relaxed); });
+            ui.on_toggle_clicker(move || {
+                c.fetch_add(1, Ordering::Relaxed);
+            });
         }
         {
             let h = hud_toggles.clone();
-            ui.on_toggle_hud(move || { h.fetch_add(1, Ordering::Relaxed); });
+            ui.on_toggle_hud(move || {
+                h.fetch_add(1, Ordering::Relaxed);
+            });
         }
         {
             let hw = hud_widget_toggles.clone();
-            ui.on_toggle_hud_widget(move |_| { hw.fetch_add(1, Ordering::Relaxed); });
+            ui.on_toggle_hud_widget(move |_| {
+                hw.fetch_add(1, Ordering::Relaxed);
+            });
         }
         {
             let wp = win_picker_opens.clone();
-            ui.on_open_window_picker(move || { wp.fetch_add(1, Ordering::Relaxed); });
+            ui.on_open_window_picker(move || {
+                wp.fetch_add(1, Ordering::Relaxed);
+            });
         }
         {
             let ws = win_selected.clone();
-            ui.on_select_target_window(move |idx| { *ws.lock().unwrap() = Some(idx); });
+            ui.on_select_target_window(move |idx| {
+                *ws.lock().unwrap() = Some(idx);
+            });
         }
         {
             let m = win_minimizes.clone();
-            ui.on_window_minimize(move || { m.fetch_add(1, Ordering::Relaxed); });
+            ui.on_window_minimize(move || {
+                m.fetch_add(1, Ordering::Relaxed);
+            });
         }
         {
             let cl = win_closes.clone();
-            ui.on_window_close(move || { cl.fetch_add(1, Ordering::Relaxed); });
+            ui.on_window_close(move || {
+                cl.fetch_add(1, Ordering::Relaxed);
+            });
         }
         {
             let d = win_drag_sum.clone();
@@ -2887,69 +3028,130 @@ mod headless_ui_tests {
             clock_ms.set(clock_ms.get() + 250);
             slint::platform::update_timers_and_animations();
             win.request_redraw();
-            win.draw_if_needed(|r| { r.render(target, stride); });
+            win.draw_if_needed(|r| {
+                r.render(target, stride);
+            });
         };
         let click_at = |x: f32, y: f32| {
             let pos = LogicalPosition::new(x, y);
             win.dispatch_event(WindowEvent::PointerMoved { position: pos });
-            win.dispatch_event(WindowEvent::PointerPressed { position: pos, button: PointerEventButton::Left });
-            win.dispatch_event(WindowEvent::PointerReleased { position: pos, button: PointerEventButton::Left });
+            win.dispatch_event(WindowEvent::PointerPressed {
+                position: pos,
+                button: PointerEventButton::Left,
+            });
+            win.dispatch_event(WindowEvent::PointerReleased {
+                position: pos,
+                button: PointerEventButton::Left,
+            });
         };
 
         // Initial layout pass so hit-testing geometry is computed
         draw_into(&mut buf, hw as usize);
 
         // Drag custom topbar from (300, 16) to (360, 40) and verify delta
-        win.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(300.0, 16.0) });
-        win.dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(300.0, 16.0), button: PointerEventButton::Left });
-        win.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(360.0, 40.0) });
-        win.dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(360.0, 40.0), button: PointerEventButton::Left });
+        win.dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(300.0, 16.0),
+        });
+        win.dispatch_event(WindowEvent::PointerPressed {
+            position: LogicalPosition::new(300.0, 16.0),
+            button: PointerEventButton::Left,
+        });
+        win.dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(360.0, 40.0),
+        });
+        win.dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(360.0, 40.0),
+            button: PointerEventButton::Left,
+        });
         {
             let (dx, dy) = *win_drag_sum.lock().unwrap();
-            assert!((dx - 60.0).abs() < 1.0 && (dy - 24.0).abs() < 1.0, "Topbar drag delta mismatch: ({dx}, {dy})");
+            assert!(
+                (dx - 60.0).abs() < 1.0 && (dy - 24.0).abs() < 1.0,
+                "Topbar drag delta mismatch: ({dx}, {dy})"
+            );
         }
 
         // Click custom topbar minimize (x=698, y=16) and close (x=738, y=16)
         click_at(698.0, 16.0);
-        assert_eq!(win_minimizes.load(Ordering::Relaxed), 1, "Topbar minimize click did not fire");
+        assert_eq!(
+            win_minimizes.load(Ordering::Relaxed),
+            1,
+            "Topbar minimize click did not fire"
+        );
         click_at(738.0, 16.0);
-        assert_eq!(win_closes.load(Ordering::Relaxed), 1, "Topbar close click did not fire");
+        assert_eq!(
+            win_closes.load(Ordering::Relaxed),
+            1,
+            "Topbar close click did not fire"
+        );
 
         // Click "Start [F6]" primary CTA in bottom-right footer (x=670, y=644)
         click_at(670.0, 644.0);
-        assert_eq!(clicker_toggles.load(Ordering::Relaxed), 1, "Start CTA click did not fire");
+        assert_eq!(
+            clicker_toggles.load(Ordering::Relaxed),
+            1,
+            "Start CTA click did not fire"
+        );
 
         // Click interactive Click Test Pad in top-right of Auto Clicker (x=610, y=72)
         let test_pad_hits = Arc::new(AtomicUsize::new(0));
         {
             let tp = test_pad_hits.clone();
-            ui.on_test_pad_clicked(move || { tp.fetch_add(1, Ordering::Relaxed); });
+            ui.on_test_pad_clicked(move || {
+                tp.fetch_add(1, Ordering::Relaxed);
+            });
         }
         click_at(610.0, 72.0);
-        assert_eq!(test_pad_hits.load(Ordering::Relaxed), 1, "Click Test Pad click did not fire");
+        assert_eq!(
+            test_pad_hits.load(Ordering::Relaxed),
+            1,
+            "Click Test Pad click did not fire"
+        );
 
         // Floating bar switch now lives in Settings > General; fire its callback directly.
         ui.invoke_toggle_hud();
-        assert_eq!(hud_toggles.load(Ordering::Relaxed), 1, "Floating bar switch click did not fire");
+        assert_eq!(
+            hud_toggles.load(Ordering::Relaxed),
+            1,
+            "Floating bar switch click did not fire"
+        );
 
         // Click "Macro" sidebar row (x=86, y=98)
         click_at(86.0, 98.0);
-        assert_eq!(ui.get_active_tab(), 1, "Macro sidebar click did not switch tab");
+        assert_eq!(
+            ui.get_active_tab(),
+            1,
+            "Macro sidebar click did not switch tab"
+        );
 
         // Click "Settings" sidebar row (x=86, y=138)
         click_at(86.0, 138.0);
-        assert_eq!(ui.get_active_tab(), 2, "Settings sidebar click did not switch tab");
+        assert_eq!(
+            ui.get_active_tab(),
+            2,
+            "Settings sidebar click did not switch tab"
+        );
         draw_into(&mut buf, hw as usize);
 
         // On Settings -> General (subtab 0), click "Target window" dropdown button (x=420, y=268)
         assert_eq!(ui.get_settings_subtab(), 0);
         click_at(420.0, 268.0);
-        assert_eq!(win_picker_opens.load(Ordering::Relaxed), 1, "Target window picker click did not fire");
+        assert_eq!(
+            win_picker_opens.load(Ordering::Relaxed),
+            1,
+            "Target window picker click did not fire"
+        );
 
         // Open Target window dropdown with mock windows, render, and click first window item
         ui.set_open_windows(ModelRc::new(VecModel::from(vec![
-            WindowItem { title: "Roblox".into(), active: false },
-            WindowItem { title: "Minecraft".into(), active: false },
+            WindowItem {
+                title: "Roblox".into(),
+                active: false,
+            },
+            WindowItem {
+                title: "Minecraft".into(),
+                active: false,
+            },
         ])));
         ui.set_win_menu_open(true);
         draw_into(&mut buf, hw as usize);
@@ -2959,19 +3161,30 @@ mod headless_ui_tests {
             save_rgb_bmp(&p.join("mac_08_win_dropdown.bmp"), hw, hh, &buf);
         }
         click_at(400.0, 334.0);
-        assert_eq!(*win_selected.lock().unwrap(), Some(0), "Target window dropdown item click did not fire");
-        assert!(!ui.get_win_menu_open(), "Target window dropdown did not close after selection");
+        assert_eq!(
+            *win_selected.lock().unwrap(),
+            Some(0),
+            "Target window dropdown item click did not fire"
+        );
+        assert!(
+            !ui.get_win_menu_open(),
+            "Target window dropdown did not close after selection"
+        );
 
         // Switch to Settings -> Updates (subtab 1) with mock update available & verify callbacks
         let update_actions = Arc::new(AtomicUsize::new(0));
         let update_notify_toggles = Arc::new(AtomicUsize::new(0));
         {
             let ua = update_actions.clone();
-            ui.on_update_action(move || { ua.fetch_add(1, Ordering::Relaxed); });
+            ui.on_update_action(move || {
+                ua.fetch_add(1, Ordering::Relaxed);
+            });
         }
         {
             let un = update_notify_toggles.clone();
-            ui.on_toggle_update_notify(move || { un.fetch_add(1, Ordering::Relaxed); });
+            ui.on_toggle_update_notify(move || {
+                un.fetch_add(1, Ordering::Relaxed);
+            });
         }
         ui.set_update_available(true);
         ui.set_update_latest_tag("v2.4.0".into());
@@ -2980,9 +3193,17 @@ mod headless_ui_tests {
         ui.set_settings_subtab(1);
         draw_into(&mut buf, hw as usize);
         click_at(280.0, 204.0);
-        assert_eq!(update_actions.load(Ordering::Relaxed), 1, "Update button click did not fire");
+        assert_eq!(
+            update_actions.load(Ordering::Relaxed),
+            1,
+            "Update button click did not fire"
+        );
         click_at(700.0, 588.0);
-        assert_eq!(update_notify_toggles.load(Ordering::Relaxed), 1, "Update notify switch click did not fire");
+        assert_eq!(
+            update_notify_toggles.load(Ordering::Relaxed),
+            1,
+            "Update notify switch click did not fire"
+        );
         if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
             let p = std::path::PathBuf::from(&dir);
             let _ = std::fs::create_dir_all(&p);
@@ -3006,12 +3227,20 @@ mod headless_ui_tests {
         ui.set_macro_subtab(3);
         draw_into(&mut buf, hw as usize);
         click_at(226.0, 338.0);
-        assert_eq!(hud_widget_toggles.load(Ordering::Relaxed), 1, "Floating bar widget toggle did not fire");
+        assert_eq!(
+            hud_widget_toggles.load(Ordering::Relaxed),
+            1,
+            "Floating bar widget toggle did not fire"
+        );
         ui.set_macro_subtab(0);
 
         // Click back to "Auto Clicker" sidebar row (x=86, y=58)
         click_at(86.0, 58.0);
-        assert_eq!(ui.get_active_tab(), 0, "Clicker sidebar click did not switch tab");
+        assert_eq!(
+            ui.get_active_tab(),
+            0,
+            "Clicker sidebar click did not switch tab"
+        );
 
         if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
             let p = std::path::PathBuf::from(&dir);
@@ -3041,8 +3270,6 @@ mod headless_ui_tests {
             ui.set_clicker_running(true);
             ui.set_clicker_cta_label("Stop".into());
             ui.set_clicker_footer_top("142 clicks, 49.8/s".into());
-            ui.set_cps_now("49.8".into());
-            ui.set_cps_path(cps_path(&[0.0, 30.0, 46.0, 49.0, 50.0, 49.5, 50.2, 49.8, 49.9, 50.0, 49.7, 49.8]).into());
             ui.set_click_humanize(true);
             ui.set_hud_enabled(true);
             ui.set_toast_text("Applied recommended 65 CPS".into());
@@ -3070,7 +3297,9 @@ mod headless_ui_tests {
         let bar_drag_ends = Arc::new(AtomicUsize::new(0));
         {
             let bc = bar_clicks.clone();
-            bar.on_toggle_clicker(move || { bc.fetch_add(1, Ordering::Relaxed); });
+            bar.on_toggle_clicker(move || {
+                bc.fetch_add(1, Ordering::Relaxed);
+            });
         }
         {
             let bd = bar_drag_sum.clone();
@@ -3082,7 +3311,9 @@ mod headless_ui_tests {
         }
         {
             let be = bar_drag_ends.clone();
-            bar.on_drag_end(move || { be.fetch_add(1, Ordering::Relaxed); });
+            bar.on_drag_end(move || {
+                be.fetch_add(1, Ordering::Relaxed);
+            });
         }
         let mut bar_buf = vec![Rgb8Pixel::default(); (bw * 44) as usize];
 
@@ -3095,18 +3326,39 @@ mod headless_ui_tests {
         }
 
         // Drag FloatingBar grip from (12, 22) to (52, 34) and verify delta + drag_end
-        win.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(12.0, 22.0) });
-        win.dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(12.0, 22.0), button: PointerEventButton::Left });
-        win.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(52.0, 34.0) });
-        win.dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(52.0, 34.0), button: PointerEventButton::Left });
+        win.dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(12.0, 22.0),
+        });
+        win.dispatch_event(WindowEvent::PointerPressed {
+            position: LogicalPosition::new(12.0, 22.0),
+            button: PointerEventButton::Left,
+        });
+        win.dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(52.0, 34.0),
+        });
+        win.dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(52.0, 34.0),
+            button: PointerEventButton::Left,
+        });
         {
             let (dx, dy) = *bar_drag_sum.lock().unwrap();
-            assert!((dx - 40.0).abs() < 1.0 && (dy - 12.0).abs() < 1.0, "FloatingBar drag delta mismatch: ({dx}, {dy})");
+            assert!(
+                (dx - 40.0).abs() < 1.0 && (dy - 12.0).abs() < 1.0,
+                "FloatingBar drag delta mismatch: ({dx}, {dy})"
+            );
         }
-        assert_eq!(bar_drag_ends.load(Ordering::Relaxed), 1, "FloatingBar drag_end did not fire");
+        assert_eq!(
+            bar_drag_ends.load(Ordering::Relaxed),
+            1,
+            "FloatingBar drag_end did not fire"
+        );
 
         click_at(260.0, 22.0);
-        assert_eq!(bar_clicks.load(Ordering::Relaxed), 1, "FloatingBar Start click did not fire");
+        assert_eq!(
+            bar_clicks.load(Ordering::Relaxed),
+            1,
+            "FloatingBar Start click did not fire"
+        );
 
         bar.set_status_kind(1);
         bar.set_is_running(true);

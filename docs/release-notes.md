@@ -1,9 +1,13 @@
+v2.5.1 finishes the v2.5 update. New since v2.5.0: named click steps, clearer repeat choices, the play key on saved macros, the version in the sidebar, and a new trailer. The live speed card from v2.5.0 is gone.
+
 ### Simple
 - **Easier macros:** steps read like plain sentences (Press E, Click at, Wait after) and every button says what it does
-- **Cleaner screens:** the Floating bar switch and emergency stop moved to Settings; new macros run once unless you pick repeat
-- **Live speed:** a clicks/s graph of the current run on the clicker tab
-- **Tidier Settings:** grouped into Safety, Window and Feel
-- **Saved macros:** every saved macro has an Open button
+- **Cleaner screens:** no more stop hint in the footers; new macros run once unless you pick repeat
+- **Name your clicks:** give a click step a name like Buy and it shows as Click "Buy" instead of coordinates
+- **Clear repeat choices:** repeat a macro a number of times, for some seconds, or until you stop it with the Play key
+- **Saved macros:** each saved macro has an Open button and shows which key plays it
+- **Tidier Settings:** grouped into Safety, Window and Feel; the Floating bar switch moved here
+- **Version in the sidebar:** the bottom-left corner shows which Relay you run
 - **Faster and lighter:** quicker redraws, fewer wake-ups while Relay sits in the tray, and no hitch on the first sound
 - **Spot select overlay:** picking spots dims the screen corners and shows a clear banner, so you always know you are in select mode
 - **Place many spots at once:** multi-spot, one-spot and macro clicks stay in select mode until you press Enter, Esc or right-click

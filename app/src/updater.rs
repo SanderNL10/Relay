@@ -53,8 +53,12 @@ pub fn current_version_changelog() -> ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
             entry("Easier macros", "Steps read like plain sentences (Press E, Click at, Wait after) and every button says what it does"),
-            entry("Live speed", "A clicks/s graph of the current run on the clicker tab"),
-            entry("Cleaner screens", "Floating bar and emergency stop live in Settings; new macros run once unless you pick repeat"),
+            entry("Name your clicks", "Give a click step a name like Buy and it shows as Click \"Buy\" instead of coordinates"),
+            entry("Clear repeat choices", "Repeat a macro a number of times, for some seconds, or until you stop it with the Play key"),
+            entry("Saved macros", "Each saved macro has an Open button and shows which key plays it"),
+            entry("Tidier Settings", "Grouped into Safety, Window and Feel; the Floating bar switch moved here"),
+            entry("Version in the sidebar", "The bottom-left corner shows which Relay you run"),
+            entry("Cleaner screens", "No more stop hint in the footers; new macros run once unless you pick repeat"),
             entry("Faster and lighter", "Quicker redraws, fewer wake-ups while Relay sits in the tray, and no hitch on the first sound"),
             entry("Spot select overlay", "Picking spots now dims the screen corners and shows a clear banner, so you always know you are in select mode"),
             entry("Place many spots at once", "Multi-spot, one-spot and macro clicks stay in select mode until you press Enter, Esc or right-click"),
@@ -114,7 +118,10 @@ pub fn parse_release_changelog(tag: &str, body: &str) -> ChangelogNotes {
         if lower.starts_with('#') {
             if lower.contains("simple") || lower.contains("highlights") {
                 section = 1;
-            } else if lower.contains("advanced") || lower.contains("details") || lower.contains("changes") {
+            } else if lower.contains("advanced")
+                || lower.contains("details")
+                || lower.contains("changes")
+            {
                 section = 2;
             } else {
                 section = 0;
@@ -132,7 +139,10 @@ pub fn parse_release_changelog(tag: &str, body: &str) -> ChangelogNotes {
 
     if simple.is_empty() && advanced.is_empty() {
         if general.is_empty() {
-            let fallback = entry("Update ready", &format!("Release {tag} is available on GitHub"));
+            let fallback = entry(
+                "Update ready",
+                &format!("Release {tag} is available on GitHub"),
+            );
             simple.push(fallback.clone());
             advanced.push(fallback);
         } else {
@@ -360,7 +370,9 @@ where
             return Err("Failed while downloading data".to_string());
         }
         out.truncate(start + read as usize);
-        if out.len().saturating_sub(last_reported) >= 128 * 1024 || (total_bytes > 0 && out.len() >= total_bytes) {
+        if out.len().saturating_sub(last_reported) >= 128 * 1024
+            || (total_bytes > 0 && out.len() >= total_bytes)
+        {
             last_reported = out.len();
             on_progress(out.len(), total_bytes);
         }
@@ -375,7 +387,8 @@ where
 pub fn sha256_hex(data: &[u8]) -> Result<String, String> {
     let alg_name = wide("SHA256");
     let mut alg: BCRYPT_ALG_HANDLE = ptr::null_mut();
-    let status = unsafe { BCryptOpenAlgorithmProvider(&mut alg, alg_name.as_ptr(), ptr::null(), 0) };
+    let status =
+        unsafe { BCryptOpenAlgorithmProvider(&mut alg, alg_name.as_ptr(), ptr::null(), 0) };
     if status != 0 {
         return Err("Could not open SHA-256 provider".to_string());
     }
@@ -471,16 +484,20 @@ pub fn check_latest_release() -> Result<Option<ReleaseInfo>, String> {
 
 /// Downloads `Relay.exe` from the official GitHub Release, reporting progress, verifies PE
 /// magic bytes and SHA-256 (when provided), and writes it to `Relay.exe.new` beside the binary.
-pub fn download_and_stage_update<F>(info: &ReleaseInfo, mut on_progress: F) -> Result<PathBuf, String>
+pub fn download_and_stage_update<F>(
+    info: &ReleaseInfo,
+    mut on_progress: F,
+) -> Result<PathBuf, String>
 where
     F: FnMut(usize, usize),
 {
     if !is_allowed_download_url(&info.download_url) {
         return Err("Blocked unexpected download URL".to_string());
     }
-    let bytes = https_get_with_progress(&info.download_url, None, MAX_DOWNLOAD_BYTES, |dl, tot| {
-        on_progress(dl, tot);
-    })?;
+    let bytes =
+        https_get_with_progress(&info.download_url, None, MAX_DOWNLOAD_BYTES, |dl, tot| {
+            on_progress(dl, tot);
+        })?;
     if bytes.len() < 64 * 1024 || &bytes[0..2] != b"MZ" {
         return Err("Downloaded file is not a valid Windows executable".to_string());
     }

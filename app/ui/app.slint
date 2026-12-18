@@ -802,9 +802,6 @@ export component MainWindow inherits Window {
     in-out property <bool> click-humanize: false;
     in-out property <bool> clicker-running: false;
     in-out property <string> clicker-footer-top: "0 clicks, 0.0/s";
-    // Live speed card: SVG path of the last ~15 s of clicks/s, and the current value.
-    in-out property <string> cps-path: "";
-    in-out property <string> cps-now: "0";
     in-out property <string> clicker-footer-sub: "Left · 10.0 CPS · Current cursor";
     in-out property <string> clicker-cta-label: "Start";
     in-out property <int> test-pad-clicks: 0;
@@ -844,6 +841,8 @@ export component MainWindow inherits Window {
     in-out property <string> insp-text-val: "";
     in-out property <string> insp-hold-text: "";
     in-out property <string> insp-after-text: "";
+    in-out property <string> insp-name-text: "";
+    callback rename-step(string);
     in-out property <string> insp-hold-placeholder: "25";
     in-out property <string> insp-after-placeholder: "50";
     in-out property <string> insp-repeat-text: "1";
@@ -1120,6 +1119,13 @@ export component MainWindow inherits Window {
                 }
 
                 Rectangle { vertical-stretch: 1; }
+
+                Rectangle { height: 1px; background: Mac.divider; }
+                HorizontalLayout {
+                    height: 36px;
+                    padding-left: 8px;
+                    Text { text: "Relay " + root.app-version; font-size: 13px; font-weight: 500; color: Mac.label-sec; vertical-alignment: center; }
+                }
             }
 
             // Smoothly sliding active tab indicator line (36px item + 4px spacing = 40px stride)
@@ -1441,44 +1447,6 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            MacGroup {
-                                height: 60px;
-                                HorizontalLayout {
-                                    padding: 10px;
-                                    padding-left: 14px;
-                                    spacing: 14px;
-                                    VerticalLayout {
-                                        width: 92px;
-                                        alignment: center;
-                                        Text { text: root.cps-now; font-size: 20px; font-weight: 600; color: Mac.label; }
-                                        Text { text: "clicks/s live"; font-size: 12px; color: Mac.label-sec; }
-                                    }
-                                    Rectangle {
-                                        horizontal-stretch: 1;
-                                        border-radius: 8px;
-                                        background: Mac.well;
-                                        clip: true;
-                                        if root.cps-path == "" : Text {
-                                            text: "Start the clicker to see its speed live";
-                                            font-size: 13px;
-                                            color: Mac.label-sec;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                        }
-                                        if root.cps-path != "" : Path {
-                                            x: 6px; y: 5px;
-                                            width: parent.width - 12px;
-                                            height: parent.height - 10px;
-                                            viewbox-width: 59;
-                                            viewbox-height: 100;
-                                            commands: root.cps-path;
-                                            stroke: root.clicker-running ? #FFFFFF : Mac.label-ter;
-                                            stroke-width: 2px;
-                                            fill: transparent;
-                                        }
-                                    }
-                                }
-                            }
                         }
 
                         Rectangle { vertical-stretch: 1; }
@@ -1897,6 +1865,7 @@ export component MainWindow inherits Window {
                                             spacing: 6px;
                                             MacBtn { width: 58px; height: 26px; compact: true; text: root.insp-btn-label; clicked => { root.cycle-step-btn(); } }
                                             MacBtn { width: 70px; height: 26px; compact: true; text: "Pick spot"; clicked => { root.pick-step-click(); } }
+                                            MacInput { width: 112px; text <=> root.insp-name-text; placeholder: "Name, e.g. Buy"; edited => { root.rename-step(root.insp-name-text); } }
                                             Text { text: "X"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                                             MacInput { width: 54px; text <=> root.insp-x-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text); } }
                                             Text { text: "Y"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
@@ -1979,9 +1948,14 @@ export component MainWindow inherits Window {
                                             spacing: 8px;
                                             MacSegmented {
                                                 width: 244px; height: 26px; y: (parent.height - self.height) / 2;
-                                                a: "Forever"; b: "Set times"; c: "For time";
+                                                a: "Until I stop"; b: "Times"; c: "Seconds";
                                                 current: root.macro-rep-mode;
                                                 select(i) => { root.set-macro-rep-mode(i); }
+                                            }
+                                            if root.macro-rep-mode == 0 : HorizontalLayout {
+                                                spacing: 4px;
+                                                Text { text: "stop with"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
+                                                KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-play; }
                                             }
                                             if root.macro-rep-mode == 1 : HorizontalLayout {
                                                 spacing: 4px;

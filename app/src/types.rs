@@ -12,17 +12,17 @@ pub const STATE_PLAYING: u8 = 5;
 pub struct ClickerConfig {
     pub cps: f64,
     pub speed_cap_cps: f64,
-    pub button: u8,         // 0=Left, 1=Right, 2=Middle, 3=X1, 4=X2
-    pub action: u8,         // 0=Single, 1=Double, 2=Triple, 3=Hold
-    pub repeat_mode: u8,    // 0=Infinite, 1=Times, 2=Timed
+    pub button: u8,      // 0=Left, 1=Right, 2=Middle, 3=X1, 4=X2
+    pub action: u8,      // 0=Single, 1=Double, 2=Triple, 3=Hold
+    pub repeat_mode: u8, // 0=Infinite, 1=Times, 2=Timed
     pub repeat_count: u32,
     pub repeat_seconds: u32,
-    pub target_mode: u8,    // 0=Current, 1=Fixed, 2=Multi
+    pub target_mode: u8, // 0=Current, 1=Fixed, 2=Multi
     pub fixed_x: i32,
     pub fixed_y: i32,
     pub multi_points: Vec<(i32, i32)>,
     pub humanize: bool,
-    pub trigger_mode: u8,   // 0=Toggle, 1=Hold, 2=Burst
+    pub trigger_mode: u8, // 0=Toggle, 1=Hold, 2=Burst
     pub burst_count: u32,
     pub start_delay_sec: u32,
 }
@@ -71,11 +71,13 @@ pub struct MacroStep {
     pub y: i32,
     pub scroll_delta: i32,
     pub vk_code: u32,
-    pub modifiers: u32,     // bit 0=Ctrl, 1=Shift, 2=Alt
+    pub modifiers: u32, // bit 0=Ctrl, 1=Shift, 2=Alt
     pub text: String,
-    pub hold_ms: u32,       // 0 = use default_key_hold_ms
+    pub hold_ms: u32,        // 0 = use default_key_hold_ms
     pub delay_after_ms: i32, // -1 = use default_step_delay_ms
-    pub repeat_count: u32,  // 1..1000
+    pub repeat_count: u32,   // 1..1000
+    /// Optional label for click steps, e.g. "Submit"; shown instead of coordinates.
+    pub name: String,
 }
 
 impl Default for MacroStep {
@@ -94,6 +96,7 @@ impl Default for MacroStep {
             hold_ms: 0,
             delay_after_ms: -1,
             repeat_count: 1,
+            name: String::new(),
         }
     }
 }
@@ -138,8 +141,14 @@ pub struct MacroHotkeys {
 impl Default for MacroHotkeys {
     fn default() -> Self {
         Self {
-            record: HotkeyBind { vk: 0x76, modifiers: 0 }, // F7
-            play: HotkeyBind { vk: 0x77, modifiers: 0 },   // F8
+            record: HotkeyBind {
+                vk: 0x76,
+                modifiers: 0,
+            }, // F7
+            play: HotkeyBind {
+                vk: 0x77,
+                modifiers: 0,
+            }, // F8
         }
     }
 }
@@ -175,7 +184,10 @@ pub struct HotkeyBind {
 
 impl Default for HotkeyBind {
     fn default() -> Self {
-        Self { vk: 0x75, modifiers: 0 }
+        Self {
+            vk: 0x75,
+            modifiers: 0,
+        }
     }
 }
 
@@ -191,10 +203,22 @@ pub struct HotkeysConfig {
 impl Default for HotkeysConfig {
     fn default() -> Self {
         Self {
-            clicker_toggle: HotkeyBind { vk: 0x75, modifiers: 0 }, // F6
-            macro_record: HotkeyBind { vk: 0x76, modifiers: 0 },   // F7
-            macro_play: HotkeyBind { vk: 0x77, modifiers: 0 },     // F8
-            emergency_stop: HotkeyBind { vk: 0x1B, modifiers: 2 }, // Shift+Esc
+            clicker_toggle: HotkeyBind {
+                vk: 0x75,
+                modifiers: 0,
+            }, // F6
+            macro_record: HotkeyBind {
+                vk: 0x76,
+                modifiers: 0,
+            }, // F7
+            macro_play: HotkeyBind {
+                vk: 0x77,
+                modifiers: 0,
+            }, // F8
+            emergency_stop: HotkeyBind {
+                vk: 0x1B,
+                modifiers: 2,
+            }, // Shift+Esc
         }
     }
 }
@@ -435,7 +459,11 @@ pub fn compute_macro_cycle_ms(doc: &MacroDoc) -> (u32, Vec<(u8, f32)>) {
             segs.push((1, d as f32));
             continue;
         }
-        let hold = if s.hold_ms > 0 { s.hold_ms } else { pb.default_key_hold_ms };
+        let hold = if s.hold_ms > 0 {
+            s.hold_ms
+        } else {
+            pb.default_key_hold_ms
+        };
         let next_is_delay = enabled_indices
             .get(pos + 1)
             .map(|&ni| doc.steps[ni].step_type == 0)

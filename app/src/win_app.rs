@@ -154,7 +154,9 @@ fn create_shortcut_lnk(lnk_path: &Path, target_exe: &Path, work_dir: &Path) -> R
                 Err(format!("IPersistFile::Save failed: 0x{hr_save:08x}"))
             }
         } else {
-            Err(format!("QueryInterface(IPersistFile) failed: 0x{hr_qi:08x}"))
+            Err(format!(
+                "QueryInterface(IPersistFile) failed: 0x{hr_qi:08x}"
+            ))
         };
 
         (vtbl.base.release)(link_ptr);
@@ -233,21 +235,32 @@ pub fn register_windows_app(exe_path: &Path) -> Result<(), String> {
         .unwrap_or(9400);
 
     // 1. App Paths
-    if let Ok(hk) = reg_open_or_create(r"Software\Microsoft\Windows\CurrentVersion\App Paths\Relay.exe") {
+    if let Ok(hk) =
+        reg_open_or_create(r"Software\Microsoft\Windows\CurrentVersion\App Paths\Relay.exe")
+    {
         reg_set_sz(hk, None, &exe_str);
         reg_set_sz(hk, Some("Path"), &dir_str);
         unsafe { RegCloseKey(hk) };
     }
 
     // 2. Installed Apps (HKCU Uninstall)
-    if let Ok(hk) = reg_open_or_create(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Relay") {
+    if let Ok(hk) = reg_open_or_create(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Relay")
+    {
         reg_set_sz(hk, Some("DisplayName"), "Relay");
         reg_set_sz(hk, Some("DisplayVersion"), CURRENT_VERSION);
         reg_set_sz(hk, Some("Publisher"), "SanderNL10");
         reg_set_sz(hk, Some("DisplayIcon"), &format!("{exe_str},0"));
         reg_set_sz(hk, Some("InstallLocation"), &dir_str);
-        reg_set_sz(hk, Some("UninstallString"), &format!("\"{exe_str}\" --uninstall"));
-        reg_set_sz(hk, Some("URLInfoAbout"), "https://github.com/SanderNL10/Relay");
+        reg_set_sz(
+            hk,
+            Some("UninstallString"),
+            &format!("\"{exe_str}\" --uninstall"),
+        );
+        reg_set_sz(
+            hk,
+            Some("URLInfoAbout"),
+            "https://github.com/SanderNL10/Relay",
+        );
         reg_set_dword(hk, "EstimatedSize", size_kb);
         reg_set_dword(hk, "NoModify", 1);
         reg_set_dword(hk, "NoRepair", 1);
@@ -282,8 +295,14 @@ mod tests {
 
     #[test]
     fn detects_dev_and_test_binaries() {
-        assert!(is_dev_or_test_binary(Path::new(r"C:\repo\app\target\debug\deps\Relay-abc.exe")));
-        assert!(is_dev_or_test_binary(Path::new(r"C:\repo\app\target\debug\Relay.exe")));
-        assert!(!is_dev_or_test_binary(Path::new(r"C:\Users\Sander\Downloads\Relay\Relay.exe")));
+        assert!(is_dev_or_test_binary(Path::new(
+            r"C:\repo\app\target\debug\deps\Relay-abc.exe"
+        )));
+        assert!(is_dev_or_test_binary(Path::new(
+            r"C:\repo\app\target\debug\Relay.exe"
+        )));
+        assert!(!is_dev_or_test_binary(Path::new(
+            r"C:\Users\Sander\Downloads\Relay\Relay.exe"
+        )));
     }
 }

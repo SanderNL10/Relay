@@ -1,7 +1,7 @@
 //! Short UI sounds, synthesized once in memory (no asset files) and played async with
 //! `PlaySoundW`. Shared by Relay and PassGen. Never used per click of the clicker itself.
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 
 #[derive(Clone, Copy)]
 pub enum Sound {
@@ -48,7 +48,11 @@ pub fn play(sound: Sound) {
     // SAFETY: `data` lives in a static for the whole program, as SND_MEMORY|SND_ASYNC requires.
     unsafe {
         use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-        PlaySoundW(data.as_ptr().cast(), std::ptr::null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+        PlaySoundW(
+            data.as_ptr().cast(),
+            std::ptr::null_mut(),
+            SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
+        );
     }
 }
 
