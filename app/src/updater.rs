@@ -52,6 +52,8 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
+            entry("Button hover & click animations", "Buttons and segmented controls now lift, gleam, and spring-kick on hover and click when Effects is enabled"),
+            entry("Accurate floating bar preview", "Preview now matches the live Floating Bar 1:1 with the 2x3 drag grip, combined clicks + speed text, red Rec dot, keycap badges, Open button, and close box"),
             entry("Apple-style icon & Task Manager name", "Redesigned obsidian glass cursor icon and clean Relay name in Task Manager"),
             entry("Polished effects & sounds", "Effects switch strictly controls all motion including Floating Bar, tab hover slides icon + text, tab switches play sounds, and inputs react on focus"),
             entry("Hydrogen UX fixes", "Fixed blank window when reopening from Floating Bar, fixed Sounds toggle delay, showed all multi-spots, and aligned Floating Bar safety guards"),
@@ -71,6 +73,7 @@ pub fn current_version_changelog() -> ChangelogNotes {
             entry("Neutral dark theme", "A pure neutral grey instead of the blue-grey, calmer for long sessions"),
         ],
         advanced: vec![
+            entry("Button & floating bar polish", "Added Fx.on-gated spring hover/press/kick and top-edge gleam to MacBtn and MacSegmented with vertical-stretch: 0; fixed active chip toggle-dot contrast and 1:1 FloatingBarEditor preview"),
             entry("Hydrogen UX audit fixes", "Synced Fx.on and win_reveal to FloatingBarWindow, updated sfx::set_enabled before Tap on Sounds toggle, gated test_pad_flash on Fx.on, and removed .take(3) multi-spot cap"),
             entry("Faster builds & root binary", "opt-level = 1 app crate with opt-level = 3 dependencies, and Relay.exe output directly in repository root"),
             entry("Speed build", "Release builds use opt-level 3 instead of size-optimized code, so the software renderer and text layout run faster"),

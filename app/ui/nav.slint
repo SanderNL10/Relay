@@ -1,5 +1,5 @@
 import { Mac, Fx } from "theme.slint";
-import { MacBtn, MacDivider, MacGroup, MacSwitch } from "widgets.slint";
+import { KbdCap, MacBtn, MacDivider, MacGroup, MacSwitch } from "widgets.slint";
 
 export component SubTabPane inherits Rectangle {
     in property <bool> active: false;
@@ -198,64 +198,142 @@ export component FloatingBarEditor inherits MacGroup {
                 MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Click"; toggle-dot: true; chip-active: root.show-clicker-btn; clicked => { root.toggle-widget(3); } }
                 MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Play"; toggle-dot: true; chip-active: root.show-play-btn; clicked => { root.toggle-widget(4); } }
                 MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Rec"; toggle-dot: true; chip-active: root.show-rec-btn; clicked => { root.toggle-widget(5); } }
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Main"; toggle-dot: true; chip-active: root.show-open-btn; clicked => { root.toggle-widget(6); } }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Open"; toggle-dot: true; chip-active: root.show-open-btn; clicked => { root.toggle-widget(6); } }
             }
 
             Rectangle {
-                height: 36px;
-                border-radius: 7px;
+                height: 48px;
+                border-radius: 8px;
                 background: Mac.well;
                 clip: true;
 
                 HorizontalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
-                    spacing: 10px;
                     alignment: start;
 
-
+                    // Live miniature matching FloatingBarWindow 1:1
                     Rectangle {
-                        height: 24px;
+                        height: 36px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 6px;
+                        border-radius: 7px;
                         background: Mac.window;
                         border-width: 1px;
-                        border-color: #FFFFFF18;
+                        border-color: #FFFFFF22;
+
                         HorizontalLayout {
-                            padding-left: 7px;
+                            padding-left: 9px;
                             padding-right: 6px;
-                            spacing: 6px;
+                            spacing: 7px;
                             alignment: start;
 
-                            Text { text: "⋮⋮"; font-size: 12px; color: #FFFFFF66; vertical-alignment: center; }
-                            if root.show-status : Rectangle { width: 6px; height: 6px; y: (parent.height - self.height) / 2; border-radius: 3px; background: Mac.green; }
+                            // 2x3 drag grip cue (same as FloatingBarWindow)
+                            Rectangle {
+                                width: 8px;
+                                height: 14px;
+                                y: (parent.height - self.height) / 2;
+                                Rectangle { x: 1px; y: 1px; width: 2px; height: 2px; border-radius: 1px; background: #FFFFFF66; }
+                                Rectangle { x: 5px; y: 1px; width: 2px; height: 2px; border-radius: 1px; background: #FFFFFF66; }
+                                Rectangle { x: 1px; y: 6px; width: 2px; height: 2px; border-radius: 1px; background: #FFFFFF66; }
+                                Rectangle { x: 5px; y: 6px; width: 2px; height: 2px; border-radius: 1px; background: #FFFFFF66; }
+                                Rectangle { x: 1px; y: 11px; width: 2px; height: 2px; border-radius: 1px; background: #FFFFFF66; }
+                                Rectangle { x: 5px; y: 11px; width: 2px; height: 2px; border-radius: 1px; background: #FFFFFF66; }
+                            }
+
+                            if root.show-status : Rectangle {
+                                width: 7px; height: 7px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 3.5px;
+                                background: Mac.green;
+                            }
+
                             if root.show-clicks || root.show-cps : Text {
-                                text: (root.show-clicks && root.show-cps) ? "142 clicks"
+                                text: (root.show-clicks && root.show-cps) ? "142 clicks, 20.0/s"
                                     : root.show-clicks ? "142 clicks"
-                                    : "20/s";
+                                    : "20.0/s";
                                 font-family: "Cascadia Mono";
                                 font-size: 12px;
                                 font-weight: 600;
                                 color: Mac.label;
                                 vertical-alignment: center;
                             }
+
                             if root.show-clicker-btn : Rectangle {
-                                height: 16px; y: (parent.height - self.height) / 2; border-radius: 4px; background: #FFFFFF;
-                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Click " + root.hk-clicker; font-size: 12px; font-weight: 600; color: #09090B; vertical-alignment: center; } }
+                                height: 24px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 5px;
+                                background: #FFFFFF;
+                                HorizontalLayout {
+                                    padding-left: 7px; padding-right: 6px; spacing: 5px;
+                                    Text { text: "Click"; font-size: 12px; font-weight: 700; color: #09090B; vertical-alignment: center; }
+                                    KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-clicker; on-light: true; }
+                                }
                             }
+
                             if root.show-play-btn : Rectangle {
-                                height: 16px; y: (parent.height - self.height) / 2; border-radius: 4px; background: Mac.btn-top;
-                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Play " + root.hk-play; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; } }
+                                height: 24px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 5px;
+                                background: Mac.btn-top;
+                                border-width: 1px;
+                                border-color: #FFFFFF10;
+                                HorizontalLayout {
+                                    padding-left: 7px; padding-right: 6px; spacing: 5px;
+                                    Text { text: "Play"; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
+                                    KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-play; }
+                                }
                             }
+
                             if root.show-rec-btn : Rectangle {
-                                height: 16px; y: (parent.height - self.height) / 2; border-radius: 4px; background: Mac.btn-top;
-                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Rec " + root.hk-record; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; } }
+                                height: 24px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 5px;
+                                background: Mac.btn-top;
+                                border-width: 1px;
+                                border-color: #FFFFFF10;
+                                HorizontalLayout {
+                                    padding-left: 7px; padding-right: 6px; spacing: 5px;
+                                    Rectangle { width: 7px; height: 7px; y: (parent.height - self.height) / 2; border-radius: 3.5px; background: Mac.red; }
+                                    Text { text: "Rec"; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
+                                    KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-record; }
+                                }
                             }
+
                             if root.show-open-btn : Rectangle {
-                                height: 16px; y: (parent.height - self.height) / 2; border-radius: 4px; background: Mac.btn-top;
-                                HorizontalLayout { padding-left: 5px; padding-right: 5px; Text { text: "Main"; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; } }
+                                height: 24px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 5px;
+                                background: Mac.btn-top;
+                                border-width: 1px;
+                                border-color: #FFFFFF10;
+                                HorizontalLayout {
+                                    padding-left: 8px; padding-right: 8px;
+                                    Text { text: "Open"; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
+                                }
                             }
-                            Text { text: "×"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
+
+                            // Dismiss button matching FloatingBarWindow
+                            Rectangle {
+                                width: 24px;
+                                height: 24px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 5px;
+                                border-width: 1px;
+                                border-color: #FFFFFF12;
+                                background: transparent;
+                                Path {
+                                    x: (parent.width - 9px) / 2;
+                                    y: (parent.height - 9px) / 2;
+                                    width: 9px; height: 9px;
+                                    viewbox-width: 10; viewbox-height: 10;
+                                    stroke: Mac.label-sec;
+                                    stroke-width: 1.5px;
+                                    MoveTo { x: 1.5; y: 1.5; }
+                                    LineTo { x: 8.5; y: 8.5; }
+                                    MoveTo { x: 8.5; y: 1.5; }
+                                    LineTo { x: 1.5; y: 8.5; }
+                                }
+                            }
                         }
                     }
                 }

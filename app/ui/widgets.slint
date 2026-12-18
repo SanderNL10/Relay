@@ -105,7 +105,9 @@ export component MacBtn inherits Rectangle {
     callback clicked();
 
     height: 28px;
+    vertical-stretch: 0;
     border-radius: 6px;
+    clip: true;
     opacity: root.disabled ? 0.38 : 1.0;
     border-width: (primary || running || selected || chip-active) ? 0px : 1px;
     background: running ? (ta.pressed ? Mac.red-bot : Mac.red)
@@ -115,15 +117,42 @@ export component MacBtn inherits Rectangle {
         : ta.has-hover ? Mac.btn-hover-top
         : Mac.btn-top;
     border-color: ghost ? (ta.has-hover ? (danger ? Mac.red.with-alpha(0.45) : #FFFFFF18) : transparent)
-        : ta.has-hover ? #FFFFFF22
+        : ta.has-hover ? #FFFFFF28
         : #FFFFFF10;
     animate background, border-color, opacity { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    property <bool> btn-kick: false;
+    property <length> fx-y: (Fx.on && !root.disabled) ? (root.btn-kick ? -2px : ta.pressed ? 1.5px : ta.has-hover ? -1.5px : 0px) : 0px;
+    animate fx-y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+    kick-timer := Timer {
+        interval: 150ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.btn-kick = false;
+        }
+    }
+
+    // Subtle top-edge highlight gleam on hover when effects are enabled
+    Rectangle {
+        x: 6px;
+        y: 0px;
+        width: max(0px, parent.width - 12px);
+        height: 1px;
+        background: (primary || selected || chip-active) && !running ? #00000022 : #FFFFFF44;
+        opacity: (Fx.on && !root.disabled && ta.has-hover && !ta.pressed) ? 1.0 : 0.0;
+        animate opacity { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
 
     ta := TouchArea {
         enabled: !root.disabled;
         mouse-cursor: root.disabled ? default : pointer;
         clicked => {
             if !root.disabled {
+                if Fx.on {
+                    root.btn-kick = true;
+                    kick-timer.running = true;
+                }
                 root.clicked();
             }
         }
@@ -142,7 +171,7 @@ export component MacBtn inherits Rectangle {
             if root.dot-color != transparent : Rectangle {
                 width: 7px;
                 height: 7px;
-                y: (parent.height - self.height) / 2;
+                y: (parent.height - self.height) / 2 + root.fx-y;
                 border-radius: 3.5px;
                 background: root.dot-color;
             }
@@ -150,7 +179,7 @@ export component MacBtn inherits Rectangle {
             if root.record-dot && !root.running : Rectangle {
                 width: 8px;
                 height: 8px;
-                y: (parent.height - self.height) / 2;
+                y: (parent.height - self.height) / 2 + root.fx-y;
                 border-radius: 4px;
                 background: Mac.red;
             }
@@ -158,29 +187,42 @@ export component MacBtn inherits Rectangle {
             if root.toggle-dot : Rectangle {
                 width: 6px;
                 height: 6px;
-                y: (parent.height - self.height) / 2;
+                y: (parent.height - self.height) / 2 + root.fx-y;
                 border-radius: 3px;
-                background: root.chip-active ? #FFFFFF : Mac.label-ter;
+                background: root.chip-active ? #09090B : Mac.label-ter;
                 animate background { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             }
 
-            Text {
-                text: root.text;
-                font-size: root.font-sz;
-                font-family: root.mono ? "Cascadia Mono" : "";
-                font-weight: (primary || running || selected || chip-active) ? 700 : 600;
-                color: running ? #FFFFFF
-                    : (primary || selected || chip-active) ? #09090B
-                    : (ghost && danger && ta.has-hover) ? Mac.red
-                    : ghost ? (ta.has-hover ? #FFFFFF : Mac.label-sec)
-                    : #FFFFFF;
-                animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                vertical-alignment: center;
-                overflow: elide;
+            Rectangle {
+                height: parent.height;
+                preferred-width: lbl.preferred-width;
+                min-width: 0px;
+                horizontal-stretch: root.align-left ? 1 : 0;
+
+                lbl := Text {
+                    x: (Fx.on && !root.disabled && root.align-left) ? (root.btn-kick ? 3px : ta.has-hover ? 2px : 0px) : 0px;
+                    y: root.fx-y;
+                    width: parent.width;
+                    height: parent.height;
+                    animate x { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                    text: root.text;
+                    font-size: root.font-sz;
+                    font-family: root.mono ? "Cascadia Mono" : "";
+                    font-weight: (primary || running || selected || chip-active) ? 700 : 600;
+                    color: running ? #FFFFFF
+                        : (primary || selected || chip-active) ? #09090B
+                        : (ghost && danger && ta.has-hover) ? Mac.red
+                        : ghost ? (ta.has-hover ? #FFFFFF : Mac.label-sec)
+                        : #FFFFFF;
+                    animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    vertical-alignment: center;
+                    horizontal-alignment: root.align-left ? left : center;
+                    overflow: elide;
+                }
             }
 
             if root.shortcut != "" : KbdCap {
-                y: (parent.height - self.height) / 2;
+                y: (parent.height - self.height) / 2 + root.fx-y;
                 keys: root.shortcut;
                 on-light: (root.primary || root.selected || root.chip-active) && !root.running;
                 on-dark: root.running;
@@ -190,7 +232,7 @@ export component MacBtn inherits Rectangle {
         if root.chevron : Path {
             width: 8px;
             height: 5px;
-            y: (parent.height - self.height) / 2;
+            y: (parent.height - self.height) / 2 + root.fx-y;
             viewbox-width: 8;
             viewbox-height: 5;
             stroke: (root.primary || root.selected || root.chip-active) && !root.running ? #09090B : Mac.label-sec;
@@ -326,6 +368,8 @@ export component MacSegmented inherits Rectangle {
         Text {
             width: 100%;
             height: 100%;
+            y: (Fx.on && current != 0 && ta0.has-hover) ? -1px : 0px;
+            animate y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
             text: root.a;
             font-size: 13px;
             font-weight: current == 0 ? 700 : 600;
@@ -348,6 +392,8 @@ export component MacSegmented inherits Rectangle {
         HorizontalLayout {
             width: 100%;
             height: 100%;
+            y: (Fx.on && current != 1 && ta1.has-hover) ? -1px : 0px;
+            animate y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
             alignment: center;
             spacing: 5px;
             Text {
@@ -393,6 +439,8 @@ export component MacSegmented inherits Rectangle {
         Text {
             width: 100%;
             height: 100%;
+            y: (Fx.on && current != 2 && ta2.has-hover) ? -1px : 0px;
+            animate y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
             text: root.c;
             font-size: 13px;
             font-weight: current == 2 ? 700 : 600;
@@ -415,6 +463,8 @@ export component MacSegmented inherits Rectangle {
         HorizontalLayout {
             width: 100%;
             height: 100%;
+            y: (Fx.on && current != 3 && ta3.has-hover) ? -1px : 0px;
+            animate y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
             alignment: center;
             spacing: 5px;
             Text {
