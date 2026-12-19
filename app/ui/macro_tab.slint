@@ -360,7 +360,7 @@ export component MacroTab inherits VerticalLayout {
                             }
 
                             Rectangle { horizontal-stretch: 1; }
-                            if root.insp-type != 0 && root.insp-type != 3 : MacBtn { width: 54px; height: 26px; compact: true; ghost: true; font-sz: 13px; text: root.macro-advanced ? "Less" : "More"; clicked => { root.macro-advanced = !root.macro-advanced; } }
+                            if root.insp-type != 0 && root.insp-type != 3 : MacBtn { width: 54px; height: 26px; compact: true; ghost: true; font-sz: 13px; text: root.macro-advanced ? "Less" : "More"; clicked => { root.macro-advanced = !root.macro-advanced; root.tab-changed(); } }
                             MacBtn { width: 50px; height: 26px; compact: true; font-sz: 13px; text: "Copy"; clicked => { root.duplicate-selected-step(); } }
                             MacBtn { width: 52px; height: 26px; compact: true; font-sz: 13px; text: "Done"; clicked => { root.close-inspector(); } }
                         }
@@ -516,7 +516,7 @@ export component MacroTab inherits VerticalLayout {
                             MacBtn { width: 46px; height: 24px; compact: true; mono: true; font-sz: 13px; text: "120"; selected: root.macro-gap-preset == 120; clicked => { root.set-macro-gap-preset(120); } }
                             MacBtn { width: 46px; height: 24px; compact: true; mono: true; font-sz: 13px; text: "300"; selected: root.macro-gap-preset == 300; clicked => { root.set-macro-gap-preset(300); } }
                             Rectangle { horizontal-stretch: 1; }
-                            MacBtn { width: 88px; height: 24px; compact: true; ghost: true; font-sz: 13px; text: root.macro-advanced ? "Hide advanced" : "Advanced"; clicked => { root.macro-advanced = !root.macro-advanced; } }
+                            MacBtn { width: 88px; height: 24px; compact: true; ghost: true; font-sz: 13px; text: root.macro-advanced ? "Hide advanced" : "Advanced"; clicked => { root.macro-advanced = !root.macro-advanced; root.tab-changed(); } }
                         }
                     }
                 }

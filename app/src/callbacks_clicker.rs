@@ -59,6 +59,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_cps_preset(move |v| {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
                 c.clicker.cps = if v <= 0 { 0.0 } else { v as f64 };
@@ -96,6 +97,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_click_btn(move |v| {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
                 c.clicker.button = v.clamp(0, 2) as u8;
@@ -111,6 +113,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_click_act(move |v| {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
                 c.clicker.action = if v == 2 { 3 } else { v.clamp(0, 1) as u8 };
@@ -126,6 +129,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_click_rep_mode(move |v| {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
                 c.clicker.repeat_mode = v.clamp(0, 2) as u8;
@@ -161,6 +165,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_click_target_mode(move |v| {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
                 c.clicker.target_mode = v.clamp(0, 2) as u8;
@@ -196,6 +201,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_pick_fixed(move || {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
                 start_pick(&u, &e, &mut s, PickMode::FixedClick);
@@ -207,6 +213,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_pick_multi(move || {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
                 start_pick(&u, &e, &mut s, PickMode::MultiClick);
@@ -218,6 +225,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_remove_multi(move |idx| {
+            sfx::play(sfx::Sound::Stop);
             {
                 let mut c = e.config.lock().unwrap();
                 if (idx as usize) < c.clicker.multi_points.len() {
@@ -235,6 +243,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_clear_multi(move || {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
                 c.clicker.multi_points.clear();
@@ -250,6 +259,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_click_trig_mode(move |v| {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
                 c.clicker.trigger_mode = v.clamp(0, 2) as u8;
@@ -285,6 +295,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_click_humanize(move || {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
                 c.clicker.humanize = !c.clicker.humanize;
@@ -334,6 +345,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let uw = ui.as_weak();
         let st = state.clone();
         ui.on_reset_test_pad(move || {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             s.test_pad_clicks = 0;
             s.test_pad_times.clear();

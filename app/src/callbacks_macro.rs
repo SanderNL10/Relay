@@ -42,6 +42,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_macro_gap_preset(move |ms| {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut d = e.macro_doc.lock().unwrap();
                 d.playback.default_step_delay_ms = ms.max(0) as u32;
@@ -57,6 +58,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_macro_rep_mode(move |v| {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut d = e.macro_doc.lock().unwrap();
                 d.playback.repeat_mode = v.clamp(0, 2) as u8;
@@ -72,6 +74,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_macro_humanize(move || {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut d = e.macro_doc.lock().unwrap();
                 d.playback.humanize = !d.playback.humanize;
@@ -87,6 +90,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_capture_keys(move || {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             s.capture_keys = !s.capture_keys;
             s.rebind_step_key = false;
@@ -107,6 +111,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_pick_macro_click(move || {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
                 start_pick(&u, &e, &mut s, PickMode::MacroClick);
@@ -118,6 +123,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_add_macro_wait(move || {
+            sfx::play(sfx::Sound::Tap);
             let idx = {
                 let mut d = e.macro_doc.lock().unwrap();
                 d.steps.push(MacroStep {
@@ -140,6 +146,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_add_macro_text(move || {
+            sfx::play(sfx::Sound::Tap);
             let idx = {
                 let mut d = e.macro_doc.lock().unwrap();
                 d.steps.push(MacroStep {
@@ -164,6 +171,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_clear_macro(move || {
+            sfx::play(sfx::Sound::Tap);
             let count = e.macro_doc.lock().unwrap().steps.len();
             if count == 0 {
                 return;
@@ -218,6 +226,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_step_enabled(move |idx| {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut d = e.macro_doc.lock().unwrap();
                 if let Some(s) = d.steps.get_mut(idx as usize) {
@@ -235,6 +244,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_select_step(move |idx| {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             let i = idx as usize;
             s.selected_step = if s.selected_step == Some(i) {
@@ -253,6 +263,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_move_step_up(move |idx| {
+            sfx::play(sfx::Sound::Tap);
             let i = idx as usize;
             if i > 0 {
                 let mut d = e.macro_doc.lock().unwrap();
@@ -275,6 +286,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_move_step_down(move |idx| {
+            sfx::play(sfx::Sound::Tap);
             let i = idx as usize;
             {
                 let mut d = e.macro_doc.lock().unwrap();
@@ -297,6 +309,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_duplicate_selected_step(move || {
+            sfx::play(sfx::Sound::Tap);
             let new_idx = {
                 let mut s = st.borrow_mut();
                 if let Some(idx) = s.selected_step {
@@ -327,6 +340,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_step_hold_preset(move |ms| {
+            sfx::play(sfx::Sound::Tap);
             if let Some(idx) = st.borrow().selected_step {
                 let mut d = e.macro_doc.lock().unwrap();
                 if let Some(step) = d.steps.get_mut(idx) {
@@ -344,6 +358,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_step_after_preset(move |ms| {
+            sfx::play(sfx::Sound::Tap);
             if let Some(idx) = st.borrow().selected_step {
                 let mut d = e.macro_doc.lock().unwrap();
                 if let Some(step) = d.steps.get_mut(idx) {
@@ -361,6 +376,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_delete_step(move |idx| {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut d = e.macro_doc.lock().unwrap();
                 if (idx as usize) < d.steps.len() {
@@ -379,6 +395,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_close_inspector(move || {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             s.selected_step = None;
             s.rebind_step_key = false;
@@ -394,6 +411,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_rebind_step_key(move || {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             s.rebind_step_key = true;
             s.capture_keys = false;
@@ -411,6 +429,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_cycle_step_btn(move || {
+            sfx::play(sfx::Sound::Tap);
             if let Some(idx) = st.borrow().selected_step {
                 let mut d = e.macro_doc.lock().unwrap();
                 if let Some(step) = d.steps.get_mut(idx) {

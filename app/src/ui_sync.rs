@@ -441,11 +441,12 @@ pub(crate) fn sync_update_ui(ui: &MainWindow, st: &UiState) {
     } else {
         notes.simple
     };
-    let items: Vec<ChangelogItem> = list
+    let items: Vec<ChangelogItem> = updater::grouped_rows(&list)
         .into_iter()
-        .map(|e| ChangelogItem {
-            label: e.label.into(),
-            detail: e.detail.into(),
+        .map(|(kind, label, detail)| ChangelogItem {
+            kind,
+            label: label.into(),
+            detail: detail.into(),
         })
         .collect();
     ui.set_changelog_items(ModelRc::new(VecModel::from(items)));
@@ -630,6 +631,7 @@ pub(crate) fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st:
                 hud.on_toggle_record(move || e2.toggle_macro_record());
                 let uw = ui_weak.clone();
                 hud.on_open_main(move || {
+                    sfx::play(sfx::Sound::Tap);
                     if let Some(m) = uw.upgrade() {
                         m.window().set_minimized(false);
                         if m.global::<Fx>().get_on() {

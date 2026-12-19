@@ -301,7 +301,10 @@ fn main() {
     // Wire CPU Benchmark & Apply Recommended Speed
     {
         let e = eng.clone();
-        ui.on_run_cpu_bench(move || e.start_cpu_bench());
+        ui.on_run_cpu_bench(move || {
+            sfx::play(sfx::Sound::Start);
+            e.start_cpu_bench();
+        });
     }
     {
         let uw = ui.as_weak();
@@ -310,6 +313,7 @@ fn main() {
         ui.on_apply_recommended_cps(move || {
             let rec = e.bench.lock().unwrap().recommended_cps;
             if rec >= 1.0 {
+                sfx::play(sfx::Sound::Success);
                 let cap_cleared = {
                     let mut c = e.config.lock().unwrap();
                     c.clicker.cps = rec;
@@ -339,6 +343,7 @@ fn main() {
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_hud(move || {
+            sfx::play(sfx::Sound::Tap);
             let show = {
                 let mut c = e.config.lock().unwrap();
                 c.safety.hud_enabled = !c.safety.hud_enabled;
@@ -374,6 +379,7 @@ fn main() {
                 } else {
                     *target = !*target;
                     storage::save_config(&c);
+                    sfx::play(sfx::Sound::Tap);
                     false
                 }
             };

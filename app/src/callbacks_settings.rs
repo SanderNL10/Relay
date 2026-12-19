@@ -7,6 +7,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_rebind_hotkey(move |slot| {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if s.rebinding_slot == Some(slot as u8) {
                 s.rebinding_slot = None;
@@ -33,6 +34,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_tray(move || {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
                 c.safety.minimize_to_tray = !c.safety.minimize_to_tray;
@@ -74,6 +76,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_corner(move || {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
                 c.safety.corner_flick_failsafe = !c.safety.corner_flick_failsafe;
@@ -89,6 +92,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_refresh_windows(move || {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             s.windows = enumerate_windows(0);
             s.win_idx = 0;
@@ -104,6 +108,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_cycle_target_window(move || {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if s.windows.is_empty() {
                 s.windows = enumerate_windows(0);
@@ -126,6 +131,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_pick_step_click(move || {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
                 start_pick(&u, &e, &mut s, PickMode::EditStepClick);
@@ -147,6 +153,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_open_window_picker(move || {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             s.windows = enumerate_windows(0);
             let cur_hwnd = e.config.lock().unwrap().safety.target_hwnd;
@@ -169,6 +176,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_select_target_window(move |idx| {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             let msg = if idx < 0 {
                 let mut c = e.config.lock().unwrap();
@@ -199,6 +207,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_clear_target_window(move || {
+            sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
                 c.safety.target_hwnd = 0;
@@ -217,6 +226,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_bg_mode(move || {
+            sfx::play(sfx::Sound::Tap);
             let blocked = {
                 let mut c = e.config.lock().unwrap();
                 if !c.safety.background_window_mode && c.safety.target_hwnd == 0 {
@@ -265,6 +275,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_save_macro(move |name| {
+            sfx::play(sfx::Sound::Success);
             let nm = name.trim().to_string();
             if nm.is_empty() {
                 if let Some(u) = uw.upgrade() {
@@ -305,6 +316,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_load_macro(move |idx| {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if idx < 0 {
                 e.stop_all();
@@ -346,6 +358,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_delete_saved_macro(move |idx| {
+            sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             let Some((name, ..)) = s.saved_macros.get(idx as usize).cloned() else {
                 return;
@@ -373,6 +386,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_update_notify(move || {
+            sfx::play(sfx::Sound::Tap);
             let enabled = {
                 let mut c = e.config.lock().unwrap();
                 c.safety.update_notifications = !c.safety.update_notifications;
@@ -399,6 +413,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_whats_new_after_update(move || {
+            sfx::play(sfx::Sound::Tap);
             let enabled = {
                 let mut c = e.config.lock().unwrap();
                 c.safety.show_whats_new_after_update = !c.safety.show_whats_new_after_update;
@@ -425,6 +440,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_windows_app(move || {
+            sfx::play(sfx::Sound::Tap);
             let target = {
                 let mut c = e.config.lock().unwrap();
                 c.safety.windows_app_registered = !c.safety.windows_app_registered;
@@ -455,6 +471,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let uw = ui.as_weak();
         let st = state.clone();
         ui.on_set_changelog_detail_mode(move |mode| {
+            sfx::play(sfx::Sound::Tap);
             if let Some(u) = uw.upgrade() {
                 u.set_changelog_detail_mode(mode.clamp(0, 1));
                 sync_update_ui(&u, &st.borrow());
@@ -465,6 +482,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let uw = ui.as_weak();
         let st = state.clone();
         ui.on_open_whats_new(move || {
+            sfx::play(sfx::Sound::Tap);
             if let Some(u) = uw.upgrade() {
                 sync_update_ui(&u, &st.borrow());
                 u.set_whats_new_open(true);
@@ -474,6 +492,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
     {
         let uw = ui.as_weak();
         ui.on_close_whats_new(move || {
+            sfx::play(sfx::Sound::Tap);
             if let Some(u) = uw.upgrade() {
                 u.set_whats_new_open(false);
             }
@@ -481,6 +500,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
     }
     {
         ui.on_open_github_repo(move || {
+            sfx::play(sfx::Sound::Tap);
             win_app::open_url("https://github.com/SanderNL10/Relay");
         });
     }
@@ -488,6 +508,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let uw = ui.as_weak();
         let st = state.clone();
         ui.on_update_action(move || {
+            sfx::play(sfx::Sound::Tap);
             let Some(u) = uw.upgrade() else {
                 return;
             };

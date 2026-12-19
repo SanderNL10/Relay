@@ -784,10 +784,10 @@ export component MainWindow inherits Window {
                     ScrollView {
                         VerticalLayout {
                             padding: 12px;
-                            spacing: 8px;
+                            spacing: 4px;
                             alignment: start;
 
-                            for item in root.changelog-items : ChangelogRow { label: item.label; detail: item.detail; }
+                            for item[idx] in root.changelog-items : ChangelogRow { kind: item.kind; label: item.label; detail: item.detail; first: idx == 0; }
                         }
                     }
                 }

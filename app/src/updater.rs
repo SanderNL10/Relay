@@ -20,8 +20,16 @@ const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/SanderNL10/Relay/relea
 const MAX_DOWNLOAD_BYTES: usize = 50 * 1024 * 1024; // 50 MB safety cap
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChangeKind {
+    New = 1,
+    Improved = 2,
+    Fixed = 3,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChangelogEntry {
+    pub kind: ChangeKind,
     pub label: String,
     pub detail: String,
 }
@@ -41,58 +49,68 @@ pub struct ReleaseInfo {
     pub changelog: ChangelogNotes,
 }
 
-fn entry(label: &str, detail: &str) -> ChangelogEntry {
+fn entry(kind: ChangeKind, label: &str, detail: &str) -> ChangelogEntry {
     ChangelogEntry {
+        kind,
         label: label.to_string(),
         detail: detail.to_string(),
     }
+}
+
+fn infer_kind(text: &str) -> ChangeKind {
+    let lower = text.trim().to_ascii_lowercase();
+    if lower.starts_with("fix") || lower.contains("fixed ") || lower.contains("bug") {
+        ChangeKind::Fixed
+    } else if lower.starts_with("add") || lower.starts_with("new") {
+        ChangeKind::New
+    } else {
+        ChangeKind::Improved
+    }
+}
+
+/// Groups changelog entries under New / Improved / Fixed section headers `(kind, label, detail)`.
+pub fn grouped_rows(entries: &[ChangelogEntry]) -> Vec<(i32, String, String)> {
+    let mut out = Vec::new();
+    for (kind, title) in [
+        (ChangeKind::New, "New"),
+        (ChangeKind::Improved, "Improved"),
+        (ChangeKind::Fixed, "Fixed"),
+    ] {
+        let mut iter = entries.iter().filter(|e| e.kind == kind).peekable();
+        if iter.peek().is_some() {
+            out.push((0, title.to_string(), String::new()));
+            for e in iter {
+                out.push((kind as i32, e.label.clone(), e.detail.clone()));
+            }
+        }
+    }
+    out
 }
 
 pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry("Uncapped hardware CPS & Max preset", "Removed the 1,000 CPS cap: enter any CPS, sub-millisecond interval, or pick Max (0 ms) to click as fast as your hardware allows"),
-            entry("Dark minimal Relay icon", "Full-bleed matte dark cursor icon matching the UI with no corner border or gradient"),
-            entry("Button hover & click animations", "Buttons and segmented controls now lift, gleam, and spring-kick on hover and click when Effects is enabled"),
-            entry("Accurate floating bar preview", "Preview now matches the live Floating Bar 1:1 with the 2x3 drag grip, combined clicks + speed text, red Rec dot, keycap badges, Open button, and close box"),
-            entry("Apple-style icon & Task Manager name", "Redesigned obsidian glass cursor icon and clean Relay name in Task Manager"),
-            entry("Polished effects & sounds", "Effects switch strictly controls all motion including Floating Bar, tab hover slides icon + text, tab switches play sounds, and inputs react on focus"),
-            entry("Hydrogen UX fixes", "Fixed blank window when reopening from Floating Bar, fixed Sounds toggle delay, showed all multi-spots, and aligned Floating Bar safety guards"),
-            entry("Easier macros", "Steps read like plain sentences (Press E, Click at, Wait after) and every button says what it does"),
-            entry("Name your clicks", "Give a click step a name like Buy and it shows as Click \"Buy\" instead of coordinates"),
-            entry("Clear repeat choices", "Repeat a macro a number of times, for some seconds, or until you stop it with the Play key"),
-            entry("Saved macros", "Each saved macro has an Open button and shows which key plays it"),
-            entry("Tidier Settings", "Grouped into Safety, Window and Feel; the Floating bar switch moved here"),
-            entry("Version in the sidebar", "The bottom-left corner shows which Relay you run"),
-            entry("Cleaner screens", "No more stop hint in the footers; new macros run once unless you pick repeat"),
-            entry("Faster and lighter", "Quicker redraws, fewer wake-ups while Relay sits in the tray, and no hitch on the first sound"),
-            entry("Spot select overlay", "Picking spots now dims the screen corners and shows a clear banner, so you always know you are in select mode"),
-            entry("Place many spots at once", "Multi-spot, one-spot and macro clicks stay in select mode until you press Enter, Esc or right-click"),
-            entry("Simpler macro builder", "Add click spots in a row, fine-tuning hides behind More and Advanced"),
-            entry("Effects and sounds", "Soft animations and start, stop and pick sounds; turn either off in Settings"),
-            entry("Easier to read", "Bigger, brighter text and fewer helper lines across every tab"),
-            entry("Neutral dark theme", "A pure neutral grey instead of the blue-grey, calmer for long sessions"),
+            entry(ChangeKind::New, "Uncapped CPS & Max preset", "Enter any CPS, sub-ms interval, or pick Max (0 ms) for hardware speed"),
+            entry(ChangeKind::New, "Organized update notes", "Changes are now grouped under New, Improved, and Fixed for quick scanning"),
+            entry(ChangeKind::New, "Button hover & click motion", "Buttons and segmented controls animate smoothly when Effects is on"),
+            entry(ChangeKind::Improved, "Full button sound feedback", "Wired sounds across clicker presets, selectors, macro controls, floating bar, and settings"),
+            entry(ChangeKind::Improved, "Dark minimal app icon", "Full-bleed matte dark cursor icon matching the UI with clean Task Manager name"),
+            entry(ChangeKind::Improved, "1:1 floating bar preview", "Matches the live bar with drag grip, speed text, Rec dot, and keycaps"),
+            entry(ChangeKind::Fixed, "Reopening from Floating Bar", "No longer shows a blank main window"),
+            entry(ChangeKind::Fixed, "Sounds toggle & multi-spot list", "Removed Sounds toggle delay and showed all placed click spots"),
         ],
         advanced: vec![
-            entry("Button & floating bar polish", "Added Fx.on-gated spring hover/press/kick and top-edge gleam to MacBtn and MacSegmented with vertical-stretch: 0; fixed active chip toggle-dot contrast and 1:1 FloatingBarEditor preview"),
-            entry("Hydrogen UX audit fixes", "Synced Fx.on and win_reveal to FloatingBarWindow, updated sfx::set_enabled before Tap on Sounds toggle, gated test_pad_flash on Fx.on, and removed .take(3) multi-spot cap"),
-            entry("Faster builds & root binary", "opt-level = 1 app crate with opt-level = 3 dependencies, and Relay.exe output directly in repository root"),
-            entry("Speed build", "Release builds use opt-level 3 instead of size-optimized code, so the software renderer and text layout run faster"),
-            entry("Idle wake-ups", "The UI timer drops from 40 to 10 ticks a second while the window is hidden and nothing runs"),
-            entry("Sound warm-up", "UI sounds are synthesized on a background thread at startup"),
-            entry("Local releases", "Releases are built and checked locally and uploaded with their SHA-256; no cloud compile"),
-            entry("Pick overlay", "Layered full-screen window with corner vignette, numbered spot markers and an anti-aliased banner; swallows picks so nothing below gets clicked"),
-            entry("Continuous picking", "One pick session places any number of spots; Enter, Esc or right-click finishes, editing a single step still closes after one pick"),
-            entry("UI sounds", "Synthesized in memory and played async; never played per click of the clicker"),
-            entry("Effects switch", "Every animation reads its duration from one setting, so off means instant"),
-            entry("Faster builds", "New release-fast profile (thin LTO, parallel codegen) for tests; shipped builds keep full LTO"),
-            entry("Status indicator removed", "The sidebar Ready/Clicking label is gone; the floating bar keeps its live status"),
+            entry(ChangeKind::New, "Uncapped nanosecond pacer", "Removed 1,000 CPS clamp and 1 ms floor; Max mode skips wait loop while checking Shift+Esc"),
+            entry(ChangeKind::New, "Grouped changelog layout", "Replaced nested cards with unboxed New / Improved / Fixed sections"),
+            entry(ChangeKind::Improved, "Complete SFX wiring", "Added sfx::play across clicker, macro, floating bar, and settings callbacks"),
+            entry(ChangeKind::Improved, "Build speed & idle CPU", "opt-level = 1 app with opt-level 3 deps; UI timer drops to 10 Hz when hidden"),
+            entry(ChangeKind::Fixed, "Floating Bar & spot sync", "Synced Fx.on and win_reveal, updated sfx::set_enabled before Tap, dropped .take(3) cap"),
         ],
     }
 }
 
-fn clean_bullet(line: &str) -> Option<ChangelogEntry> {
+fn clean_bullet(line: &str, section_kind: Option<ChangeKind>) -> Option<ChangelogEntry> {
     let trimmed = line.trim();
     let body = trimmed
         .strip_prefix("- ")
@@ -105,40 +123,54 @@ fn clean_bullet(line: &str) -> Option<ChangelogEntry> {
     {
         return None;
     }
+    let kind = section_kind.unwrap_or_else(|| infer_kind(&clean));
     if let Some((left, right)) = clean.split_once(": ") {
         let l = left.trim();
         let r = right.trim();
         if !l.is_empty() && l.len() <= 32 && !r.is_empty() {
-            return Some(entry(l, r));
+            return Some(entry(kind, l, r));
         }
     }
-    Some(entry("", &clean))
+    Some(entry(kind, "", &clean))
 }
 
 /// Parses GitHub release notes into Simple and Advanced bullet lists.
-/// Supports `### Simple` / `### Advanced` headings and `**Label:** detail` lead-ins.
+/// Supports `### Simple` / `### Advanced` and `### New` / `### Improved` / `### Fixed` headings.
 pub fn parse_release_changelog(tag: &str, body: &str) -> ChangelogNotes {
     let mut simple = Vec::new();
     let mut advanced = Vec::new();
     let mut general = Vec::new();
     let mut section = 0u8; // 0=none, 1=simple, 2=advanced
+    let mut section_kind: Option<ChangeKind> = None;
 
     for line in body.lines() {
         let lower = line.trim().to_ascii_lowercase();
         if lower.starts_with('#') {
             if lower.contains("simple") || lower.contains("highlights") {
                 section = 1;
+                section_kind = None;
             } else if lower.contains("advanced")
                 || lower.contains("details")
                 || lower.contains("changes")
             {
                 section = 2;
+                section_kind = None;
+            } else if lower.contains("new") || lower.contains("added") {
+                section = 1;
+                section_kind = Some(ChangeKind::New);
+            } else if lower.contains("improved") || lower.contains("changed") {
+                section = 1;
+                section_kind = Some(ChangeKind::Improved);
+            } else if lower.contains("fixed") || lower.contains("bug") {
+                section = 1;
+                section_kind = Some(ChangeKind::Fixed);
             } else {
                 section = 0;
+                section_kind = None;
             }
             continue;
         }
-        if let Some(item) = clean_bullet(line) {
+        if let Some(item) = clean_bullet(line, section_kind) {
             match section {
                 1 => simple.push(item),
                 2 => advanced.push(item),
@@ -150,6 +182,7 @@ pub fn parse_release_changelog(tag: &str, body: &str) -> ChangelogNotes {
     if simple.is_empty() && advanced.is_empty() {
         if general.is_empty() {
             let fallback = entry(
+                ChangeKind::New,
                 "Update ready",
                 &format!("Release {tag} is available on GitHub"),
             );
@@ -617,16 +650,19 @@ mod tests {
         assert_eq!(
             notes.simple,
             vec![
-                entry("Speed boost", "Faster and lighter"),
-                entry("", "Cleaner settings layout")
+                entry(ChangeKind::Improved, "Speed boost", "Faster and lighter"),
+                entry(ChangeKind::Improved, "", "Cleaner settings layout")
             ]
         );
         assert_eq!(
             notes.advanced,
             vec![
-                entry("91% less RAM", "Idle RAM cut from 25.1 MB to 2.3 MB"),
-                entry("Settings tabs", "Split into 4 zero-scroll tabs")
+                entry(ChangeKind::Improved, "91% less RAM", "Idle RAM cut from 25.1 MB to 2.3 MB"),
+                entry(ChangeKind::Improved, "Settings tabs", "Split into 4 zero-scroll tabs")
             ]
         );
+        let rows = grouped_rows(&notes.simple);
+        assert_eq!(rows[0], (0, "Improved".to_string(), String::new()));
+        assert_eq!(rows.len(), 3);
     }
 }
