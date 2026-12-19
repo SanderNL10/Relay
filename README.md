@@ -67,7 +67,7 @@ Every hotkey can be rebound directly in **Auto Clicker → Options & Bar**, **Ma
 ├── app/
 │   ├── src/          # Modular Rust engine (engine, overlay, ui_sync, callbacks_*, event_loop, sfx, updater)
 │   ├── ui/           # Modular Slint UI (theme, widgets, nav, floating_bar, clicker/macro/settings tabs)
-│   └── assets/       # Cobalt cursor icon and trailer media
+│   └── assets/       # Dark minimal cursor icon and trailer media
 ├── build.bat         # Runs 17 tests and builds Relay.exe in repo root
 └── LICENSE           # Source-Available Non-Commercial License
 ```

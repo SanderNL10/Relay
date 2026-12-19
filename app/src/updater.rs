@@ -53,7 +53,7 @@ pub fn current_version_changelog() -> ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
             entry("Uncapped hardware CPS & Max preset", "Removed the 1,000 CPS cap: enter any CPS, sub-millisecond interval, or pick Max (0 ms) to click as fast as your hardware allows"),
-            entry("Redesigned cobalt Relay icon", "Crisp cobalt squircle icon with cursor click-pulse arcs, transparent corners, and no corner border lines"),
+            entry("Dark minimal Relay icon", "Full-bleed matte dark cursor icon with click-pulse arc matching the UI, no corner border or gradient"),
             entry("Button hover & click animations", "Buttons and segmented controls now lift, gleam, and spring-kick on hover and click when Effects is enabled"),
             entry("Accurate floating bar preview", "Preview now matches the live Floating Bar 1:1 with the 2x3 drag grip, combined clicks + speed text, red Rec dot, keycap badges, Open button, and close box"),
             entry("Apple-style icon & Task Manager name", "Redesigned obsidian glass cursor icon and clean Relay name in Task Manager"),
