@@ -91,18 +91,15 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry(ChangeKind::New, "Color & Visual Pattern Trigger", "Watch a spot, find a color, or capture any popup/button image to find anywhere on screen and click or run a macro (F9)"),
-            entry(ChangeKind::New, "Macro Export & Import", "Save macros to .json files with the Windows file picker and import shared macros safely"),
-            entry(ChangeKind::New, "Random wait ranges & repeat", "Wait steps support min-max ms ranges and Times is always visible in the step editor"),
-            entry(ChangeKind::New, "Uncapped CPS & Max preset", "Enter any CPS, sub-ms interval, or pick Max (0 ms) for hardware speed"),
-            entry(ChangeKind::Improved, "Organized update notes & full SFX", "Grouped New / Improved / Fixed notes and sound feedback across all buttons"),
-            entry(ChangeKind::Fixed, "Toast notifications", "Moved toast pill into the empty titlebar center so it never covers controls"),
+            entry(ChangeKind::New, "Hold-to-drag image capture & auto-snap", "Drag a box around any popup or button; Relay draws a live selection rectangle and trims background margin automatically"),
+            entry(ChangeKind::New, "Pick any macro for Trigger", "Run the currently loaded macro, switch saved presets, or link a .json macro file when a trigger fires"),
+            entry(ChangeKind::Improved, "Simplified Trigger tab", "Removed redundant Find color mode so Trigger stays focused on Find image and Watch spot"),
+            entry(ChangeKind::Fixed, "Instant clean window close", "Closing Relay now hides and exits immediately with no lingering empty window frame"),
         ],
         advanced: vec![
-            entry(ChangeKind::New, "Win32 DIB color scanner", "CreateDIBSection + BitBlt pixel sampling and auto-strided region scan with Chebyshev tolerance"),
-            entry(ChangeKind::New, "Native comdlg32 Export/Import", "GetSaveFileNameW / GetOpenFileNameW with schema validation, hotkey stripping, and collision-safe naming"),
-            entry(ChangeKind::New, "Uncapped nanosecond pacer", "Removed 1,000 CPS clamp and 1 ms floor while keeping Shift+Esc responsive"),
-            entry(ChangeKind::Improved, "Complete SFX & grouped changelog", "Wired 57 callbacks to sfx::play and replaced nested changelog cards with grouped rows"),
+            entry(ChangeKind::New, "Live drag overlay & auto_trim_bounds", "Added drag_rect distance-field box in overlay.rs and border-median foreground snapping in color_scan.rs"),
+            entry(ChangeKind::New, "Trigger macro target resolution", "ColorConfig supports Current, Saved preset, and external .json macro paths validated before worker start"),
+            entry(ChangeKind::Fixed, "Direct shutdown in on_window_close", "Removed 220ms inner-only win_reveal delay and ensured MainWindow::hide() before quit_event_loop()"),
         ],
     }
 }

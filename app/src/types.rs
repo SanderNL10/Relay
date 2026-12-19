@@ -267,7 +267,7 @@ impl Default for HotkeysConfig {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ColorConfig {
-    /// 0 = Watch spot, 1 = Find color in area, 2 = Find image pattern
+    /// 0 = Find image pattern, 1 = Watch spot
     pub mode: u8,
     /// Find image mode: 0 = Full screen, 1 = Area
     pub search_scope: u8,
@@ -284,8 +284,11 @@ pub struct ColorConfig {
     pub area_y: i32,
     pub area_w: i32,
     pub area_h: i32,
-    /// 0 = Click, 1 = Run current macro
+    /// 0 = Click, 1 = Run macro
     pub action: u8,
+    /// 0 = Current loaded macro, 1 = Saved preset, 2 = External .json file
+    pub macro_target_kind: u8,
+    pub macro_target_name: String,
     pub button: u8,
     pub poll_ms: u32,
     pub cooldown_ms: u32,
@@ -311,6 +314,8 @@ impl Default for ColorConfig {
             area_w: 400,
             area_h: 300,
             action: 0,
+            macro_target_kind: 0,
+            macro_target_name: String::new(),
             button: 0,
             poll_ms: 50,
             cooldown_ms: 300,

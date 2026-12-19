@@ -144,49 +144,6 @@ impl PixelScanner {
         Some(unpack_rgb(buf[0]))
     }
 
-    /// Scans `(x, y, w, h)` for the first pixel matching `target` within Chebyshev `tol`.
-    pub fn find_color(
-        &mut self,
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        target: (u8, u8, u8),
-        tol: u8,
-    ) -> Option<(i32, i32)> {
-        let (vx, vy, vw, vh) = virtual_screen_bounds();
-        let x0 = x.clamp(vx, vx + vw - 1);
-        let y0 = y.clamp(vy, vy + vh - 1);
-        let x1 = (x + w).clamp(x0 + 1, vx + vw);
-        let y1 = (y + h).clamp(y0 + 1, vy + vh);
-        let cw = (x1 - x0).min(3840);
-        let ch = (y1 - y0).min(2160);
-        let area = (cw as i64) * (ch as i64);
-        let step: usize = if area <= 22_500 {
-            1
-        } else if area <= 640_000 {
-            2
-        } else {
-            4
-        };
-        let buf = self.capture(x0, y0, cw, ch)?;
-        let uw = cw as usize;
-        let uh = ch as usize;
-        let mut yy = 0;
-        while yy < uh {
-            let row = yy * uw;
-            let mut xx = 0;
-            while xx < uw {
-                if colors_match(unpack_rgb(buf[row + xx]), target, tol) {
-                    return Some((x0 + xx as i32, y0 + yy as i32));
-                }
-                xx += step;
-            }
-            yy += step;
-        }
-        None
-    }
-
     /// Scans `(x, y, w, h)` for `tmpl` using sparse high-contrast anchor matching,
     /// skipping any candidate overlapping Relay's own window. Returns screen center `(cx, cy)`.
     pub fn find_template(
@@ -270,24 +227,128 @@ impl ScreenSnapshot {
         unpack_rgb(self.pixels[y * self.w as usize + x])
     }
 
-    pub fn crop_template(&self, sx: i32, sy: i32, sw: i32, sh: i32) -> Option<ImageTemplate> {
+    /// Crops a dragged rectangle and smartly auto-trims uniform outer margin around the
+    /// foreground button/popup so slightly loose drags still snap tightly onto the object.
+    pub fn crop_template_auto_trim(
+        &self,
+        sx: i32,
+        sy: i32,
+        sw: i32,
+        sh: i32,
+    ) -> Option<(ImageTemplate, bool)> {
+        const MAX_RAW_DIM: usize = 512;
         let x0 = (sx - self.vx).clamp(0, self.w - 1);
         let y0 = (sy - self.vy).clamp(0, self.h - 1);
         let x1 = (sx + sw - self.vx).clamp(x0, self.w);
         let y1 = (sy + sh - self.vy).clamp(y0, self.h);
-        let cw = ((x1 - x0) as usize).min(MAX_TEMPLATE_DIM);
-        let ch = ((y1 - y0) as usize).min(MAX_TEMPLATE_DIM);
-        if cw < MIN_TEMPLATE_DIM || ch < MIN_TEMPLATE_DIM {
+        let rw = ((x1 - x0) as usize).min(MAX_RAW_DIM);
+        let rh = ((y1 - y0) as usize).min(MAX_RAW_DIM);
+        if rw < MIN_TEMPLATE_DIM || rh < MIN_TEMPLATE_DIM {
             return None;
         }
-        let mut pixels = Vec::with_capacity(cw * ch);
+        let mut raw = Vec::with_capacity(rw * rh);
         let stride = self.w as usize;
-        for yy in 0..ch {
+        for yy in 0..rh {
             let row = (y0 as usize + yy) * stride + x0 as usize;
-            pixels.extend_from_slice(&self.pixels[row..row + cw]);
+            raw.extend_from_slice(&self.pixels[row..row + rw]);
         }
-        ImageTemplate::from_pixels(cw, ch, pixels)
+        let (tx0, ty0, tw, th, trimmed) = auto_trim_bounds(&raw, rw, rh);
+        // Center-clamp to MAX_TEMPLATE_DIM if still larger
+        let fw = tw.min(MAX_TEMPLATE_DIM);
+        let fh = th.min(MAX_TEMPLATE_DIM);
+        let fx0 = tx0 + (tw - fw) / 2;
+        let fy0 = ty0 + (th - fh) / 2;
+        let mut out = Vec::with_capacity(fw * fh);
+        for yy in 0..fh {
+            let row = (fy0 + yy) * rw + fx0;
+            out.extend_from_slice(&raw[row..row + fw]);
+        }
+        ImageTemplate::from_pixels(fw, fh, out).map(|t| (t, trimmed))
     }
+}
+
+/// Detects uniform outer background from the 4 border edges and tightly snaps to the foreground
+/// object inside `(w, h)`. Returns `(x0, y0, tw, th, trimmed)`.
+pub fn auto_trim_bounds(pixels: &[u32], w: usize, h: usize) -> (usize, usize, usize, usize, bool) {
+    if w < MIN_TEMPLATE_DIM || h < MIN_TEMPLATE_DIM || pixels.len() < w * h {
+        return (0, 0, w, h, false);
+    }
+    let mut rs = Vec::with_capacity((w + h) * 2);
+    let mut gs = Vec::with_capacity((w + h) * 2);
+    let mut bs = Vec::with_capacity((w + h) * 2);
+    let mut push_px = |px: u32| {
+        let (r, g, b) = unpack_rgb(px);
+        rs.push(r);
+        gs.push(g);
+        bs.push(b);
+    };
+    for x in 0..w {
+        push_px(pixels[x]);
+        push_px(pixels[(h - 1) * w + x]);
+    }
+    for y in 1..h.saturating_sub(1) {
+        push_px(pixels[y * w]);
+        push_px(pixels[y * w + (w - 1)]);
+    }
+    if rs.is_empty() {
+        return (0, 0, w, h, false);
+    }
+    rs.sort_unstable();
+    gs.sort_unstable();
+    bs.sort_unstable();
+    let mid = rs.len() / 2;
+    let bg = (rs[mid], gs[mid], bs[mid]);
+
+    const BG_TOL: u8 = 22;
+    const FG_TOL: u8 = 26;
+    let uniform_border = rs
+        .iter()
+        .zip(gs.iter())
+        .zip(bs.iter())
+        .filter(|&((&r, &g), &b)| channel_max_diff((r, g, b), bg) <= BG_TOL)
+        .count();
+    if uniform_border * 100 < rs.len() * 60 {
+        return (0, 0, w, h, false);
+    }
+
+    let mut row_fg = vec![0usize; h];
+    let mut col_fg = vec![0usize; w];
+    for y in 0..h {
+        let row = y * w;
+        for x in 0..w {
+            if channel_max_diff(unpack_rgb(pixels[row + x]), bg) > FG_TOL {
+                row_fg[y] += 1;
+                col_fg[x] += 1;
+            }
+        }
+    }
+    let min_row = (w / 50).max(2);
+    let min_col = (h / 50).max(2);
+    let (Some(y0), Some(y1)) = (
+        row_fg.iter().position(|&c| c >= min_row),
+        row_fg.iter().rposition(|&c| c >= min_row),
+    ) else {
+        return (0, 0, w, h, false);
+    };
+    let (Some(x0), Some(x1)) = (
+        col_fg.iter().position(|&c| c >= min_col),
+        col_fg.iter().rposition(|&c| c >= min_col),
+    ) else {
+        return (0, 0, w, h, false);
+    };
+    let px0 = x0.saturating_sub(2);
+    let py0 = y0.saturating_sub(2);
+    let px1 = (x1 + 2).min(w - 1);
+    let py1 = (y1 + 2).min(h - 1);
+    let tw = px1 - px0 + 1;
+    let th = py1 - py0 + 1;
+    if tw < MIN_TEMPLATE_DIM || th < MIN_TEMPLATE_DIM {
+        return (0, 0, w, h, false);
+    }
+    if tw * 100 >= w * 92 && th * 100 >= h * 92 {
+        return (0, 0, w, h, false);
+    }
+    (px0, py0, tw, th, true)
 }
 
 pub const MAX_TEMPLATE_DIM: usize = 256;
@@ -603,5 +664,20 @@ mod tests {
         let loaded = load_template_from(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!((loaded.w, loaded.h, loaded.pixels), (tmpl.w, tmpl.h, tmpl.pixels));
+    }
+
+    #[test]
+    fn auto_trim_snaps_to_foreground_button() {
+        let (w, h) = (120usize, 80usize);
+        let mut buf = vec![pack_rgb(24, 26, 30); w * h];
+        // Bright 40x24 popup button centered inside loose drag
+        for y in 28..52 {
+            for x in 40..80 {
+                buf[y * w + x] = pack_rgb(230, 180, 40);
+            }
+        }
+        let (x0, y0, tw, th, trimmed) = auto_trim_bounds(&buf, w, h);
+        assert!(trimmed);
+        assert_eq!((x0, y0, tw, th), (38, 26, 44, 28));
     }
 }

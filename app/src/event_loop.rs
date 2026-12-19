@@ -217,6 +217,75 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                     };
                     show_toast(&u, &mut s, msg);
                     sync_all(&u, &e, &s, true);
+                } else if matches!(s.pick_mode, PickMode::ColorArea | PickMode::ColorImage) {
+                    // Hold-and-drag rectangle capture
+                    let down = is_vk_down(0x01);
+                    if !s.pick_armed {
+                        if !down {
+                            s.pick_armed = true;
+                        }
+                    } else if down {
+                        let (px, py) = get_cursor_pos();
+                        if s.color_area_first.is_none() {
+                            s.color_area_first = Some((px, py));
+                            s.color_drag_cur = Some((px, py));
+                            refresh_pick_overlay(&e, &s);
+                        } else if s.color_drag_cur != Some((px, py)) {
+                            s.color_drag_cur = Some((px, py));
+                            refresh_pick_overlay(&e, &s);
+                        }
+                    } else if let Some((x0, y0)) = s.color_area_first.take() {
+                        let (px, py) = s.color_drag_cur.take().unwrap_or_else(get_cursor_pos);
+                        let ax = x0.min(px);
+                        let ay = y0.min(py);
+                        let aw = (px - x0).abs();
+                        let ah = (py - y0).abs();
+                        if s.pick_mode == PickMode::ColorArea {
+                            if aw < 8 || ah < 8 {
+                                show_toast(&u, &mut s, "Drag a bigger area");
+                                refresh_pick_overlay(&e, &s);
+                            } else {
+                                {
+                                    let mut c = e.config.lock().unwrap();
+                                    c.color.area_x = ax;
+                                    c.color.area_y = ay;
+                                    c.color.area_w = aw;
+                                    c.color.area_h = ah;
+                                    c.color.area_picked = true;
+                                    storage::save_config(&c);
+                                }
+                                end_pick(&u, &mut s);
+                                sfx::play(sfx::Sound::Success);
+                                show_toast(&u, &mut s, format!("Area set: {aw}x{ah}"));
+                                sync_all(&u, &e, &s, true);
+                            }
+                        } else if aw < color_scan::MIN_TEMPLATE_DIM as i32
+                            || ah < color_scan::MIN_TEMPLATE_DIM as i32
+                        {
+                            show_toast(&u, &mut s, "Drag a bigger box (min 10x10)");
+                            refresh_pick_overlay(&e, &s);
+                        } else if let Some((tmpl, trimmed)) = s
+                            .color_snapshot
+                            .as_ref()
+                            .and_then(|snap| snap.crop_template_auto_trim(ax, ay, aw, ah))
+                        {
+                            let (tw, th) = (tmpl.w, tmpl.h);
+                            let _ = color_scan::save_template(&tmpl);
+                            *e.color_template.lock().unwrap() = Some(Arc::new(tmpl));
+                            end_pick(&u, &mut s);
+                            sfx::play(sfx::Sound::Success);
+                            let msg = if trimmed {
+                                format!("Snapped to object ({tw}x{th})")
+                            } else {
+                                format!("Captured {tw}x{th} image")
+                            };
+                            show_toast(&u, &mut s, msg);
+                            sync_all(&u, &e, &s, true);
+                        } else {
+                            end_pick(&u, &mut s);
+                            show_toast(&u, &mut s, "Couldn't capture image");
+                        }
+                    }
                 } else {
                     let down = is_vk_down(0x01);
                     if !s.pick_armed {
@@ -303,79 +372,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                     show_toast(&u, &mut s, format!("Picked {hex} at ({px}, {py})"));
                                     sync_all(&u, &e, &s, true);
                                 }
-                                PickMode::ColorArea => {
-                                    if let Some((x0, y0)) = s.color_area_first.take() {
-                                        let ax = x0.min(px);
-                                        let ay = y0.min(py);
-                                        let aw = (px - x0).abs();
-                                        let ah = (py - y0).abs();
-                                        if aw < 8 || ah < 8 {
-                                            s.color_area_first = Some((x0, y0));
-                                            show_toast(&u, &mut s, "Pick a larger area");
-                                        } else {
-                                            {
-                                                let mut c = e.config.lock().unwrap();
-                                                c.color.area_x = ax;
-                                                c.color.area_y = ay;
-                                                c.color.area_w = aw;
-                                                c.color.area_h = ah;
-                                                c.color.area_picked = true;
-                                                storage::save_config(&c);
-                                            }
-                                            end_pick(&u, &mut s);
-                                            sfx::play(sfx::Sound::Success);
-                                            show_toast(
-                                                &u,
-                                                &mut s,
-                                                format!("Area set: {aw}x{ah}"),
-                                            );
-                                            sync_all(&u, &e, &s, true);
-                                        }
-                                    } else {
-                                        s.color_area_first = Some((px, py));
-                                    }
-                                }
-                                PickMode::ColorImage => {
-                                    if let Some((x0, y0)) = s.color_area_first.take() {
-                                        let ax = x0.min(px);
-                                        let ay = y0.min(py);
-                                        let aw = (px - x0).abs();
-                                        let ah = (py - y0).abs();
-                                        if aw < color_scan::MIN_TEMPLATE_DIM as i32
-                                            || ah < color_scan::MIN_TEMPLATE_DIM as i32
-                                        {
-                                            s.color_area_first = Some((x0, y0));
-                                            show_toast(
-                                                &u,
-                                                &mut s,
-                                                "Pick a bigger box (min 10x10)",
-                                            );
-                                        } else if let Some(tmpl) = s
-                                            .color_snapshot
-                                            .as_ref()
-                                            .and_then(|snap| snap.crop_template(ax, ay, aw, ah))
-                                        {
-                                            let (tw, th) = (tmpl.w, tmpl.h);
-                                            let _ = color_scan::save_template(&tmpl);
-                                            *e.color_template.lock().unwrap() =
-                                                Some(Arc::new(tmpl));
-                                            end_pick(&u, &mut s);
-                                            sfx::play(sfx::Sound::Success);
-                                            show_toast(
-                                                &u,
-                                                &mut s,
-                                                format!("Captured {tw}x{th} pattern"),
-                                            );
-                                            sync_all(&u, &e, &s, true);
-                                        } else {
-                                            end_pick(&u, &mut s);
-                                            show_toast(&u, &mut s, "Couldn't capture image");
-                                        }
-                                    } else {
-                                        s.color_area_first = Some((px, py));
-                                    }
-                                }
-                                PickMode::None => {}
+                                PickMode::ColorArea | PickMode::ColorImage | PickMode::None => {}
                             }
                             refresh_pick_overlay(&e, &s);
                         }

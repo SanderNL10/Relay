@@ -88,7 +88,7 @@ impl PickOverlay {
                 return None;
             }
             let o = Self { hwnd, x, y, w, h };
-            o.update("", &[]);
+            o.update("", &[], None);
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             Some(o)
         }
@@ -97,10 +97,15 @@ impl PickOverlay {
     /// Redraws the overlay: corner vignette, one-line banner on the primary monitor,
     /// and a marker per spot (halo, ring, exact center dot, number badge). Shapes are drawn with
     /// anti-aliased distance fields into the premultiplied buffer; GDI only draws text.
-    pub fn update(&self, title: &str, spots: &[(i32, i32)]) {
+    pub fn update(
+        &self,
+        title: &str,
+        spots: &[(i32, i32)],
+        drag_rect: Option<(i32, i32, i32, i32)>,
+    ) {
         let (x, y, w, h) = (self.x, self.y, self.w, self.h);
         let self_hwnd = self.hwnd;
-        render(x, y, w, h, title, spots, |screen, mem| unsafe {
+        render(x, y, w, h, title, spots, drag_rect, |screen, mem| unsafe {
             let dst = POINT { x: x, y: y };
             let size = SIZE { cx: w, cy: h };
             let src = POINT { x: 0, y: 0 };
@@ -126,6 +131,7 @@ fn render(
     h: i32,
     title: &str,
     spots: &[(i32, i32)],
+    drag_rect: Option<(i32, i32, i32, i32)>,
     present: impl FnOnce(HDC, HDC),
 ) {
     unsafe {
@@ -229,6 +235,30 @@ fn render(
             tw.as_ptr(),
             tw.len() as i32,
         );
+
+        // Live drag selection box (used by Find image & Search area)
+        if let Some((dl, dt, dr, db)) = drag_rect {
+            let (l, t, r, b) = (dl - ox, dt - oy, dr - ox, db - oy);
+            if r > l + 1 && b > t + 1 {
+                let drect = (l as f32, t as f32, r as f32, b as f32);
+                let bw_px = scf(2.0);
+                shade(
+                    px,
+                    w,
+                    h,
+                    l - 3,
+                    t - 3,
+                    r + 3,
+                    b + 3,
+                    |x, y| {
+                        let d = sd_round_rect(x, y, drect, scf(3.0));
+                        let fill = cover(d) * 0.12;
+                        let border = cover(d.abs() - bw_px / 2.0);
+                        [(ACCENT, fill.max(border)), (0, 0.0)]
+                    },
+                );
+            }
+        }
 
         // Spot markers. The newest spot carries the accent.
         let (halo, ring_r, ring_w, dot_r, badge_r) =
@@ -382,6 +412,7 @@ mod tests {
             h,
             "3 spots  ·  click to add more, Enter when done",
             &[(520, 420), (900, 600), (1300, 480)],
+            None,
             |_, mem| unsafe {
                 use windows_sys::Win32::Graphics::Gdi::*;
                 let bmp = GetCurrentObject(mem, OBJ_BITMAP as u32);

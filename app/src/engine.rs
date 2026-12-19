@@ -569,31 +569,60 @@ impl Engine {
         self.start_color_worker();
     }
 
+    pub fn resolve_color_macro(
+        color_cfg: &crate::types::ColorConfig,
+        current: &MacroDoc,
+    ) -> Option<MacroDoc> {
+        match color_cfg.macro_target_kind {
+            1 => {
+                if color_cfg.macro_target_name.trim().is_empty() {
+                    None
+                } else {
+                    crate::storage::load_named_macro(&color_cfg.macro_target_name)
+                }
+            }
+            2 => {
+                if color_cfg.macro_target_name.trim().is_empty() {
+                    None
+                } else {
+                    crate::storage::import_macro_from_path(std::path::Path::new(
+                        &color_cfg.macro_target_name,
+                    ))
+                    .ok()
+                }
+            }
+            _ => Some(current.clone()),
+        }
+    }
+
     fn start_color_worker(self: &Arc<Self>) {
-        let (color_cfg, safety, doc, tmpl) = {
+        let (color_cfg, safety, current_doc, tmpl) = {
             let c = self.config.lock().unwrap();
             let d = self.macro_doc.lock().unwrap().clone();
             let t = self.color_template.lock().unwrap().clone();
             (c.color.clone(), c.safety.clone(), d, t)
         };
-        if color_cfg.mode == 2 {
+        if color_cfg.mode == 0 {
             if tmpl.is_none() {
                 return;
             }
             if color_cfg.search_scope == 1 && !color_cfg.area_picked {
                 return;
             }
-        } else {
-            if !color_cfg.color_picked {
-                return;
-            }
-            if color_cfg.mode == 1 && !color_cfg.area_picked {
-                return;
-            }
-        }
-        if color_cfg.action == 1 && doc.steps.iter().all(|s| !s.enabled) {
+        } else if !color_cfg.color_picked {
             return;
         }
+        let doc = if color_cfg.action == 1 {
+            let Some(resolved) = Self::resolve_color_macro(&color_cfg, &current_doc) else {
+                return;
+            };
+            if resolved.steps.iter().all(|s| !s.enabled) {
+                return;
+            }
+            resolved
+        } else {
+            current_doc
+        };
 
         self.stop_flag.store(false, Ordering::SeqCst);
         self.color_hits.store(0, Ordering::Relaxed);
@@ -624,7 +653,7 @@ impl Engine {
                         }
                     }
 
-                    let matched_pos: Option<(i32, i32)> = if color_cfg.mode == 2 {
+                    let matched_pos: Option<(i32, i32)> = if color_cfg.mode == 0 {
                         if let Some(ref t) = tmpl {
                             let (sx, sy, sw, sh) = if color_cfg.search_scope == 1 {
                                 (
@@ -647,35 +676,25 @@ impl Engine {
                         } else {
                             None
                         }
-                    } else if color_cfg.mode == 0 {
-                        if let Some(rgb) = scanner.sample_pixel(color_cfg.spot_x, color_cfg.spot_y) {
-                            eng.last_color_rgb.store(
-                                crate::color_scan::pack_rgb(rgb.0, rgb.1, rgb.2),
-                                Ordering::Relaxed,
-                            );
-                            let is_match = crate::color_scan::colors_match(rgb, target, tol);
-                            let triggered = if color_cfg.watch_when == 1 {
-                                !is_match
-                            } else {
-                                is_match
-                            };
-                            if triggered {
-                                Some((color_cfg.spot_x, color_cfg.spot_y))
-                            } else {
-                                None
-                            }
+                    } else if let Some(rgb) = scanner.sample_pixel(color_cfg.spot_x, color_cfg.spot_y)
+                    {
+                        eng.last_color_rgb.store(
+                            crate::color_scan::pack_rgb(rgb.0, rgb.1, rgb.2),
+                            Ordering::Relaxed,
+                        );
+                        let is_match = crate::color_scan::colors_match(rgb, target, tol);
+                        let triggered = if color_cfg.watch_when == 1 {
+                            !is_match
+                        } else {
+                            is_match
+                        };
+                        if triggered {
+                            Some((color_cfg.spot_x, color_cfg.spot_y))
                         } else {
                             None
                         }
                     } else {
-                        scanner.find_color(
-                            color_cfg.area_x,
-                            color_cfg.area_y,
-                            color_cfg.area_w,
-                            color_cfg.area_h,
-                            target,
-                            tol,
-                        )
+                        None
                     };
 
                     if let Some((hx, hy)) = matched_pos {

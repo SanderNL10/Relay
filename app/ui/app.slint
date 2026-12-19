@@ -225,6 +225,7 @@ export component MainWindow inherits Window {
     in-out property <int> color-tol-preset: 1;
     in-out property <int> color-watch-when: 0;
     in-out property <int> color-action: 0;
+    in-out property <string> color-macro-label: "Current loaded macro";
     in-out property <int> color-button: 0;
     in-out property <int> color-after-match: 0;
     in-out property <string> color-cooldown-text: "300";
@@ -239,6 +240,8 @@ export component MainWindow inherits Window {
     callback set-color-tol(int);
     callback set-color-watch-when(int);
     callback set-color-action(int);
+    callback cycle-color-macro();
+    callback browse-color-macro();
     callback set-color-button(int);
     callback set-color-after-match(int);
     callback set-color-cooldown(string);
@@ -413,7 +416,7 @@ export component MainWindow inherits Window {
                     clicked => { root.active-tab = 1; root.tab-changed(); }
                 }
                 SidebarItem {
-                    label: "Color";
+                    label: "Trigger";
                     icon-kind: 3;
                     active: root.active-tab == 2;
                     clicked => { root.active-tab = 2; root.tab-changed(); }
@@ -650,6 +653,7 @@ export component MainWindow inherits Window {
                 color-tol-preset : root.color-tol-preset;
                 color-watch-when : root.color-watch-when;
                 color-action : root.color-action;
+                color-macro-label : root.color-macro-label;
                 color-button : root.color-button;
                 color-after-match : root.color-after-match;
                 color-cooldown-text <=> root.color-cooldown-text;
@@ -665,6 +669,8 @@ export component MainWindow inherits Window {
                 set-color-tol(a0) => { root.set-color-tol(a0); }
                 set-color-watch-when(a0) => { root.set-color-watch-when(a0); }
                 set-color-action(a0) => { root.set-color-action(a0); }
+                cycle-color-macro() => { root.cycle-color-macro(); }
+                browse-color-macro() => { root.browse-color-macro(); }
                 set-color-button(a0) => { root.set-color-button(a0); }
                 set-color-after-match(a0) => { root.set-color-after-match(a0); }
                 set-color-cooldown(a0) => { root.set-color-cooldown(a0); }

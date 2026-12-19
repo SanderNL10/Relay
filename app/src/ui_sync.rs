@@ -18,7 +18,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     ui.set_windows_app_registered(cfg.safety.windows_app_registered);
     // Color Trigger sync
     let col = &cfg.color;
-    ui.set_color_mode(col.mode.min(2) as i32);
+    ui.set_color_mode(col.mode.min(1) as i32);
     ui.set_color_search_scope(col.search_scope.min(1) as i32);
     if let Ok(tmpl_guard) = eng.color_template.lock() {
         if let Some(ref tmpl) = *tmpl_guard {
@@ -61,7 +61,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         if col.color_picked {
             format!("Spot ({}, {})", col.spot_x, col.spot_y)
         } else {
-            "Click Pick color to choose a spot".to_string()
+            "Click Pick spot to choose a spot".to_string()
         }
         .into(),
     );
@@ -76,6 +76,18 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     ui.set_color_tol_preset(col.tolerance_preset.min(2) as i32);
     ui.set_color_watch_when(col.watch_when.min(1) as i32);
     ui.set_color_action(col.action.min(1) as i32);
+    let macro_label = match col.macro_target_kind {
+        1 if !col.macro_target_name.trim().is_empty() => format!("Saved: {}", col.macro_target_name),
+        2 if !col.macro_target_name.trim().is_empty() => {
+            let fname = std::path::Path::new(&col.macro_target_name)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&col.macro_target_name);
+            format!("File: {fname}")
+        }
+        _ => "Current loaded macro".to_string(),
+    };
+    ui.set_color_macro_label(macro_label.into());
     ui.set_color_button(col.button.min(2) as i32);
     ui.set_color_after_match(if col.stop_after_match { 1 } else { 0 });
     if update_text_fields {
@@ -554,9 +566,9 @@ pub(crate) fn pick_overlay_content(e: &Engine, mode: PickMode, placed: usize) ->
             vec![],
         ),
         PickMode::MacroClick => ("Click to add click steps".into(), vec![]),
-        PickMode::ColorSpot => ("Click any color on screen. Esc to cancel".into(), vec![]),
-        PickMode::ColorArea => ("Click two opposite corners to set search area. Esc to cancel".into(), vec![]),
-        PickMode::ColorImage => ("Click one corner of the popup or button. Esc to cancel".into(), vec![]),
+        PickMode::ColorSpot => ("Click a spot on screen to watch. Esc to cancel".into(), vec![]),
+        PickMode::ColorArea => ("Hold and drag a box for the search area. Esc to cancel".into(), vec![]),
+        PickMode::ColorImage => ("Hold and drag a box around the button or popup. Esc to cancel".into(), vec![]),
         _ => ("Click the new spot. Esc to cancel".into(), vec![]),
     }
 }
@@ -583,6 +595,7 @@ pub(crate) fn start_pick(u: &MainWindow, e: &Engine, s: &mut UiState, mode: Pick
     s.pick_r_armed = false;
     s.pick_placed = 0;
     s.color_area_first = None;
+    s.color_drag_cur = None;
     s.pick_minimized = true;
     u.window().set_minimized(true);
     if mode == PickMode::ColorSpot || mode == PickMode::ColorImage {
@@ -598,14 +611,17 @@ pub(crate) fn start_pick(u: &MainWindow, e: &Engine, s: &mut UiState, mode: Pick
 
 pub(crate) fn refresh_pick_overlay(e: &Engine, s: &UiState) {
     if let Some(o) = &s.pick_overlay {
-        let (mut title, mut spots) = pick_overlay_content(e, s.pick_mode, s.pick_placed);
+        let (mut title, spots) = pick_overlay_content(e, s.pick_mode, s.pick_placed);
+        let mut drag_rect = None;
         if matches!(s.pick_mode, PickMode::ColorArea | PickMode::ColorImage) {
-            if let Some(pt) = s.color_area_first {
-                title = "Now click the opposite corner. Esc to cancel".into();
-                spots = vec![pt];
+            if let (Some((x0, y0)), Some((x1, y1))) = (s.color_area_first, s.color_drag_cur) {
+                let (l, t, r, b) = (x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1));
+                let (w, h) = (r - l, b - t);
+                title = format!("{w}×{h}  ·  release to capture, Esc to cancel");
+                drag_rect = Some((l, t, r, b));
             }
         }
-        o.update(&title, &spots);
+        o.update(&title, &spots, drag_rect);
     }
 }
 
@@ -615,6 +631,7 @@ pub(crate) fn end_pick(u: &MainWindow, s: &mut UiState) {
     s.pick_r_armed = false;
     s.pick_overlay = None;
     s.color_area_first = None;
+    s.color_drag_cur = None;
     if s.color_snapshot.take().is_some() {
         trim_working_set();
     }

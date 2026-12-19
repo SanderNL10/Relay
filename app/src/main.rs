@@ -78,6 +78,7 @@ pub(crate) struct UiState {
     pub(crate) pick_overlay: Option<overlay::PickOverlay>,
     pub(crate) color_snapshot: Option<color_scan::ScreenSnapshot>,
     pub(crate) color_area_first: Option<(i32, i32)>,
+    pub(crate) color_drag_cur: Option<(i32, i32)>,
     pub(crate) hud: Option<FloatingBarWindow>,
     pub(crate) test_pad_clicks: u32,
     pub(crate) test_pad_times: std::collections::VecDeque<Instant>,
@@ -131,6 +132,7 @@ impl UiState {
             pick_overlay: None,
             color_snapshot: None,
             color_area_first: None,
+            color_drag_cur: None,
             hud: None,
             test_pad_clicks: 0,
             test_pad_times: std::collections::VecDeque::with_capacity(64),
@@ -252,36 +254,17 @@ fn main() {
         let tr = tray.clone();
         ui.on_window_close(move || {
             let to_tray = e.config.lock().unwrap().safety.minimize_to_tray;
-            let fx_on = uw.upgrade().map(|u| u.global::<Fx>().get_on()).unwrap_or(false);
-            let delay = if fx_on {
-                if let Some(u) = uw.upgrade() {
-                    u.set_win_reveal(0.0);
-                }
-                Duration::from_millis(220)
+            if let Some(u) = uw.upgrade() {
+                let _ = u.hide();
+            }
+            if to_tray {
+                trim_working_set();
             } else {
-                Duration::from_millis(0)
-            };
-            let uw2 = uw.clone();
-            let st2 = st.clone();
-            let tr2 = tr.clone();
-            let finish_close = move || {
-                if to_tray {
-                    if let Some(u) = uw2.upgrade() {
-                        let _ = u.hide();
-                        trim_working_set();
-                    }
-                } else {
-                    if let Some(h) = st2.borrow().hud.as_ref() {
-                        let _ = h.hide();
-                    }
-                    tr2.shutdown();
-                    let _ = slint::quit_event_loop();
+                if let Some(h) = st.borrow().hud.as_ref() {
+                    let _ = h.hide();
                 }
-            };
-            if delay.is_zero() {
-                finish_close();
-            } else {
-                Timer::single_shot(delay, finish_close);
+                tr.shutdown();
+                let _ = slint::quit_event_loop();
             }
         });
     }
