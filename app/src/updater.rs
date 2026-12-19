@@ -91,7 +91,7 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry(ChangeKind::New, "Color Trigger & Finder", "Watch a spot or scan an area for an RGB color, then click or run a macro (F9)"),
+            entry(ChangeKind::New, "Color & Visual Pattern Trigger", "Watch a spot, find a color, or capture any popup/button image to find anywhere on screen and click or run a macro (F9)"),
             entry(ChangeKind::New, "Macro Export & Import", "Save macros to .json files with the Windows file picker and import shared macros safely"),
             entry(ChangeKind::New, "Random wait ranges & repeat", "Wait steps support min-max ms ranges and Times is always visible in the step editor"),
             entry(ChangeKind::New, "Uncapped CPS & Max preset", "Enter any CPS, sub-ms interval, or pick Max (0 ms) for hardware speed"),

@@ -18,7 +18,26 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     ui.set_windows_app_registered(cfg.safety.windows_app_registered);
     // Color Trigger sync
     let col = &cfg.color;
-    ui.set_color_mode(col.mode.min(1) as i32);
+    ui.set_color_mode(col.mode.min(2) as i32);
+    ui.set_color_search_scope(col.search_scope.min(1) as i32);
+    if let Ok(tmpl_guard) = eng.color_template.lock() {
+        if let Some(ref tmpl) = *tmpl_guard {
+            ui.set_color_image_captured(true);
+            ui.set_color_image_text(format!("Captured {}×{}", tmpl.w, tmpl.h).into());
+            ui.set_color_image_sub("Clicks center on match".into());
+            let rgba = tmpl.to_rgba8();
+            let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                &rgba,
+                tmpl.w as u32,
+                tmpl.h as u32,
+            );
+            ui.set_color_image_preview(slint::Image::from_rgba8(buf));
+        } else {
+            ui.set_color_image_captured(false);
+            ui.set_color_image_text("No image captured".into());
+            ui.set_color_image_sub("Capture any button or popup".into());
+        }
+    }
     ui.set_color_target_swatch(slint::Color::from_rgb_u8(
         col.target_r,
         col.target_g,
@@ -537,6 +556,7 @@ pub(crate) fn pick_overlay_content(e: &Engine, mode: PickMode, placed: usize) ->
         PickMode::MacroClick => ("Click to add click steps".into(), vec![]),
         PickMode::ColorSpot => ("Click any color on screen. Esc to cancel".into(), vec![]),
         PickMode::ColorArea => ("Click two opposite corners to set search area. Esc to cancel".into(), vec![]),
+        PickMode::ColorImage => ("Click one corner of the popup or button. Esc to cancel".into(), vec![]),
         _ => ("Click the new spot. Esc to cancel".into(), vec![]),
     }
 }
@@ -565,7 +585,7 @@ pub(crate) fn start_pick(u: &MainWindow, e: &Engine, s: &mut UiState, mode: Pick
     s.color_area_first = None;
     s.pick_minimized = true;
     u.window().set_minimized(true);
-    if mode == PickMode::ColorSpot {
+    if mode == PickMode::ColorSpot || mode == PickMode::ColorImage {
         // Capture clean virtual screen BEFORE showing the dimmed overlay.
         std::thread::sleep(Duration::from_millis(80));
         s.color_snapshot = crate::color_scan::ScreenSnapshot::capture();
@@ -579,7 +599,7 @@ pub(crate) fn start_pick(u: &MainWindow, e: &Engine, s: &mut UiState, mode: Pick
 pub(crate) fn refresh_pick_overlay(e: &Engine, s: &UiState) {
     if let Some(o) = &s.pick_overlay {
         let (mut title, mut spots) = pick_overlay_content(e, s.pick_mode, s.pick_placed);
-        if s.pick_mode == PickMode::ColorArea {
+        if matches!(s.pick_mode, PickMode::ColorArea | PickMode::ColorImage) {
             if let Some(pt) = s.color_area_first {
                 title = "Now click the opposite corner. Esc to cancel".into();
                 spots = vec![pt];

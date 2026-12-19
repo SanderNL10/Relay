@@ -51,6 +51,7 @@ pub struct Engine {
     pub countdown_sec: Arc<AtomicU32>,
     pub last_color_rgb: Arc<AtomicU32>,
     pub color_hits: Arc<AtomicU64>,
+    pub color_template: Arc<Mutex<Option<Arc<crate::color_scan::ImageTemplate>>>>,
     #[allow(dead_code)]
     pub self_hwnd: Arc<AtomicIsize>,
     pub dirty_ui: Arc<AtomicBool>,
@@ -73,6 +74,9 @@ impl Engine {
             countdown_sec: Arc::new(AtomicU32::new(0)),
             last_color_rgb: Arc::new(AtomicU32::new(0)),
             color_hits: Arc::new(AtomicU64::new(0)),
+            color_template: Arc::new(Mutex::new(
+                crate::color_scan::load_template().map(Arc::new),
+            )),
             self_hwnd: Arc::new(AtomicIsize::new(0)),
             dirty_ui: Arc::new(AtomicBool::new(false)),
             suppress_hotkeys: Arc::new(AtomicBool::new(false)),
@@ -566,16 +570,26 @@ impl Engine {
     }
 
     fn start_color_worker(self: &Arc<Self>) {
-        let (color_cfg, safety, doc) = {
+        let (color_cfg, safety, doc, tmpl) = {
             let c = self.config.lock().unwrap();
             let d = self.macro_doc.lock().unwrap().clone();
-            (c.color.clone(), c.safety.clone(), d)
+            let t = self.color_template.lock().unwrap().clone();
+            (c.color.clone(), c.safety.clone(), d, t)
         };
-        if !color_cfg.color_picked {
-            return;
-        }
-        if color_cfg.mode == 1 && !color_cfg.area_picked {
-            return;
+        if color_cfg.mode == 2 {
+            if tmpl.is_none() {
+                return;
+            }
+            if color_cfg.search_scope == 1 && !color_cfg.area_picked {
+                return;
+            }
+        } else {
+            if !color_cfg.color_picked {
+                return;
+            }
+            if color_cfg.mode == 1 && !color_cfg.area_picked {
+                return;
+            }
         }
         if color_cfg.action == 1 && doc.steps.iter().all(|s| !s.enabled) {
             return;
@@ -610,7 +624,30 @@ impl Engine {
                         }
                     }
 
-                    let matched_pos: Option<(i32, i32)> = if color_cfg.mode == 0 {
+                    let matched_pos: Option<(i32, i32)> = if color_cfg.mode == 2 {
+                        if let Some(ref t) = tmpl {
+                            let (sx, sy, sw, sh) = if color_cfg.search_scope == 1 {
+                                (
+                                    color_cfg.area_x,
+                                    color_cfg.area_y,
+                                    color_cfg.area_w,
+                                    color_cfg.area_h,
+                                )
+                            } else {
+                                crate::color_scan::virtual_screen_bounds()
+                            };
+                            scanner.find_template(
+                                sx,
+                                sy,
+                                sw,
+                                sh,
+                                t,
+                                color_cfg.template_tolerance_value(),
+                            )
+                        } else {
+                            None
+                        }
+                    } else if color_cfg.mode == 0 {
                         if let Some(rgb) = scanner.sample_pixel(color_cfg.spot_x, color_cfg.spot_y) {
                             eng.last_color_rgb.store(
                                 crate::color_scan::pack_rgb(rgb.0, rgb.1, rgb.2),

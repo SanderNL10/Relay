@@ -335,6 +335,46 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                         s.color_area_first = Some((px, py));
                                     }
                                 }
+                                PickMode::ColorImage => {
+                                    if let Some((x0, y0)) = s.color_area_first.take() {
+                                        let ax = x0.min(px);
+                                        let ay = y0.min(py);
+                                        let aw = (px - x0).abs();
+                                        let ah = (py - y0).abs();
+                                        if aw < color_scan::MIN_TEMPLATE_DIM as i32
+                                            || ah < color_scan::MIN_TEMPLATE_DIM as i32
+                                        {
+                                            s.color_area_first = Some((x0, y0));
+                                            show_toast(
+                                                &u,
+                                                &mut s,
+                                                "Pick a bigger box (min 10x10)",
+                                            );
+                                        } else if let Some(tmpl) = s
+                                            .color_snapshot
+                                            .as_ref()
+                                            .and_then(|snap| snap.crop_template(ax, ay, aw, ah))
+                                        {
+                                            let (tw, th) = (tmpl.w, tmpl.h);
+                                            let _ = color_scan::save_template(&tmpl);
+                                            *e.color_template.lock().unwrap() =
+                                                Some(Arc::new(tmpl));
+                                            end_pick(&u, &mut s);
+                                            sfx::play(sfx::Sound::Success);
+                                            show_toast(
+                                                &u,
+                                                &mut s,
+                                                format!("Captured {tw}x{th} pattern"),
+                                            );
+                                            sync_all(&u, &e, &s, true);
+                                        } else {
+                                            end_pick(&u, &mut s);
+                                            show_toast(&u, &mut s, "Couldn't capture image");
+                                        }
+                                    } else {
+                                        s.color_area_first = Some((px, py));
+                                    }
+                                }
                                 PickMode::None => {}
                             }
                             refresh_pick_overlay(&e, &s);

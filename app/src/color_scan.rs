@@ -186,6 +186,39 @@ impl PixelScanner {
         }
         None
     }
+
+    /// Scans `(x, y, w, h)` for `tmpl` using sparse high-contrast anchor matching,
+    /// skipping any candidate overlapping Relay's own window. Returns screen center `(cx, cy)`.
+    pub fn find_template(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        tmpl: &ImageTemplate,
+        tol: u8,
+    ) -> Option<(i32, i32)> {
+        let (vx, vy, vw, vh) = virtual_screen_bounds();
+        let x0 = x.clamp(vx, vx + vw - 1);
+        let y0 = y.clamp(vy, vy + vh - 1);
+        let x1 = (x + w).clamp(x0 + 1, vx + vw);
+        let y1 = (y + h).clamp(y0 + 1, vy + vh);
+        let cw = (x1 - x0).min(3840);
+        let ch = (y1 - y0).min(2160);
+        let area = (cw as i64) * (ch as i64);
+        let step = if area > 640_000 { 2 } else { 1 };
+        let buf = self.capture(x0, y0, cw, ch)?;
+        let tw = tmpl.w as i32;
+        let th = tmpl.h as i32;
+        let is_self = |rx: i32, ry: i32| {
+            let cx = rx + tw / 2;
+            let cy = ry + th / 2;
+            crate::win32_input::is_point_in_own_window(cx, cy)
+                || crate::win32_input::is_point_in_own_window(rx, ry)
+                || crate::win32_input::is_point_in_own_window(rx + tw - 1, ry + th - 1)
+        };
+        find_template_in_buffer(buf, cw as usize, ch as usize, x0, y0, tmpl, tol, step, is_self)
+    }
 }
 
 impl Drop for PixelScanner {
@@ -236,6 +269,277 @@ impl ScreenSnapshot {
         let y = (sy - self.vy).clamp(0, self.h - 1) as usize;
         unpack_rgb(self.pixels[y * self.w as usize + x])
     }
+
+    pub fn crop_template(&self, sx: i32, sy: i32, sw: i32, sh: i32) -> Option<ImageTemplate> {
+        let x0 = (sx - self.vx).clamp(0, self.w - 1);
+        let y0 = (sy - self.vy).clamp(0, self.h - 1);
+        let x1 = (sx + sw - self.vx).clamp(x0, self.w);
+        let y1 = (sy + sh - self.vy).clamp(y0, self.h);
+        let cw = ((x1 - x0) as usize).min(MAX_TEMPLATE_DIM);
+        let ch = ((y1 - y0) as usize).min(MAX_TEMPLATE_DIM);
+        if cw < MIN_TEMPLATE_DIM || ch < MIN_TEMPLATE_DIM {
+            return None;
+        }
+        let mut pixels = Vec::with_capacity(cw * ch);
+        let stride = self.w as usize;
+        for yy in 0..ch {
+            let row = (y0 as usize + yy) * stride + x0 as usize;
+            pixels.extend_from_slice(&self.pixels[row..row + cw]);
+        }
+        ImageTemplate::from_pixels(cw, ch, pixels)
+    }
+}
+
+pub const MAX_TEMPLATE_DIM: usize = 256;
+pub const MIN_TEMPLATE_DIM: usize = 10;
+const MAX_ANCHORS: usize = 32;
+const FAST_REJECT_ANCHORS: usize = 3;
+const MATCH_PCT: usize = 85;
+const TEMPLATE_FILENAME: &str = "color_template.bin";
+const MAX_TEMPLATE_BYTES: u64 = 8 + (MAX_TEMPLATE_DIM * MAX_TEMPLATE_DIM * 4) as u64;
+
+#[derive(Clone, Debug)]
+pub struct ImageTemplate {
+    pub w: usize,
+    pub h: usize,
+    pub pixels: Vec<u32>,
+    pub anchors: Vec<(usize, usize, (u8, u8, u8))>,
+}
+
+impl ImageTemplate {
+    pub fn from_pixels(w: usize, h: usize, pixels: Vec<u32>) -> Option<Self> {
+        if w == 0 || h == 0 || w > MAX_TEMPLATE_DIM || h > MAX_TEMPLATE_DIM || pixels.len() != w * h
+        {
+            return None;
+        }
+        let anchors = build_anchors(w, h, &pixels);
+        Some(Self {
+            w,
+            h,
+            pixels,
+            anchors,
+        })
+    }
+
+    pub fn to_rgba8(&self) -> Vec<u8> {
+        let mut rgba = Vec::with_capacity(self.pixels.len() * 4);
+        for &px in &self.pixels {
+            let (r, g, b) = unpack_rgb(px);
+            rgba.extend_from_slice(&[r, g, b, 255]);
+        }
+        rgba
+    }
+}
+
+fn channel_max_diff(a: (u8, u8, u8), b: (u8, u8, u8)) -> u8 {
+    a.0.abs_diff(b.0).max(a.1.abs_diff(b.1)).max(a.2.abs_diff(b.2))
+}
+
+fn l1_diff(a: (u8, u8, u8), b: (u8, u8, u8)) -> u32 {
+    a.0.abs_diff(b.0) as u32 + a.1.abs_diff(b.1) as u32 + a.2.abs_diff(b.2) as u32
+}
+
+fn build_anchors(w: usize, h: usize, pixels: &[u32]) -> Vec<(usize, usize, (u8, u8, u8))> {
+    if w * h <= MAX_ANCHORS {
+        return (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y, unpack_rgb(pixels[y * w + x]))))
+            .collect();
+    }
+    let cols = ((MAX_ANCHORS as f64 * w as f64 / h as f64).sqrt().round() as usize)
+        .clamp(1, w.min(8));
+    let rows = ((MAX_ANCHORS + cols - 1) / cols).clamp(1, h.min(8));
+
+    let mut cands: Vec<(usize, usize, (u8, u8, u8), u32)> = Vec::with_capacity(cols * rows);
+    for gy in 0..rows {
+        let y0 = gy * h / rows;
+        let y1 = ((gy + 1) * h / rows).max(y0 + 1).min(h);
+        let cy = (y0 + y1) / 2;
+        for gx in 0..cols {
+            let x0 = gx * w / cols;
+            let x1 = ((gx + 1) * w / cols).max(x0 + 1).min(w);
+            let cx = (x0 + x1) / 2;
+            let mut best = (cx, cy, unpack_rgb(pixels[cy * w + cx]), 0u32, usize::MAX);
+            for y in y0..y1 {
+                let ym = y.saturating_sub(1);
+                let yp = (y + 1).min(h - 1);
+                for x in x0..x1 {
+                    let xm = x.saturating_sub(1);
+                    let xp = (x + 1).min(w - 1);
+                    let rgb = unpack_rgb(pixels[y * w + x]);
+                    let score = l1_diff(rgb, unpack_rgb(pixels[y * w + xm]))
+                        + l1_diff(rgb, unpack_rgb(pixels[y * w + xp]))
+                        + l1_diff(rgb, unpack_rgb(pixels[ym * w + x]))
+                        + l1_diff(rgb, unpack_rgb(pixels[yp * w + x]));
+                    let dist = x.abs_diff(cx) + y.abs_diff(cy);
+                    if score > best.3 || (score == best.3 && dist < best.4) {
+                        best = (x, y, rgb, score, dist);
+                    }
+                }
+            }
+            cands.push((best.0, best.1, best.2, best.3));
+        }
+    }
+
+    // Sort by contrast descending, then promote 3 maximally distinct anchors to front for fast reject.
+    cands.sort_by(|a, b| b.3.cmp(&a.3));
+    let mut out: Vec<(usize, usize, (u8, u8, u8))> = Vec::with_capacity(MAX_ANCHORS);
+    if cands.is_empty() {
+        return out;
+    }
+    let first = cands.remove(0);
+    out.push((first.0, first.1, first.2));
+
+    for _ in 1..FAST_REJECT_ANCHORS {
+        if cands.is_empty() {
+            break;
+        }
+        let pick_idx = cands
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, c)| {
+                let distinct = out
+                    .iter()
+                    .all(|a| channel_max_diff(c.2, a.2) >= 24) as u32;
+                let min_d2 = out
+                    .iter()
+                    .map(|a| {
+                        let dx = c.0 as isize - a.0 as isize;
+                        let dy = c.1 as isize - a.1 as isize;
+                        (dx * dx + dy * dy) as usize
+                    })
+                    .min()
+                    .unwrap_or(0);
+                (distinct, c.3, min_d2)
+            })
+            .map(|(i, _)| i)
+            .unwrap_or(0);
+        let chosen = cands.remove(pick_idx);
+        out.push((chosen.0, chosen.1, chosen.2));
+    }
+    for c in cands.into_iter().take(MAX_ANCHORS - out.len()) {
+        out.push((c.0, c.1, c.2));
+    }
+    out
+}
+
+pub fn find_template_in_buffer<F>(
+    buf: &[u32],
+    bw: usize,
+    bh: usize,
+    origin_x: i32,
+    origin_y: i32,
+    tmpl: &ImageTemplate,
+    tol: u8,
+    step: usize,
+    mut is_excluded: F,
+) -> Option<(i32, i32)>
+where
+    F: FnMut(i32, i32) -> bool,
+{
+    if tmpl.w == 0
+        || tmpl.h == 0
+        || tmpl.anchors.is_empty()
+        || bw < tmpl.w
+        || bh < tmpl.h
+        || buf.len() < bw * bh
+    {
+        return None;
+    }
+    let n = tmpl.anchors.len().min(MAX_ANCHORS);
+    let mut off = [(0usize, (0u8, 0u8, 0u8)); MAX_ANCHORS];
+    for (i, &(dx, dy, rgb)) in tmpl.anchors.iter().take(n).enumerate() {
+        off[i] = (dy * bw + dx, rgb);
+    }
+    let fast = n.min(FAST_REJECT_ANCHORS);
+    let min_matches = (n * MATCH_PCT + 99) / 100;
+    let max_misses = n - min_matches;
+    let max_x = bw - tmpl.w;
+    let max_y = bh - tmpl.h;
+    let step = step.max(1);
+    let half_w = (tmpl.w / 2) as i32;
+    let half_h = (tmpl.h / 2) as i32;
+
+    let mut y = 0;
+    while y <= max_y {
+        let row = y * bw;
+        let mut x = 0;
+        while x <= max_x {
+            let base = row + x;
+            let mut fast_ok = true;
+            for &(o, rgb) in &off[..fast] {
+                if !colors_match(unpack_rgb(buf[base + o]), rgb, tol) {
+                    fast_ok = false;
+                    break;
+                }
+            }
+            if fast_ok {
+                let mut misses = 0usize;
+                for &(o, rgb) in &off[fast..n] {
+                    if !colors_match(unpack_rgb(buf[base + o]), rgb, tol) {
+                        misses += 1;
+                        if misses > max_misses {
+                            break;
+                        }
+                    }
+                }
+                if misses <= max_misses {
+                    let rx = origin_x + x as i32;
+                    let ry = origin_y + y as i32;
+                    if !is_excluded(rx, ry) {
+                        return Some((rx + half_w, ry + half_h));
+                    }
+                }
+            }
+            x += step;
+        }
+        y += step;
+    }
+    None
+}
+
+pub fn template_path() -> std::path::PathBuf {
+    crate::storage::data_dir().join(TEMPLATE_FILENAME)
+}
+
+pub fn save_template_to(path: &std::path::Path, tmpl: &ImageTemplate) -> Result<(), String> {
+    let mut out = Vec::with_capacity(8 + tmpl.pixels.len() * 4);
+    out.extend_from_slice(&(tmpl.w as u32).to_le_bytes());
+    out.extend_from_slice(&(tmpl.h as u32).to_le_bytes());
+    for &px in &tmpl.pixels {
+        out.extend_from_slice(&px.to_le_bytes());
+    }
+    std::fs::write(path, out).map_err(|e| format!("Couldn't save template: {e}"))
+}
+
+pub fn save_template(tmpl: &ImageTemplate) -> Result<(), String> {
+    save_template_to(&template_path(), tmpl)
+}
+
+pub fn load_template_from(path: &std::path::Path) -> Option<ImageTemplate> {
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.len() < 8 || meta.len() > MAX_TEMPLATE_BYTES {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let w = u32::from_le_bytes(bytes[0..4].try_into().ok()?) as usize;
+    let h = u32::from_le_bytes(bytes[4..8].try_into().ok()?) as usize;
+    if !(1..=MAX_TEMPLATE_DIM).contains(&w) || !(1..=MAX_TEMPLATE_DIM).contains(&h) {
+        return None;
+    }
+    let count = w.checked_mul(h)?;
+    let expected = 8usize.checked_add(count.checked_mul(4)?)?;
+    if bytes.len() != expected {
+        return None;
+    }
+    let pixels: Vec<u32> = bytes[8..]
+        .chunks_exact(4)
+        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    ImageTemplate::from_pixels(w, h, pixels)
+}
+
+pub fn load_template() -> Option<ImageTemplate> {
+    load_template_from(&template_path())
 }
 
 #[cfg(test)]
@@ -250,5 +554,54 @@ mod tests {
         assert!(!colors_match((100, 150, 200), (119, 150, 200), 18));
         assert_eq!(format_hex(52, 211, 153), "#34D399");
         assert_eq!(unpack_rgb(pack_rgb(12, 34, 56)), (12, 34, 56));
+    }
+
+    #[test]
+    fn find_template_matches_center_skips_excluded_and_respects_tolerance() {
+        let tw = 40usize;
+        let th = 24usize;
+        let mut tpx = vec![pack_rgb(30, 30, 35); tw * th];
+        for y in 4..20 {
+            for x in 6..34 {
+                tpx[y * tw + x] = pack_rgb(
+                    (50 + (x * 5) as u8).min(240),
+                    (200 - (y * 6) as u8).max(20),
+                    90,
+                );
+            }
+        }
+        let tmpl = ImageTemplate::from_pixels(tw, th, tpx.clone()).unwrap();
+        assert_eq!(tmpl.anchors.len(), 32);
+
+        let bw = 200usize;
+        let bh = 120usize;
+        let mut buf = vec![pack_rgb(15, 15, 18); bw * bh];
+        // Copy #1 at (20, 20) — will be excluded (simulating Relay's own preview)
+        // Copy #2 at (100, 60) with +12 color shift — should be found!
+        for y in 0..th {
+            for x in 0..tw {
+                buf[(20 + y) * bw + (20 + x)] = tpx[y * tw + x];
+                let (r, g, b) = unpack_rgb(tpx[y * tw + x]);
+                buf[(60 + y) * bw + (100 + x)] =
+                    pack_rgb(r.saturating_add(12), g.saturating_add(12), b.saturating_add(12));
+            }
+        }
+        let hit = find_template_in_buffer(&buf, bw, bh, 0, 0, &tmpl, 20, 2, |rx, ry| {
+            rx < 70 && ry < 50
+        });
+        assert_eq!(hit, Some((100 + 20, 60 + 12)));
+
+        // Exact tolerance (6) should reject the +12 shifted copy
+        let miss = find_template_in_buffer(&buf, bw, bh, 0, 0, &tmpl, 6, 2, |rx, ry| {
+            rx < 70 && ry < 50
+        });
+        assert_eq!(miss, None);
+
+        // Binary persistence round-trip
+        let path = std::env::temp_dir().join("relay_tmpl_test.bin");
+        save_template_to(&path, &tmpl).unwrap();
+        let loaded = load_template_from(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!((loaded.w, loaded.h, loaded.pixels), (tmpl.w, tmpl.h, tmpl.pixels));
     }
 }

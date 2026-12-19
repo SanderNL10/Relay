@@ -217,6 +217,11 @@ export component MainWindow inherits Window {
     in-out property <string> color-hex-text: "No color picked";
     in-out property <string> color-spot-text: "Click Pick color to choose a spot";
     in-out property <string> color-area-text: "No area picked";
+    in-out property <bool> color-image-captured: false;
+    in-out property <image> color-image-preview;
+    in-out property <string> color-image-text: "No image captured";
+    in-out property <string> color-image-sub: "Capture any button or popup";
+    in-out property <int> color-search-scope: 0;
     in-out property <int> color-tol-preset: 1;
     in-out property <int> color-watch-when: 0;
     in-out property <int> color-action: 0;
@@ -229,6 +234,8 @@ export component MainWindow inherits Window {
     callback set-color-mode(int);
     callback pick-color-spot();
     callback pick-color-area();
+    callback capture-color-image();
+    callback set-color-search-scope(int);
     callback set-color-tol(int);
     callback set-color-watch-when(int);
     callback set-color-action(int);
@@ -635,6 +642,11 @@ export component MainWindow inherits Window {
                 color-hex-text : root.color-hex-text;
                 color-spot-text : root.color-spot-text;
                 color-area-text : root.color-area-text;
+                color-image-captured : root.color-image-captured;
+                color-image-preview : root.color-image-preview;
+                color-image-text : root.color-image-text;
+                color-image-sub : root.color-image-sub;
+                color-search-scope : root.color-search-scope;
                 color-tol-preset : root.color-tol-preset;
                 color-watch-when : root.color-watch-when;
                 color-action : root.color-action;
@@ -648,6 +660,8 @@ export component MainWindow inherits Window {
                 set-color-mode(a0) => { root.set-color-mode(a0); }
                 pick-color-spot() => { root.pick-color-spot(); }
                 pick-color-area() => { root.pick-color-area(); }
+                capture-color-image() => { root.capture-color-image(); }
+                set-color-search-scope(a0) => { root.set-color-search-scope(a0); }
                 set-color-tol(a0) => { root.set-color-tol(a0); }
                 set-color-watch-when(a0) => { root.set-color-watch-when(a0); }
                 set-color-action(a0) => { root.set-color-action(a0); }

@@ -54,6 +54,7 @@ pub(crate) enum PickMode {
     EditStepClick,
     ColorSpot,
     ColorArea,
+    ColorImage,
 }
 
 pub(crate) struct UiState {

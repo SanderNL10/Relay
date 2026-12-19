@@ -267,8 +267,10 @@ impl Default for HotkeysConfig {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ColorConfig {
-    /// 0 = Watch spot, 1 = Find & click color in area
+    /// 0 = Watch spot, 1 = Find color in area, 2 = Find image pattern
     pub mode: u8,
+    /// Find image mode: 0 = Full screen, 1 = Area
+    pub search_scope: u8,
     pub target_r: u8,
     pub target_g: u8,
     pub target_b: u8,
@@ -296,6 +298,7 @@ impl Default for ColorConfig {
     fn default() -> Self {
         Self {
             mode: 0,
+            search_scope: 0,
             target_r: 52,
             target_g: 211,
             target_b: 153,
@@ -324,6 +327,14 @@ impl ColorConfig {
             0 => 0,
             2 => 42,
             _ => 18,
+        }
+    }
+
+    pub fn template_tolerance_value(&self) -> u8 {
+        match self.tolerance_preset {
+            0 => 6,
+            2 => 42,
+            _ => 20,
         }
     }
 }

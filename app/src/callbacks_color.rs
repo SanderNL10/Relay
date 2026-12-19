@@ -9,7 +9,35 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
-                c.color.mode = m.clamp(0, 1) as u8;
+                c.color.mode = m.clamp(0, 2) as u8;
+                storage::save_config(&c);
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_all(&u, &e, &st.borrow(), false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_capture_color_image(move || {
+            sfx::play(sfx::Sound::Tap);
+            let mut s = st.borrow_mut();
+            if let Some(u) = uw.upgrade() {
+                start_pick(&u, &e, &mut s, PickMode::ColorImage);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_set_color_search_scope(move |scope| {
+            sfx::play(sfx::Sound::Tap);
+            {
+                let mut c = e.config.lock().unwrap();
+                c.color.search_scope = scope.clamp(0, 1) as u8;
                 storage::save_config(&c);
             }
             if let Some(u) = uw.upgrade() {
@@ -140,28 +168,46 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 e.stop_all();
                 return;
             }
-            let (picked, mode, area_picked, action, has_steps) = {
+            let (picked, mode, area_picked, search_scope, action, has_steps, has_tmpl) = {
                 let c = e.config.lock().unwrap();
                 let d = e.macro_doc.lock().unwrap();
+                let t = e.color_template.lock().unwrap();
                 (
                     c.color.color_picked,
                     c.color.mode,
                     c.color.area_picked,
+                    c.color.search_scope,
                     c.color.action,
                     d.steps.iter().any(|s| s.enabled),
+                    t.is_some(),
                 )
             };
-            if !picked {
-                if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), "Pick a color on screen first");
+            if mode == 2 {
+                if !has_tmpl {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut st.borrow_mut(), "Capture an image first");
+                    }
+                    return;
                 }
-                return;
-            }
-            if mode == 1 && !area_picked {
-                if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), "Pick a search area first");
+                if search_scope == 1 && !area_picked {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut st.borrow_mut(), "Pick a search area first");
+                    }
+                    return;
                 }
-                return;
+            } else {
+                if !picked {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut st.borrow_mut(), "Pick a color on screen first");
+                    }
+                    return;
+                }
+                if mode == 1 && !area_picked {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut st.borrow_mut(), "Pick a search area first");
+                    }
+                    return;
+                }
             }
             if action == 1 && !has_steps {
                 if let Some(u) = uw.upgrade() {
