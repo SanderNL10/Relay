@@ -42,16 +42,20 @@ slint-build = "1.9"
 winresource = "0.1"
 
 [profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+incremental = false
+strip = true
+panic = "abort"
+
+[profile.release-fast]
+inherits = "release"
 opt-level = 1
 lto = false
 codegen-units = 32
 incremental = true
-panic = "abort"
-strip = true
 
-# Keep heavy rendering/text dependencies at max optimization while the app crate rebuilds fast.
-[profile.release.package."*"]
+# Keep heavy rendering/text dependencies fast in release-fast while release uses full LTO + opt-level = "s".
+[profile.release-fast.package."*"]
 opt-level = 3
-
-[profile.release-fast]
-inherits = "release"
