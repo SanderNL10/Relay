@@ -199,7 +199,7 @@ export component ClickerTab inherits VerticalLayout {
                             HorizontalLayout {
                                 spacing: 6px;
                                 alignment: end;
-                                MacInput { width: 64px; y: (parent.height - self.height) / 2; text <=> root.cps-text; placeholder: "10.0"; accepted(v) => { root.set-cps(v); root.normalize-inputs(); } edited(v) => { root.set-cps(v); } }
+                                MacInput { width: 72px; y: (parent.height - self.height) / 2; text <=> root.cps-text; placeholder: "10.0"; accepted(v) => { root.set-cps(v); root.normalize-inputs(); } edited(v) => { root.set-cps(v); } }
                                 Text { text: "clicks/s"; font-size: 13px; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
                                 Text { text: "="; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                                 MacInput { width: 64px; y: (parent.height - self.height) / 2; text <=> root.interval-ms-text; placeholder: "100"; accepted(v) => { root.set-interval-ms(v); root.normalize-inputs(); } edited(v) => { root.set-interval-ms(v); } }
@@ -217,11 +217,12 @@ export component ClickerTab inherits VerticalLayout {
                             HorizontalLayout {
                                 spacing: 6px;
                                 alignment: end;
-                                MacBtn { width: 40px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "1"; selected: root.cps-preset == 1; clicked => { root.set-cps-preset(1); } }
-                                MacBtn { width: 40px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "10"; selected: root.cps-preset == 10; clicked => { root.set-cps-preset(10); } }
-                                MacBtn { width: 40px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "20"; selected: root.cps-preset == 20; clicked => { root.set-cps-preset(20); } }
-                                MacBtn { width: 40px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "50"; selected: root.cps-preset == 50; clicked => { root.set-cps-preset(50); } }
-                                MacBtn { width: 44px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "100"; selected: root.cps-preset == 100; clicked => { root.set-cps-preset(100); } }
+                                MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "1"; selected: root.cps-preset == 1; clicked => { root.set-cps-preset(1); } }
+                                MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "10"; selected: root.cps-preset == 10; clicked => { root.set-cps-preset(10); } }
+                                MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "20"; selected: root.cps-preset == 20; clicked => { root.set-cps-preset(20); } }
+                                MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "50"; selected: root.cps-preset == 50; clicked => { root.set-cps-preset(50); } }
+                                MacBtn { width: 42px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "100"; selected: root.cps-preset == 100; clicked => { root.set-cps-preset(100); } }
+                                MacBtn { width: 44px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "Max"; selected: root.cps-preset == 0; clicked => { root.set-cps-preset(0); } }
                             }
                         }
                         MacDivider {}

@@ -2,7 +2,7 @@
   <img src="app/assets/logo.svg" width="80" height="80" alt="Relay icon" />
   <h1>Relay Auto Clicker &amp; Macro</h1>
   <p><strong>Free auto clicker and macro recorder for Windows 10 &amp; 11.</strong><br />
-  Click up to 1,000 times a second at one spot or many, press <code>F6</code> to start/stop, and build macros in plain words.<br />
+  Click as fast as your hardware allows (uncapped Max mode or custom CPS / sub-ms intervals) at one spot or many, press <code>F6</code> to start/stop, and build macros in plain words.<br />
   Made for Roblox, Minecraft, other games, and repetitive desktop work — one portable <code>Relay.exe</code>.</p>
 
   <p>
@@ -27,7 +27,7 @@
 
 | Feature | Details |
 | :--- | :--- |
-| **Precision Auto Clicker** | Up to `1,000 CPS` or custom millisecond intervals (`1`, `10`, `20`, `50`, `100` quick presets). Left, right, or middle button; single, double, or hold; toggle, hold-key, or burst triggers. |
+| **Uncapped Auto Clicker** | Uncapped hardware-speed `Max` mode (`0 ms`), any custom CPS, or sub-millisecond intervals (`1`, `10`, `20`, `50`, `100`, `Max` presets). Left, right, or middle button; single, double, or hold; toggle, hold-key, or burst triggers. |
 | **Multi-Spot Overlay** | Click at your cursor, pick one fixed coordinate, or place multiple ordered spots on a dimmed overlay — **right-click any spot to delete it**. |
 | **Built-in CPU Speed Test** | Measures live CPU load, OS 1 ms timer wake jitter, and click-path overhead to calculate the fastest safe CPS for your PC. |
 | **Macro Studio** | Record keyboard and mouse input with `F7` (capturing real key hold durations) or edit plain-English steps (`Press E`, `Click "Buy"`, `Wait 150 ms`, `Type text`). |
@@ -67,7 +67,7 @@ Every hotkey can be rebound directly in **Auto Clicker → Options & Bar**, **Ma
 ├── app/
 │   ├── src/          # Modular Rust engine (engine, overlay, ui_sync, callbacks_*, event_loop, sfx, updater)
 │   ├── ui/           # Modular Slint UI (theme, widgets, nav, floating_bar, clicker/macro/settings tabs)
-│   └── assets/       # Apple-style obsidian icons and trailer media
+│   └── assets/       # Cobalt cursor icon and trailer media
 ├── build.bat         # Runs 17 tests and builds Relay.exe in repo root
 └── LICENSE           # Source-Available Non-Commercial License
 ```

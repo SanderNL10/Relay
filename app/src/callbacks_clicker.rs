@@ -1,3 +1,4 @@
+use crate::types::{format_cps_value, format_interval_ms};
 use crate::*;
 
 pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
@@ -7,14 +8,21 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_cps(move |s| {
-            if let Ok(v) = s.trim().parse::<f64>() {
+            let trimmed = s.trim();
+            let parsed = if trimmed.eq_ignore_ascii_case("max") {
+                Some(0.0)
+            } else {
+                trimmed.parse::<f64>().ok().filter(|v| v.is_finite())
+            };
+            if let Some(v) = parsed {
+                let cps = if v <= 0.0 { 0.0 } else { v.max(0.1) };
                 {
                     let mut c = e.config.lock().unwrap();
-                    c.clicker.cps = v.clamp(0.1, 1000.0);
+                    c.clicker.cps = cps;
                     storage::save_config(&c);
                 }
                 if let Some(u) = uw.upgrade() {
-                    u.set_interval_ms_text(format!("{:.0}", 1000.0 / v.clamp(0.1, 1000.0)).into());
+                    u.set_interval_ms_text(format_interval_ms(cps).into());
                     sync_all(&u, &e, &st.borrow(), false);
                 }
             }
@@ -26,14 +34,21 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let st = state.clone();
         ui.on_set_interval_ms(move |s| {
             if let Ok(ms) = s.trim().parse::<f64>() {
-                let cps = (1000.0 / ms.max(1.0)).clamp(0.1, 1000.0);
+                if !ms.is_finite() {
+                    return;
+                }
+                let cps = if ms <= 0.0 {
+                    0.0
+                } else {
+                    (1000.0 / ms).max(0.1)
+                };
                 {
                     let mut c = e.config.lock().unwrap();
                     c.clicker.cps = cps;
                     storage::save_config(&c);
                 }
                 if let Some(u) = uw.upgrade() {
-                    u.set_cps_text(format!("{:.1}", cps).into());
+                    u.set_cps_text(format_cps_value(cps).into());
                     sync_all(&u, &e, &st.borrow(), false);
                 }
             }
@@ -46,7 +61,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         ui.on_set_cps_preset(move |v| {
             {
                 let mut c = e.config.lock().unwrap();
-                c.clicker.cps = v as f64;
+                c.clicker.cps = if v <= 0 { 0.0 } else { v as f64 };
                 storage::save_config(&c);
             }
             if let Some(u) = uw.upgrade() {
@@ -59,7 +74,13 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_speed_cap(move |s| {
-            let v = s.trim().parse::<f64>().unwrap_or(0.0).clamp(0.0, 1000.0);
+            let v = s
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .unwrap_or(0.0)
+                .max(0.0);
             {
                 let mut c = e.config.lock().unwrap();
                 c.clicker.speed_cap_cps = v;

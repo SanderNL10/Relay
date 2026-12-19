@@ -1,3 +1,4 @@
+use crate::types::{format_cps_value, format_interval_ms};
 use crate::*;
 
 pub(crate) fn show_toast(ui: &MainWindow, st: &mut UiState, msg: impl Into<String>) {
@@ -38,23 +39,34 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     // Clicker
     let cl = &cfg.clicker;
     let eff = cl.effective_cps();
-    ui.set_hero_cps(format!("{:.1}", eff).into());
+    ui.set_hero_cps(format_cps_value(eff).into());
     ui.set_hero_sub(
-        format!(
-            "every {:.0} ms · {}",
-            1000.0 / eff,
-            if cl.humanize {
-                "Natural pace"
-            } else {
-                "Steady"
-            }
-        )
+        if eff <= 0.0 {
+            format!(
+                "hardware speed · {}",
+                if cl.humanize {
+                    "Natural pace"
+                } else {
+                    "Uncapped"
+                }
+            )
+        } else {
+            format!(
+                "every {} ms · {}",
+                format_interval_ms(eff),
+                if cl.humanize {
+                    "Natural pace"
+                } else {
+                    "Steady"
+                }
+            )
+        }
         .into(),
     );
 
     if update_text_fields {
-        ui.set_cps_text(format!("{:.1}", cl.cps).into());
-        ui.set_interval_ms_text(format!("{:.0}", 1000.0 / cl.cps.max(0.1)).into());
+        ui.set_cps_text(format_cps_value(cl.cps).into());
+        ui.set_interval_ms_text(format_interval_ms(cl.cps).into());
         ui.set_speed_cap_text(
             if cl.speed_cap_cps > 0.0 {
                 format!("{:.0}", cl.speed_cap_cps)
@@ -70,10 +82,14 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         ui.set_burst_count_text(cl.burst_count.to_string().into());
         ui.set_start_delay_text(cl.start_delay_sec.to_string().into());
     }
-    let preset = [1, 10, 20, 50, 100]
-        .into_iter()
-        .find(|&p| (cl.cps - p as f64).abs() < 0.05)
-        .unwrap_or(0);
+    let preset = if cl.cps <= 0.0 {
+        0
+    } else {
+        [1, 10, 20, 50, 100]
+            .into_iter()
+            .find(|&p| (cl.cps - p as f64).abs() < 0.05)
+            .unwrap_or(-1)
+    };
     ui.set_cps_preset(preset);
     ui.set_click_btn(cl.button.min(2) as i32);
     ui.set_click_act(if cl.action == 3 {
@@ -105,11 +121,16 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         1 => format!("One spot ({}, {})", cl.fixed_x, cl.fixed_y),
         _ => "At mouse".to_string(),
     };
+    let rate_str = if eff <= 0.0 {
+        "Max (hardware)".to_string()
+    } else {
+        format!("{}/s", format_cps_value(eff))
+    };
     ui.set_clicker_footer_sub(
         format!(
-            "{} click · {:.1}/s · {}",
+            "{} click · {} · {}",
             ["Left", "Right", "Middle"][cl.button.min(2) as usize],
-            eff,
+            rate_str,
             tgt_name
         )
         .into(),

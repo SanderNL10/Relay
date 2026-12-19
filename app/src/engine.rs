@@ -256,7 +256,12 @@ impl Engine {
                 }
 
                 let eff_cps = clicker.effective_cps();
-                let base_interval_ms = (1000.0 / eff_cps).max(1.0);
+                let uncapped = eff_cps <= 0.0;
+                let base_interval_ns = if uncapped {
+                    0.0
+                } else {
+                    1_000_000_000.0 / eff_cps
+                };
                 let start = Instant::now();
                 let mut rng: u64 = 0x9E37_79B9_7F4A_7C15 ^ (start.elapsed().as_nanos() as u64);
                 let mut next_tick = Instant::now();
@@ -267,7 +272,7 @@ impl Engine {
                     if eng.stop_flag.load(Ordering::Relaxed) {
                         break;
                     }
-                    if safety.corner_flick_failsafe {
+                    if safety.corner_flick_failsafe && (!uncapped || clicks % 16 == 0) {
                         let (cx, cy) = get_cursor_pos();
                         if cx <= 4 && cy <= 4 {
                             break;
@@ -337,17 +342,20 @@ impl Engine {
                     eng.click_count.store(clicks, Ordering::Relaxed);
                     let elapsed_s = start.elapsed().as_secs_f64().max(0.05);
                     eng.actual_cps_x10.store(
-                        ((clicks as f64 / elapsed_s) * 10.0) as u32,
+                        (((clicks as f64 / elapsed_s) * 10.0).min(u32::MAX as f64)) as u32,
                         Ordering::Relaxed,
                     );
 
-                    let mut wait_ms = base_interval_ms;
+                    if uncapped {
+                        continue;
+                    }
+                    let mut wait_ns = base_interval_ns;
                     if clicker.humanize {
                         rng = xorshift64(rng);
                         let jitter = ((rng % 25) as f64 - 12.0) / 100.0; // -12%..+12%
-                        wait_ms = (base_interval_ms * (1.0 + jitter)).max(1.0);
+                        wait_ns = (base_interval_ns * (1.0 + jitter)).max(1.0);
                     }
-                    next_tick += Duration::from_micros((wait_ms * 1000.0) as u64);
+                    next_tick += Duration::from_nanos(wait_ns.round().max(1.0) as u64);
                     let now = Instant::now();
                     if next_tick > now {
                         let rem_ms = (next_tick - now).as_millis() as u64;
@@ -1108,5 +1116,23 @@ mod tests {
             weak_laptop >= 15.0 && weak_laptop <= 80.0,
             "unexpected weak laptop CPS {weak_laptop}"
         );
+    }
+
+    #[test]
+    fn cps_is_not_capped_at_1000_and_supports_hardware_max() {
+        use crate::types::{format_cps_value, format_interval_ms, ClickerConfig};
+        let mut cfg = ClickerConfig::default();
+        cfg.cps = 5000.0;
+        assert!((cfg.effective_cps() - 5000.0).abs() < 1e-6);
+        assert_eq!(format_cps_value(5000.0), "5000");
+        assert_eq!(format_interval_ms(5000.0), "0.20");
+
+        cfg.cps = 0.0;
+        assert_eq!(cfg.effective_cps(), 0.0);
+        assert_eq!(format_cps_value(0.0), "Max");
+        assert_eq!(format_interval_ms(0.0), "0");
+
+        cfg.speed_cap_cps = 2500.0;
+        assert!((cfg.effective_cps() - 2500.0).abs() < 1e-6);
     }
 }
