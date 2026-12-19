@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod color_scan;
 mod engine;
 mod overlay;
 mod sfx;
@@ -9,6 +10,7 @@ mod types;
 mod updater;
 mod win32_input;
 mod callbacks_clicker;
+mod callbacks_color;
 mod callbacks_macro;
 mod callbacks_settings;
 mod event_loop;
@@ -35,7 +37,7 @@ use std::time::{Duration, Instant};
 use tray::{TrayEvent, TrayHandle};
 use types::{
     compute_macro_cycle_ms, format_hotkey, HotkeyBind, MacroStep, WindowInfo, STATE_BURST,
-    STATE_CLICKING, STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING,
+    STATE_CLICKING, STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING, STATE_WATCHING,
 };
 use updater::{ReleaseInfo, UpdateEvent};
 use win32_input::{
@@ -50,6 +52,8 @@ pub(crate) enum PickMode {
     MultiClick,
     MacroClick,
     EditStepClick,
+    ColorSpot,
+    ColorArea,
 }
 
 pub(crate) struct UiState {
@@ -71,6 +75,8 @@ pub(crate) struct UiState {
     pub(crate) delete_preset_confirm: Option<(usize, Instant)>,
     pub(crate) pick_minimized: bool,
     pub(crate) pick_overlay: Option<overlay::PickOverlay>,
+    pub(crate) color_snapshot: Option<color_scan::ScreenSnapshot>,
+    pub(crate) color_area_first: Option<(i32, i32)>,
     pub(crate) hud: Option<FloatingBarWindow>,
     pub(crate) test_pad_clicks: u32,
     pub(crate) test_pad_times: std::collections::VecDeque<Instant>,
@@ -122,6 +128,8 @@ impl UiState {
             delete_preset_confirm: None,
             pick_minimized: false,
             pick_overlay: None,
+            color_snapshot: None,
+            color_area_first: None,
             hud: None,
             test_pad_clicks: 0,
             test_pad_times: std::collections::VecDeque::with_capacity(64),
@@ -397,6 +405,7 @@ fn main() {
     }
 
     callbacks_clicker::wire_clicker(&ui, &eng, &state);
+    callbacks_color::wire_color(&ui, &eng, &state);
     callbacks_macro::wire_macro(&ui, &eng, &state);
     callbacks_settings::wire_settings(&ui, &eng, &state);
     let _periodic_timer = event_loop::start_periodic_timer(&ui, &eng, &state, &tray);

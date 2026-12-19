@@ -16,6 +16,54 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     ui.set_update_notify_enabled(cfg.safety.update_notifications);
     ui.set_whats_new_after_update(cfg.safety.show_whats_new_after_update);
     ui.set_windows_app_registered(cfg.safety.windows_app_registered);
+    // Color Trigger sync
+    let col = &cfg.color;
+    ui.set_color_mode(col.mode.min(1) as i32);
+    ui.set_color_target_swatch(slint::Color::from_rgb_u8(
+        col.target_r,
+        col.target_g,
+        col.target_b,
+    ));
+    ui.set_color_hex_text(
+        if col.color_picked {
+            format!(
+                "{}  RGB({}, {}, {})",
+                crate::color_scan::format_hex(col.target_r, col.target_g, col.target_b),
+                col.target_r,
+                col.target_g,
+                col.target_b
+            )
+        } else {
+            "No color picked".to_string()
+        }
+        .into(),
+    );
+    ui.set_color_spot_text(
+        if col.color_picked {
+            format!("Spot ({}, {})", col.spot_x, col.spot_y)
+        } else {
+            "Click Pick color to choose a spot".to_string()
+        }
+        .into(),
+    );
+    ui.set_color_area_text(
+        if col.area_picked {
+            format!("{}x{} at ({}, {})", col.area_w, col.area_h, col.area_x, col.area_y)
+        } else {
+            "No area picked".to_string()
+        }
+        .into(),
+    );
+    ui.set_color_tol_preset(col.tolerance_preset.min(2) as i32);
+    ui.set_color_watch_when(col.watch_when.min(1) as i32);
+    ui.set_color_action(col.action.min(1) as i32);
+    ui.set_color_button(col.button.min(2) as i32);
+    ui.set_color_after_match(if col.stop_after_match { 1 } else { 0 });
+    if update_text_fields {
+        ui.set_color_cooldown_text(col.cooldown_ms.to_string().into());
+    }
+    ui.set_hk_color(format_hotkey(cfg.hotkeys.color_toggle.vk, cfg.hotkeys.color_toggle.modifiers).into());
+
     sync_update_ui(ui, st);
 
     // PC Speed Check
@@ -197,6 +245,9 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         .enumerate()
         .map(|(i, s)| {
             let desc = match s.step_type {
+                0 if s.max_delay_ms > s.delay_ms => {
+                    format!("Wait {}–{} ms", s.delay_ms, s.max_delay_ms)
+                }
                 0 => format!("Wait {} ms", s.delay_ms),
                 1 if !s.name.is_empty() => format!("Click \"{}\"", s.name),
                 1 => format!(
@@ -215,7 +266,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
             } else {
                 let mut m = Vec::new();
                 if s.repeat_count > 1 {
-                    m.push(format!("{} times", s.repeat_count));
+                    m.push(format!("×{}", s.repeat_count));
                 }
                 let eff_hold = if s.hold_ms > 0 {
                     s.hold_ms
@@ -255,6 +306,14 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         ui.set_insp_after_placeholder(pb.default_step_delay_ms.to_string().into());
         if update_text_fields {
             ui.set_insp_delay_text(s.delay_ms.to_string().into());
+            ui.set_insp_max_delay_text(
+                if s.max_delay_ms > s.delay_ms {
+                    s.max_delay_ms.to_string()
+                } else {
+                    String::new()
+                }
+                .into(),
+            );
             ui.set_insp_x_text(s.x.to_string().into());
             ui.set_insp_name_text(s.name.clone().into());
             ui.set_insp_y_text(s.y.to_string().into());
@@ -476,6 +535,8 @@ pub(crate) fn pick_overlay_content(e: &Engine, mode: PickMode, placed: usize) ->
             vec![],
         ),
         PickMode::MacroClick => ("Click to add click steps".into(), vec![]),
+        PickMode::ColorSpot => ("Click any color on screen. Esc to cancel".into(), vec![]),
+        PickMode::ColorArea => ("Click two opposite corners to set search area. Esc to cancel".into(), vec![]),
         _ => ("Click the new spot. Esc to cancel".into(), vec![]),
     }
 }
@@ -501,8 +562,14 @@ pub(crate) fn start_pick(u: &MainWindow, e: &Engine, s: &mut UiState, mode: Pick
     s.pick_armed = false;
     s.pick_r_armed = false;
     s.pick_placed = 0;
+    s.color_area_first = None;
     s.pick_minimized = true;
     u.window().set_minimized(true);
+    if mode == PickMode::ColorSpot {
+        // Capture clean virtual screen BEFORE showing the dimmed overlay.
+        std::thread::sleep(Duration::from_millis(80));
+        s.color_snapshot = crate::color_scan::ScreenSnapshot::capture();
+    }
     if s.pick_overlay.is_none() {
         s.pick_overlay = overlay::PickOverlay::show();
     }
@@ -511,7 +578,13 @@ pub(crate) fn start_pick(u: &MainWindow, e: &Engine, s: &mut UiState, mode: Pick
 
 pub(crate) fn refresh_pick_overlay(e: &Engine, s: &UiState) {
     if let Some(o) = &s.pick_overlay {
-        let (title, spots) = pick_overlay_content(e, s.pick_mode, s.pick_placed);
+        let (mut title, mut spots) = pick_overlay_content(e, s.pick_mode, s.pick_placed);
+        if s.pick_mode == PickMode::ColorArea {
+            if let Some(pt) = s.color_area_first {
+                title = "Now click the opposite corner. Esc to cancel".into();
+                spots = vec![pt];
+            }
+        }
         o.update(&title, &spots);
     }
 }
@@ -521,6 +594,10 @@ pub(crate) fn end_pick(u: &MainWindow, s: &mut UiState) {
     s.pick_armed = false;
     s.pick_r_armed = false;
     s.pick_overlay = None;
+    s.color_area_first = None;
+    if s.color_snapshot.take().is_some() {
+        trim_working_set();
+    }
     if s.pick_minimized {
         s.pick_minimized = false;
         u.window().set_minimized(false);
@@ -550,6 +627,22 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     let click_active = matches!(live.state, STATE_COUNTDOWN | STATE_CLICKING | STATE_BURST);
     ui.set_clicker_running(click_active);
     ui.set_clicker_cta_label(if click_active { "Stop" } else { "Start" }.into());
+
+    let watching = live.state == STATE_WATCHING;
+    ui.set_is_watching(watching);
+    if watching {
+        let rgb = crate::color_scan::unpack_rgb(eng.last_color_rgb.load(Ordering::Relaxed));
+        ui.set_color_live_swatch(slint::Color::from_rgb_u8(rgb.0, rgb.1, rgb.2));
+        let hits = eng.color_hits.load(Ordering::Relaxed);
+        ui.set_color_footer_sub(format!("Watching · {hits} {}", if hits == 1 { "match" } else { "matches" }).into());
+    } else {
+        let hits = eng.color_hits.load(Ordering::Relaxed);
+        if hits > 0 {
+            ui.set_color_footer_sub(format!("Stopped · {hits} {}", if hits == 1 { "match" } else { "matches" }).into());
+        } else {
+            ui.set_color_footer_sub("Ready".into());
+        }
+    }
 
     let top_stats = if live.state == STATE_COUNTDOWN {
         format!("Starting in {} s", live.countdown_sec)

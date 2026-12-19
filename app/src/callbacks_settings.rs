@@ -385,6 +385,124 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
+        ui.on_export_current_macro(move || {
+            sfx::play(sfx::Sound::Tap);
+            let doc = e.macro_doc.lock().unwrap().clone();
+            if doc.steps.is_empty() {
+                if let Some(u) = uw.upgrade() {
+                    show_toast(&u, &mut st.borrow_mut(), "Add steps before exporting");
+                }
+                return;
+            }
+            let def_name = storage::sanitize_name(&doc.name);
+            e.suppress_hotkeys.store(true, Ordering::Relaxed);
+            let path = win_app::save_macro_dialog(&def_name);
+            e.suppress_hotkeys
+                .store(st.borrow().is_capturing_any_key(), Ordering::Relaxed);
+            if let Some(p) = path {
+                let res = storage::export_macro_to_path(&p, &doc);
+                if let Some(u) = uw.upgrade() {
+                    let mut s = st.borrow_mut();
+                    match res {
+                        Ok(()) => {
+                            sfx::play(sfx::Sound::Success);
+                            let fname = p
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("macro.json");
+                            show_toast(&u, &mut s, format!("Exported {fname}"));
+                        }
+                        Err(err) => show_toast(&u, &mut s, err),
+                    }
+                }
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_export_saved_macro(move |idx| {
+            sfx::play(sfx::Sound::Tap);
+            let Some((name, ..)) = st.borrow().saved_macros.get(idx as usize).cloned() else {
+                return;
+            };
+            let Some(doc) = storage::load_named_macro(&name) else {
+                return;
+            };
+            let def_name = storage::sanitize_name(&name);
+            e.suppress_hotkeys.store(true, Ordering::Relaxed);
+            let path = win_app::save_macro_dialog(&def_name);
+            e.suppress_hotkeys
+                .store(st.borrow().is_capturing_any_key(), Ordering::Relaxed);
+            if let Some(p) = path {
+                let res = storage::export_macro_to_path(&p, &doc);
+                if let Some(u) = uw.upgrade() {
+                    let mut s = st.borrow_mut();
+                    match res {
+                        Ok(()) => {
+                            sfx::play(sfx::Sound::Success);
+                            let fname = p
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("macro.json");
+                            show_toast(&u, &mut s, format!("Exported {fname}"));
+                        }
+                        Err(err) => show_toast(&u, &mut s, err),
+                    }
+                }
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_import_macro(move || {
+            sfx::play(sfx::Sound::Tap);
+            e.suppress_hotkeys.store(true, Ordering::Relaxed);
+            let path = win_app::open_macro_dialog();
+            e.suppress_hotkeys
+                .store(st.borrow().is_capturing_any_key(), Ordering::Relaxed);
+            let Some(p) = path else {
+                return;
+            };
+            match storage::import_macro_from_path(&p) {
+                Ok(mut doc) => {
+                    let existing = storage::list_named_macros();
+                    let orig = doc.name.clone();
+                    let saved_name = storage::unique_macro_name(&orig, &existing);
+                    doc.name = saved_name.clone();
+                    storage::save_named_macro(&saved_name, &doc);
+                    storage::save_last_macro(&doc);
+                    *e.macro_doc.lock().unwrap() = doc;
+                    let mut s = st.borrow_mut();
+                    s.selected_step = None;
+                    s.refresh_saved_macros();
+                    sfx::play(sfx::Sound::Success);
+                    if let Some(u) = uw.upgrade() {
+                        u.set_macro_subtab(0);
+                        let msg = if saved_name != orig {
+                            format!("Imported as \"{saved_name}\"")
+                        } else {
+                            format!("Imported \"{saved_name}\"")
+                        };
+                        show_toast(&u, &mut s, msg);
+                        sync_all(&u, &e, &s, true);
+                    }
+                }
+                Err(err) => {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut st.borrow_mut(), err);
+                    }
+                }
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
         ui.on_toggle_update_notify(move || {
             sfx::play(sfx::Sound::Tap);
             let enabled = {

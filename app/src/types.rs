@@ -6,6 +6,7 @@ pub const STATE_CLICKING: u8 = 2;
 pub const STATE_BURST: u8 = 3;
 pub const STATE_RECORDING: u8 = 4;
 pub const STATE_PLAYING: u8 = 5;
+pub const STATE_WATCHING: u8 = 6;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -98,6 +99,8 @@ pub struct MacroStep {
     pub step_type: u8, // 0=Delay, 1=MouseClick, 2=KeyPress, 3=TextType, 4=MouseScroll
     pub enabled: bool,
     pub delay_ms: u32,
+    /// Optional upper bound for Wait steps (`step_type == 0`); 0 or <= delay_ms means fixed wait.
+    pub max_delay_ms: u32,
     pub button: u8,
     pub x: i32,
     pub y: i32,
@@ -118,6 +121,7 @@ impl Default for MacroStep {
             step_type: 2,
             enabled: true,
             delay_ms: 100,
+            max_delay_ms: 0,
             button: 0,
             x: 0,
             y: 0,
@@ -230,6 +234,7 @@ pub struct HotkeysConfig {
     pub macro_record: HotkeyBind,
     pub macro_play: HotkeyBind,
     pub emergency_stop: HotkeyBind,
+    pub color_toggle: HotkeyBind,
 }
 
 impl Default for HotkeysConfig {
@@ -251,6 +256,74 @@ impl Default for HotkeysConfig {
                 vk: 0x1B,
                 modifiers: 2,
             }, // Shift+Esc
+            color_toggle: HotkeyBind {
+                vk: 0x78,
+                modifiers: 0,
+            }, // F9
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColorConfig {
+    /// 0 = Watch spot, 1 = Find & click color in area
+    pub mode: u8,
+    pub target_r: u8,
+    pub target_g: u8,
+    pub target_b: u8,
+    /// 0 = Exact (0), 1 = Close (18), 2 = Loose (42)
+    pub tolerance_preset: u8,
+    /// Watch spot mode: 0 = Matches (appears), 1 = Changes (disappears)
+    pub watch_when: u8,
+    pub spot_x: i32,
+    pub spot_y: i32,
+    pub area_x: i32,
+    pub area_y: i32,
+    pub area_w: i32,
+    pub area_h: i32,
+    /// 0 = Click, 1 = Run current macro
+    pub action: u8,
+    pub button: u8,
+    pub poll_ms: u32,
+    pub cooldown_ms: u32,
+    pub stop_after_match: bool,
+    pub color_picked: bool,
+    pub area_picked: bool,
+}
+
+impl Default for ColorConfig {
+    fn default() -> Self {
+        Self {
+            mode: 0,
+            target_r: 52,
+            target_g: 211,
+            target_b: 153,
+            tolerance_preset: 1,
+            watch_when: 0,
+            spot_x: 0,
+            spot_y: 0,
+            area_x: 0,
+            area_y: 0,
+            area_w: 400,
+            area_h: 300,
+            action: 0,
+            button: 0,
+            poll_ms: 50,
+            cooldown_ms: 300,
+            stop_after_match: false,
+            color_picked: false,
+            area_picked: false,
+        }
+    }
+}
+
+impl ColorConfig {
+    pub fn tolerance_value(&self) -> u8 {
+        match self.tolerance_preset {
+            0 => 0,
+            2 => 42,
+            _ => 18,
         }
     }
 }
@@ -388,6 +461,7 @@ pub struct AppConfig {
     pub hotkeys: HotkeysConfig,
     pub safety: SafetyConfig,
     pub hud: HudConfig,
+    pub color: ColorConfig,
 }
 
 #[derive(Clone, Debug)]
@@ -486,7 +560,12 @@ pub fn compute_macro_cycle_ms(doc: &MacroDoc) -> (u32, Vec<(u8, f32)>) {
         let s = &doc.steps[idx];
         let reps = s.repeat_count.clamp(1, 1000);
         if s.step_type == 0 {
-            let d = (s.delay_ms as f64 / speed).max(1.0);
+            let base = if s.max_delay_ms > s.delay_ms {
+                (s.delay_ms as f64 + s.max_delay_ms as f64) * 0.5
+            } else {
+                s.delay_ms as f64
+            };
+            let d = (base / speed).max(1.0);
             total_ms += d;
             segs.push((1, d as f32));
             continue;

@@ -277,6 +277,64 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                     );
                                     sync_all(&u, &e, &s, true);
                                 }
+                                PickMode::ColorSpot => {
+                                    let (r, g, b) = s
+                                        .color_snapshot
+                                        .as_ref()
+                                        .map(|snap| snap.sample(px, py))
+                                        .or_else(|| {
+                                            color_scan::PixelScanner::new()
+                                                .and_then(|mut sc| sc.sample_pixel(px, py))
+                                        })
+                                        .unwrap_or((0, 0, 0));
+                                    {
+                                        let mut c = e.config.lock().unwrap();
+                                        c.color.spot_x = px;
+                                        c.color.spot_y = py;
+                                        c.color.target_r = r;
+                                        c.color.target_g = g;
+                                        c.color.target_b = b;
+                                        c.color.color_picked = true;
+                                        storage::save_config(&c);
+                                    }
+                                    end_pick(&u, &mut s);
+                                    sfx::play(sfx::Sound::Success);
+                                    let hex = color_scan::format_hex(r, g, b);
+                                    show_toast(&u, &mut s, format!("Picked {hex} at ({px}, {py})"));
+                                    sync_all(&u, &e, &s, true);
+                                }
+                                PickMode::ColorArea => {
+                                    if let Some((x0, y0)) = s.color_area_first.take() {
+                                        let ax = x0.min(px);
+                                        let ay = y0.min(py);
+                                        let aw = (px - x0).abs();
+                                        let ah = (py - y0).abs();
+                                        if aw < 8 || ah < 8 {
+                                            s.color_area_first = Some((x0, y0));
+                                            show_toast(&u, &mut s, "Pick a larger area");
+                                        } else {
+                                            {
+                                                let mut c = e.config.lock().unwrap();
+                                                c.color.area_x = ax;
+                                                c.color.area_y = ay;
+                                                c.color.area_w = aw;
+                                                c.color.area_h = ah;
+                                                c.color.area_picked = true;
+                                                storage::save_config(&c);
+                                            }
+                                            end_pick(&u, &mut s);
+                                            sfx::play(sfx::Sound::Success);
+                                            show_toast(
+                                                &u,
+                                                &mut s,
+                                                format!("Area set: {aw}x{ah}"),
+                                            );
+                                            sync_all(&u, &e, &s, true);
+                                        }
+                                    } else {
+                                        s.color_area_first = Some((px, py));
+                                    }
+                                }
                                 PickMode::None => {}
                             }
                             refresh_pick_overlay(&e, &s);
@@ -313,8 +371,9 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                         c.hotkeys.macro_record,
                                         c.hotkeys.macro_play,
                                         c.hotkeys.emergency_stop,
+                                        c.hotkeys.color_toggle,
                                     ];
-                                    slot < 4
+                                    slot < 5
                                         && slots.iter().enumerate().any(|(i, b)| {
                                             i as u8 != slot
                                                 && b.vk == bind.vk
@@ -337,6 +396,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                             0 => c.hotkeys.clicker_toggle = bind,
                                             1 => c.hotkeys.macro_record = bind,
                                             2 => c.hotkeys.macro_play = bind,
+                                            4 => c.hotkeys.color_toggle = bind,
                                             _ => c.hotkeys.emergency_stop = bind,
                                         }
                                         storage::save_config(&c);

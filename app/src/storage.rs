@@ -1,6 +1,18 @@
 use crate::types::{AppConfig, MacroDoc, MacroStep};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+pub const MACRO_SCHEMA_VERSION: u32 = 1;
+const MAX_IMPORT_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_IMPORT_STEPS: usize = 5_000;
+const MAX_TEXT_CHARS: usize = 4_096;
+
+#[derive(serde::Serialize)]
+struct ExportedMacro<'a> {
+    schema_version: u32,
+    #[serde(flatten)]
+    doc: &'a MacroDoc,
+}
 
 pub fn data_dir() -> PathBuf {
     let base = std::env::var_os("APPDATA")
@@ -11,10 +23,11 @@ pub fn data_dir() -> PathBuf {
     dir
 }
 
-fn sanitize_name(name: &str) -> String {
+pub fn sanitize_name(name: &str) -> String {
     let clean: String = name
         .chars()
         .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+        .take(60)
         .collect();
     let trimmed = clean.trim();
     if trimmed.is_empty() {
@@ -22,6 +35,111 @@ fn sanitize_name(name: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+pub fn unique_macro_name(base: &str, existing: &[String]) -> String {
+    let clean = sanitize_name(base);
+    let taken = |cand: &str| existing.iter().any(|e| e.eq_ignore_ascii_case(cand));
+    if !taken(&clean) {
+        return clean;
+    }
+    for n in 2..=9999 {
+        let cand = format!("{clean} {n}");
+        if !taken(&cand) {
+            return cand;
+        }
+    }
+    format!("{clean} {}", std::process::id())
+}
+
+pub fn export_macro_to_path(path: &Path, doc: &MacroDoc) -> Result<(), String> {
+    let payload = ExportedMacro {
+        schema_version: MACRO_SCHEMA_VERSION,
+        doc,
+    };
+    let json = serde_json::to_string_pretty(&payload)
+        .map_err(|e| format!("Failed to encode macro: {e}"))?;
+    fs::write(path, json).map_err(|e| format!("Couldn't save file: {e}"))
+}
+
+pub fn import_macro_from_path(path: &Path) -> Result<MacroDoc, String> {
+    let meta = fs::metadata(path).map_err(|_| "Couldn't read that file.".to_string())?;
+    if meta.len() > MAX_IMPORT_BYTES {
+        return Err("Macro file is too large (max 2 MB).".to_string());
+    }
+    let raw = fs::read_to_string(path)
+        .map_err(|_| "Couldn't read that file — pick a Relay macro .json file.".to_string())?;
+    let val: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|_| "Couldn't read that file — pick a Relay macro .json file.".to_string())?;
+    let obj = val
+        .as_object()
+        .ok_or_else(|| "Couldn't read that file — pick a Relay macro .json file.".to_string())?;
+    if !obj.get("steps").is_some_and(|s| s.is_array()) {
+        return Err("That file doesn't look like a Relay macro.".to_string());
+    }
+    if let Some(sv) = obj.get("schema_version") {
+        let ver = sv
+            .as_u64()
+            .ok_or_else(|| "Invalid macro schema version.".to_string())?;
+        if ver > MACRO_SCHEMA_VERSION as u64 {
+            return Err(
+                "This macro was made in a newer version of Relay — update Relay to import it."
+                    .to_string(),
+            );
+        }
+    }
+    let mut doc = parse_macro_json(&raw)
+        .ok_or_else(|| "Couldn't read that file — pick a Relay macro .json file.".to_string())?;
+    if doc.steps.is_empty() {
+        return Err("That macro has no steps.".to_string());
+    }
+    if doc.steps.len() > MAX_IMPORT_STEPS {
+        return Err(format!("Macro has too many steps (max {MAX_IMPORT_STEPS})."));
+    }
+
+    if doc.name.trim().is_empty() || doc.name.eq_ignore_ascii_case("untitled") {
+        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+            let trimmed = stem.strip_suffix(".relay").unwrap_or(stem);
+            doc.name = trimmed.to_string();
+        }
+    }
+    doc.name = sanitize_name(&doc.name);
+    // Never let an external file hijack the user's global hotkeys or HUD layout.
+    doc.hotkeys = None;
+    doc.hud = None;
+
+    doc.playback.repeat_mode = doc.playback.repeat_mode.min(2);
+    doc.playback.loop_count = doc.playback.loop_count.clamp(1, 100_000);
+    doc.playback.duration_sec = doc.playback.duration_sec.clamp(1, 86_400);
+    if !doc.playback.speed_multiplier.is_finite() {
+        doc.playback.speed_multiplier = 1.0;
+    }
+    doc.playback.speed_multiplier = doc.playback.speed_multiplier.clamp(0.1, 10.0);
+    doc.playback.default_step_delay_ms = doc.playback.default_step_delay_ms.min(60_000);
+    doc.playback.default_key_hold_ms = doc.playback.default_key_hold_ms.min(5_000);
+    doc.playback.loop_delay_ms = doc.playback.loop_delay_ms.min(60_000);
+    doc.playback.min_safety_delay_ms = doc.playback.min_safety_delay_ms.min(1_000);
+
+    for step in &mut doc.steps {
+        step.step_type = step.step_type.min(4);
+        step.button = step.button.min(4);
+        if step.step_type == 0 {
+            step.delay_ms = step.delay_ms.clamp(1, 60_000);
+            step.max_delay_ms = if step.max_delay_ms > step.delay_ms {
+                step.max_delay_ms.min(60_000)
+            } else {
+                0
+            };
+        } else {
+            step.max_delay_ms = 0;
+        }
+        step.hold_ms = step.hold_ms.min(60_000);
+        step.delay_after_ms = step.delay_after_ms.clamp(-1, 60_000);
+        step.repeat_count = step.repeat_count.clamp(1, 1000);
+        step.text = step.text.chars().take(MAX_TEXT_CHARS).collect();
+        step.name = step.name.chars().take(40).collect();
+    }
+    Ok(doc)
 }
 
 pub fn load_config() -> AppConfig {

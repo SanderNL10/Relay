@@ -282,11 +282,20 @@
             "Macro sidebar click did not switch tab"
         );
 
-        // Click "Settings" sidebar row (x=86, y=138)
+        // Click "Color" sidebar row (x=86, y=138)
         click_at(86.0, 138.0);
         assert_eq!(
             ui.get_active_tab(),
             2,
+            "Color sidebar click did not switch tab"
+        );
+        draw_into(&mut buf, hw as usize);
+
+        // Click "Settings" sidebar row (x=86, y=178)
+        click_at(86.0, 178.0);
+        assert_eq!(
+            ui.get_active_tab(),
+            3,
             "Settings sidebar click did not switch tab"
         );
         draw_into(&mut buf, hw as usize);
@@ -408,7 +417,8 @@
             for (tab, name) in [
                 (0, "mac_01_clicker.bmp"),
                 (1, "mac_02_macro.bmp"),
-                (2, "mac_03_settings.bmp"),
+                (2, "mac_02b_color.bmp"),
+                (3, "mac_03_settings.bmp"),
             ] {
                 ui.set_active_tab(tab);
                 draw_into(&mut buf, hw as usize);

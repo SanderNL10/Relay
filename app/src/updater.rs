@@ -91,21 +91,18 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
+            entry(ChangeKind::New, "Color Trigger & Finder", "Watch a spot or scan an area for an RGB color, then click or run a macro (F9)"),
+            entry(ChangeKind::New, "Macro Export & Import", "Save macros to .json files with the Windows file picker and import shared macros safely"),
+            entry(ChangeKind::New, "Random wait ranges & repeat", "Wait steps support min-max ms ranges and Times is always visible in the step editor"),
             entry(ChangeKind::New, "Uncapped CPS & Max preset", "Enter any CPS, sub-ms interval, or pick Max (0 ms) for hardware speed"),
-            entry(ChangeKind::New, "Organized update notes", "Changes are now grouped under New, Improved, and Fixed for quick scanning"),
-            entry(ChangeKind::New, "Button hover & click motion", "Buttons and segmented controls animate smoothly when Effects is on"),
-            entry(ChangeKind::Improved, "Full button sound feedback", "Wired sounds across clicker presets, selectors, macro controls, floating bar, and settings"),
-            entry(ChangeKind::Improved, "Dark minimal app icon", "Full-bleed matte dark cursor icon matching the UI with clean Task Manager name"),
-            entry(ChangeKind::Improved, "1:1 floating bar preview", "Matches the live bar with drag grip, speed text, Rec dot, and keycaps"),
-            entry(ChangeKind::Fixed, "Reopening from Floating Bar", "No longer shows a blank main window"),
-            entry(ChangeKind::Fixed, "Sounds toggle & multi-spot list", "Removed Sounds toggle delay and showed all placed click spots"),
+            entry(ChangeKind::Improved, "Organized update notes & full SFX", "Grouped New / Improved / Fixed notes and sound feedback across all buttons"),
+            entry(ChangeKind::Fixed, "Toast notifications", "Moved toast pill into the empty titlebar center so it never covers controls"),
         ],
         advanced: vec![
-            entry(ChangeKind::New, "Uncapped nanosecond pacer", "Removed 1,000 CPS clamp and 1 ms floor; Max mode skips wait loop while checking Shift+Esc"),
-            entry(ChangeKind::New, "Grouped changelog layout", "Replaced nested cards with unboxed New / Improved / Fixed sections"),
-            entry(ChangeKind::Improved, "Complete SFX wiring", "Added sfx::play across clicker, macro, floating bar, and settings callbacks"),
-            entry(ChangeKind::Improved, "Build speed & idle CPU", "opt-level = 1 app with opt-level 3 deps; UI timer drops to 10 Hz when hidden"),
-            entry(ChangeKind::Fixed, "Floating Bar & spot sync", "Synced Fx.on and win_reveal, updated sfx::set_enabled before Tap, dropped .take(3) cap"),
+            entry(ChangeKind::New, "Win32 DIB color scanner", "CreateDIBSection + BitBlt pixel sampling and auto-strided region scan with Chebyshev tolerance"),
+            entry(ChangeKind::New, "Native comdlg32 Export/Import", "GetSaveFileNameW / GetOpenFileNameW with schema validation, hotkey stripping, and collision-safe naming"),
+            entry(ChangeKind::New, "Uncapped nanosecond pacer", "Removed 1,000 CPS clamp and 1 ms floor while keeping Shift+Esc responsive"),
+            entry(ChangeKind::Improved, "Complete SFX & grouped changelog", "Wired 57 callbacks to sfx::play and replaced nested changelog cards with grouped rows"),
         ],
     }
 }

@@ -119,6 +119,22 @@ export component SidebarItem inherits Rectangle {
                         MoveTo { x: 10; y: 9; }
                         LineTo { x: 10; y: 13; }
                     }
+                    if root.icon-kind == 3 : Path {
+                        width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                        stroke: active ? #FFFFFF : Mac.label-sec;
+                        stroke-width: 1.5px;
+                        MoveTo { x: 12.5; y: 8.0; }
+                        ArcTo { x: 3.5; y: 8.0; radius-x: 4.5; radius-y: 4.5; sweep: false; large-arc: false; }
+                        ArcTo { x: 12.5; y: 8.0; radius-x: 4.5; radius-y: 4.5; sweep: false; large-arc: false; }
+                        MoveTo { x: 8; y: 1.8; }
+                        LineTo { x: 8; y: 4.2; }
+                        MoveTo { x: 8; y: 11.8; }
+                        LineTo { x: 8; y: 14.2; }
+                        MoveTo { x: 1.8; y: 8; }
+                        LineTo { x: 4.2; y: 8; }
+                        MoveTo { x: 11.8; y: 8; }
+                        LineTo { x: 14.2; y: 8; }
+                    }
                     }
                 }
 

@@ -1,7 +1,7 @@
 use crate::storage;
 use crate::types::{
     AppConfig, HotkeyBind, LiveStats, MacroDoc, MacroStep, STATE_BURST, STATE_CLICKING,
-    STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING,
+    STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING, STATE_WATCHING,
 };
 use crate::win32_input::{
     current_modifiers, get_cursor_pos, is_point_in_own_window, is_vk_down, mouse_button_down,
@@ -49,6 +49,8 @@ pub struct Engine {
     pub actual_cps_x10: Arc<AtomicU32>,
     pub current_macro_step: Arc<AtomicI32>,
     pub countdown_sec: Arc<AtomicU32>,
+    pub last_color_rgb: Arc<AtomicU32>,
+    pub color_hits: Arc<AtomicU64>,
     #[allow(dead_code)]
     pub self_hwnd: Arc<AtomicIsize>,
     pub dirty_ui: Arc<AtomicBool>,
@@ -69,6 +71,8 @@ impl Engine {
             actual_cps_x10: Arc::new(AtomicU32::new(0)),
             current_macro_step: Arc::new(AtomicI32::new(-1)),
             countdown_sec: Arc::new(AtomicU32::new(0)),
+            last_color_rgb: Arc::new(AtomicU32::new(0)),
+            color_hits: Arc::new(AtomicU64::new(0)),
             self_hwnd: Arc::new(AtomicIsize::new(0)),
             dirty_ui: Arc::new(AtomicBool::new(false)),
             suppress_hotkeys: Arc::new(AtomicBool::new(false)),
@@ -552,6 +556,138 @@ impl Engine {
         *self.worker.lock().unwrap() = handle.ok();
     }
 
+    pub fn toggle_color_watch(self: &Arc<Self>) {
+        if self.state.load(Ordering::SeqCst) == STATE_WATCHING {
+            self.stop_all();
+            return;
+        }
+        self.stop_all();
+        self.start_color_worker();
+    }
+
+    fn start_color_worker(self: &Arc<Self>) {
+        let (color_cfg, safety, doc) = {
+            let c = self.config.lock().unwrap();
+            let d = self.macro_doc.lock().unwrap().clone();
+            (c.color.clone(), c.safety.clone(), d)
+        };
+        if !color_cfg.color_picked {
+            return;
+        }
+        if color_cfg.mode == 1 && !color_cfg.area_picked {
+            return;
+        }
+        if color_cfg.action == 1 && doc.steps.iter().all(|s| !s.enabled) {
+            return;
+        }
+
+        self.stop_flag.store(false, Ordering::SeqCst);
+        self.color_hits.store(0, Ordering::Relaxed);
+        self.state.store(STATE_WATCHING, Ordering::SeqCst);
+        self.dirty_ui.store(true, Ordering::Relaxed);
+
+        let eng = Arc::clone(self);
+        let handle = std::thread::Builder::new()
+            .stack_size(128 * 1024)
+            .spawn(move || {
+                let _timer_guard = HighResTimerGuard::new();
+                let Some(mut scanner) = crate::color_scan::PixelScanner::new() else {
+                    eng.state.store(STATE_IDLE, Ordering::SeqCst);
+                    eng.dirty_ui.store(true, Ordering::Relaxed);
+                    return;
+                };
+                let target = (color_cfg.target_r, color_cfg.target_g, color_cfg.target_b);
+                let tol = color_cfg.tolerance_value();
+                let poll_ms = color_cfg.poll_ms.clamp(20, 1000) as u64;
+                let cooldown_ms = color_cfg.cooldown_ms.clamp(50, 10_000) as u64;
+                let mut hits: u64 = 0;
+
+                while !eng.stop_flag.load(Ordering::Relaxed) {
+                    if safety.corner_flick_failsafe {
+                        let (cx, cy) = get_cursor_pos();
+                        if cx <= 4 && cy <= 4 {
+                            break;
+                        }
+                    }
+
+                    let matched_pos: Option<(i32, i32)> = if color_cfg.mode == 0 {
+                        if let Some(rgb) = scanner.sample_pixel(color_cfg.spot_x, color_cfg.spot_y) {
+                            eng.last_color_rgb.store(
+                                crate::color_scan::pack_rgb(rgb.0, rgb.1, rgb.2),
+                                Ordering::Relaxed,
+                            );
+                            let is_match = crate::color_scan::colors_match(rgb, target, tol);
+                            let triggered = if color_cfg.watch_when == 1 {
+                                !is_match
+                            } else {
+                                is_match
+                            };
+                            if triggered {
+                                Some((color_cfg.spot_x, color_cfg.spot_y))
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        scanner.find_color(
+                            color_cfg.area_x,
+                            color_cfg.area_y,
+                            color_cfg.area_w,
+                            color_cfg.area_h,
+                            target,
+                            tol,
+                        )
+                    };
+
+                    if let Some((hx, hy)) = matched_pos {
+                        if !is_point_in_own_window(hx, hy) {
+                            hits += 1;
+                            eng.color_hits.store(hits, Ordering::Relaxed);
+                            if color_cfg.action == 1 {
+                                let bg_hwnd =
+                                    if safety.background_window_mode && safety.target_hwnd != 0 {
+                                        Some(safety.target_hwnd)
+                                    } else {
+                                        None
+                                    };
+                                run_macro_loop(
+                                    &doc,
+                                    safety.corner_flick_failsafe,
+                                    bg_hwnd,
+                                    &eng.stop_flag,
+                                    &eng.current_macro_step,
+                                    true,
+                                );
+                                eng.current_macro_step.store(-1, Ordering::Relaxed);
+                            } else if safety.background_window_mode && safety.target_hwnd != 0 {
+                                post_bg_click(safety.target_hwnd, color_cfg.button, hx, hy);
+                            } else {
+                                move_mouse_abs(hx, hy);
+                                mouse_click(color_cfg.button, 0, &eng.stop_flag);
+                            }
+                            if color_cfg.stop_after_match {
+                                break;
+                            }
+                            if !sleep_interruptible(cooldown_ms, &eng.stop_flag) {
+                                break;
+                            }
+                            continue;
+                        }
+                    }
+
+                    if !sleep_interruptible(poll_ms, &eng.stop_flag) {
+                        break;
+                    }
+                }
+
+                eng.state.store(STATE_IDLE, Ordering::SeqCst);
+                eng.dirty_ui.store(true, Ordering::Relaxed);
+            });
+        *self.worker.lock().unwrap() = handle.ok();
+    }
+
     fn spawn_hotkey_monitor(eng: Arc<Self>) {
         let _ = std::thread::Builder::new()
             .stack_size(64 * 1024)
@@ -560,6 +696,7 @@ impl Engine {
                 let mut prev_rec = false;
                 let mut prev_play = false;
                 let mut prev_stop = false;
+                let mut prev_color = false;
 
                 while !eng.shutdown.load(Ordering::Relaxed) {
                     if eng.suppress_hotkeys.load(Ordering::Relaxed) {
@@ -567,6 +704,7 @@ impl Engine {
                         prev_rec = false;
                         prev_play = false;
                         prev_stop = false;
+                        prev_color = false;
                         std::thread::sleep(Duration::from_millis(20));
                         continue;
                     }
@@ -589,6 +727,7 @@ impl Engine {
                     let d_click = hit(hk.clicker_toggle);
                     let d_rec = hit(hk.macro_record);
                     let d_play = hit(hk.macro_play);
+                    let d_color = hit(hk.color_toggle);
 
                     if d_stop && !prev_stop {
                         eng.stop_all();
@@ -616,12 +755,16 @@ impl Engine {
                         if d_play && !prev_play {
                             eng.toggle_macro_play();
                         }
+                        if d_color && !prev_color {
+                            eng.toggle_color_watch();
+                        }
                     }
 
                     prev_stop = d_stop;
                     prev_click = d_click;
                     prev_rec = d_rec;
                     prev_play = d_play;
+                    prev_color = d_color;
 
                     std::thread::sleep(Duration::from_millis(15));
                 }
@@ -641,7 +784,14 @@ pub fn run_macro_loop(
     let speed = pb.speed_multiplier.clamp(0.1, 10.0);
     let start = Instant::now();
     let mut loops_done: u32 = 0;
-    let mut rng: u64 = 0xD1B5_4A32_D192_ED03;
+    let mut rng: u64 = if emit_input {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64 ^ 0xD1B5_4A32_D192_ED03)
+            .unwrap_or(0xD1B5_4A32_D192_ED03)
+    } else {
+        0xD1B5_4A32_D192_ED03
+    };
 
     let enabled_indices: Vec<usize> = doc
         .steps
@@ -682,8 +832,16 @@ pub fn run_macro_loop(
             let s = &doc.steps[idx];
 
             if s.step_type == 0 {
-                let mut wait = (s.delay_ms as f64 / speed).round() as u64;
-                if pb.humanize && wait >= 10 {
+                let has_range = s.max_delay_ms > s.delay_ms;
+                let raw_ms = if has_range {
+                    rng = xorshift64(rng);
+                    let span = (s.max_delay_ms - s.delay_ms) as u64 + 1;
+                    s.delay_ms as u64 + (rng % span)
+                } else {
+                    s.delay_ms as u64
+                };
+                let mut wait = (raw_ms as f64 / speed).round() as u64;
+                if !has_range && pb.humanize && wait >= 10 {
                     rng = xorshift64(rng);
                     let jitter = ((rng % 21) as i64 - 10) * wait as i64 / 100;
                     wait = (wait as i64 + jitter).max(1) as u64;

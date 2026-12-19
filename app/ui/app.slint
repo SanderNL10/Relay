@@ -9,6 +9,7 @@ import { SubTabPane, SidebarItem, FloatingBarEditor } from "nav.slint";
 import { FloatingBarWindow } from "floating_bar.slint";
 import { ClickerTab } from "clicker_tab.slint";
 import { MacroTab } from "macro_tab.slint";
+import { ColorTab } from "color_tab.slint";
 import { SettingsTab } from "settings_tab.slint";
 export {
     StepRow, MultiPointItem, SavedMacroItem, WindowItem, TimelineSegItem, ChangelogItem, Fx, FloatingBarWindow
@@ -204,9 +205,41 @@ export component MainWindow inherits Window {
     callback rebind-step-key();
     callback cycle-step-btn();
     callback pick-step-click();
-    callback apply-inspector(string, string, string, string, string, string, string);
+    callback apply-inspector(string, string, string, string, string, string, string, string);
+    in-out property <string> insp-max-delay-text: "";
     callback toggle-macro-record();
     callback toggle-macro-play();
+
+    // Color Trigger properties & callbacks
+    in-out property <int> color-mode: 0;
+    in-out property <color> color-target-swatch: #34D399;
+    in-out property <color> color-live-swatch: #18181B;
+    in-out property <string> color-hex-text: "No color picked";
+    in-out property <string> color-spot-text: "Click Pick color to choose a spot";
+    in-out property <string> color-area-text: "No area picked";
+    in-out property <int> color-tol-preset: 1;
+    in-out property <int> color-watch-when: 0;
+    in-out property <int> color-action: 0;
+    in-out property <int> color-button: 0;
+    in-out property <int> color-after-match: 0;
+    in-out property <string> color-cooldown-text: "300";
+    in-out property <string> hk-color: "F9";
+    in-out property <bool> is-watching: false;
+    in-out property <string> color-footer-sub: "Pick a color to start";
+    callback set-color-mode(int);
+    callback pick-color-spot();
+    callback pick-color-area();
+    callback set-color-tol(int);
+    callback set-color-watch-when(int);
+    callback set-color-action(int);
+    callback set-color-button(int);
+    callback set-color-after-match(int);
+    callback set-color-cooldown(string);
+    callback toggle-color-watch();
+
+    callback export-current-macro();
+    callback export-saved-macro(int);
+    callback import-macro();
 
     callback rebind-hotkey(int);
     callback toggle-tray();
@@ -373,12 +406,18 @@ export component MainWindow inherits Window {
                     clicked => { root.active-tab = 1; root.tab-changed(); }
                 }
                 SidebarItem {
+                    label: "Color";
+                    icon-kind: 3;
+                    active: root.active-tab == 2;
+                    clicked => { root.active-tab = 2; root.tab-changed(); }
+                }
+                SidebarItem {
                     label: "Settings";
                     badge: (root.update-available && root.update-notify-enabled) ? "+1" : "";
                     badge-accent: root.update-available && root.update-notify-enabled;
                     icon-kind: 2;
-                    active: root.active-tab == 2;
-                    clicked => { root.active-tab = 2; root.tab-changed(); }
+                    active: root.active-tab == 3;
+                    clicked => { root.active-tab = 3; root.tab-changed(); }
                 }
 
                 Rectangle { vertical-stretch: 1; }
@@ -513,6 +552,7 @@ export component MainWindow inherits Window {
                 insp-after-text <=> root.insp-after-text;
                 insp-btn-label : root.insp-btn-label;
                 insp-delay-text <=> root.insp-delay-text;
+                insp-max-delay-text <=> root.insp-max-delay-text;
                 insp-hold-placeholder : root.insp-hold-placeholder;
                 insp-hold-text <=> root.insp-hold-text;
                 insp-key-label : root.insp-key-label;
@@ -550,7 +590,10 @@ export component MainWindow inherits Window {
                 timeline-segs : root.timeline-segs;
                 add-macro-text() => { root.add-macro-text(); }
                 add-macro-wait() => { root.add-macro-wait(); }
-                apply-inspector(a0, a1, a2, a3, a4, a5, a6) => { root.apply-inspector(a0, a1, a2, a3, a4, a5, a6); }
+                apply-inspector(a0, a1, a2, a3, a4, a5, a6, a7) => { root.apply-inspector(a0, a1, a2, a3, a4, a5, a6, a7); }
+                export-current-macro() => { root.export-current-macro(); }
+                export-saved-macro(a0) => { root.export-saved-macro(a0); }
+                import-macro() => { root.import-macro(); }
                 clear-macro() => { root.clear-macro(); }
                 close-inspector() => { root.close-inspector(); }
                 cycle-step-btn() => { root.cycle-step-btn(); }
@@ -583,7 +626,39 @@ export component MainWindow inherits Window {
                 tab-changed() => { root.tab-changed(); }
             }
 
-            if active-tab == 2 : SettingsTab {
+            if active-tab == 2 : ColorTab {
+                width: parent.width;
+                height: parent.height;
+                color-mode : root.color-mode;
+                color-target-swatch : root.color-target-swatch;
+                color-live-swatch : root.color-live-swatch;
+                color-hex-text : root.color-hex-text;
+                color-spot-text : root.color-spot-text;
+                color-area-text : root.color-area-text;
+                color-tol-preset : root.color-tol-preset;
+                color-watch-when : root.color-watch-when;
+                color-action : root.color-action;
+                color-button : root.color-button;
+                color-after-match : root.color-after-match;
+                color-cooldown-text <=> root.color-cooldown-text;
+                hk-color : root.hk-color;
+                rebinding-slot : root.rebinding-slot;
+                is-watching : root.is-watching;
+                color-footer-sub : root.color-footer-sub;
+                set-color-mode(a0) => { root.set-color-mode(a0); }
+                pick-color-spot() => { root.pick-color-spot(); }
+                pick-color-area() => { root.pick-color-area(); }
+                set-color-tol(a0) => { root.set-color-tol(a0); }
+                set-color-watch-when(a0) => { root.set-color-watch-when(a0); }
+                set-color-action(a0) => { root.set-color-action(a0); }
+                set-color-button(a0) => { root.set-color-button(a0); }
+                set-color-after-match(a0) => { root.set-color-after-match(a0); }
+                set-color-cooldown(a0) => { root.set-color-cooldown(a0); }
+                rebind-hotkey(a0) => { root.rebind-hotkey(a0); }
+                toggle-color-watch() => { root.toggle-color-watch(); }
+            }
+
+            if active-tab == 3 : SettingsTab {
                 width: parent.width;
                 height: parent.height;
                 app-version : root.app-version;
@@ -645,7 +720,7 @@ export component MainWindow inherits Window {
     }
 
     // Target Window Dropdown Overlay (Settings -> General tab, fixed Y — zero scroll drift)
-    if root.win-menu-open && root.active-tab == 2 && root.settings-subtab == 0 : Rectangle {
+    if root.win-menu-open && root.active-tab == 3 && root.settings-subtab == 0 : Rectangle {
         width: parent.width;
         height: parent.height;
         background: transparent;

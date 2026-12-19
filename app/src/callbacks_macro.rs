@@ -463,13 +463,17 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 }
             });
         }
-        ui.on_apply_inspector(move |delay, x, y, txt, hold, after, rep| {
+        ui.on_apply_inspector(move |delay, x, y, txt, hold, after, rep, max_delay| {
             if let Some(idx) = st.borrow().selected_step {
                 let mut d = e.macro_doc.lock().unwrap();
                 if let Some(step) = d.steps.get_mut(idx) {
                     if let Ok(v) = delay.trim().parse::<u32>() {
                         step.delay_ms = v.clamp(1, 60_000);
                     }
+                    step.max_delay_ms = match max_delay.trim().parse::<u32>() {
+                        Ok(v) if v > step.delay_ms => v.min(60_000),
+                        _ => 0,
+                    };
                     if let Ok(v) = x.trim().parse::<i32>() {
                         step.x = v;
                     }

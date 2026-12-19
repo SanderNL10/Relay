@@ -12,6 +12,11 @@ use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
     KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
+use windows_sys::Win32::UI::Controls::Dialogs::{
+    GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY,
+    OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 use windows_sys::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -47,6 +52,65 @@ pub fn open_url(url: &str) {
             SW_SHOWNORMAL,
         );
     }
+}
+
+fn macro_file_filter() -> Vec<u16> {
+    wide("Relay Macros (*.relay.json;*.json)\0*.relay.json;*.json\0All Files (*.*)\0*.*\0")
+}
+
+pub fn save_macro_dialog(default_name: &str) -> Option<PathBuf> {
+    let mut file_buf = vec![0u16; 4096];
+    let suggested = format!("{default_name}.relay.json");
+    let sug_w: Vec<u16> = suggested.encode_utf16().take(file_buf.len() - 1).collect();
+    file_buf[..sug_w.len()].copy_from_slice(&sug_w);
+
+    let filter = macro_file_filter();
+    let title = wide("Export Macro");
+    let def_ext = wide("json");
+
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = unsafe { GetActiveWindow() };
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = file_buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.lpstrDefExt = def_ext.as_ptr();
+    ofn.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    let ok = unsafe { GetSaveFileNameW(&mut ofn) };
+    (ok != 0).then(|| {
+        let len = file_buf
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(file_buf.len());
+        PathBuf::from(String::from_utf16_lossy(&file_buf[..len]))
+    })
+}
+
+pub fn open_macro_dialog() -> Option<PathBuf> {
+    let mut file_buf = vec![0u16; 4096];
+    let filter = macro_file_filter();
+    let title = wide("Import Macro");
+
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = unsafe { GetActiveWindow() };
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = file_buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.Flags =
+        OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    (ok != 0).then(|| {
+        let len = file_buf
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(file_buf.len());
+        PathBuf::from(String::from_utf16_lossy(&file_buf[..len]))
+    })
 }
 
 pub fn start_menu_shortcut_path() -> Option<PathBuf> {
