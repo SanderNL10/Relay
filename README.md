@@ -58,6 +58,8 @@ Most Windows auto clickers are either dated utilities from 2010 or bloated insta
 2. Run `Relay.exe` (no installer needed).
 3. Pick a speed preset, record a macro, or set a screen trigger.
 
+> **Use at your own risk:** some games with anti-cheat may detect auto clickers, macros, or screen triggers.
+
 > Windows SmartScreen may warn on unsigned executables (*More info → Run anyway*). Full source code is in `app/src/` if you want to inspect it or build it yourself.
 
 ---

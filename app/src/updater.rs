@@ -91,12 +91,12 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry(ChangeKind::Improved, "Cleaner image-only Trigger", "Removed Watch spot mode switcher so Trigger is focused directly on finding popups and buttons"),
-            entry(ChangeKind::New, "Native macro dropdown", "Pick Current loaded macro, any saved preset (with step count), or Browse .json file from one clean dropdown"),
+            entry(ChangeKind::Fixed, "Trigger finds every match", "Objects at odd pixel offsets were never detected because full-screen scans skipped every other pixel; Trigger now scans every position"),
+            entry(ChangeKind::New, "Anti-cheat warning", "Trigger tab states that some games with anti-cheat may detect auto clickers, macros, or screen triggers and to use at own risk"),
         ],
         advanced: vec![
-            entry(ChangeKind::Improved, "Trigger UI & dead-code cleanup", "Removed PickMode::ColorSpot, last_color_rgb, and unused pixel-sampling paths while keeping config.json backwards compatible"),
-            entry(ChangeKind::New, "Floating ScrollView macro picker", "Added pixel-aligned Trigger macro dropdown reusing WindowItem with auto-fitted height"),
+            entry(ChangeKind::Fixed, "Removed stride-2 scan heuristic", "find_template_in_buffer scans every pixel; deleted the step argument so odd-offset matches cannot regress"),
+            entry(ChangeKind::New, "Trigger risk notice", "Persistent notice card under Trigger controls plus README warning"),
         ],
     }
 }

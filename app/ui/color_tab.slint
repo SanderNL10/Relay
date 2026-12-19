@@ -321,6 +321,29 @@ export component ColorTab inherits VerticalLayout {
             }
         }
 
+        // Anti-cheat risk notice
+        Rectangle {
+            background: Mac.well;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Mac.group-border;
+
+            VerticalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+
+                Text {
+                    text: "Use at your own risk: some games with anti-cheat may detect auto clickers, macros, or screen triggers.";
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: Mac.label;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
         Rectangle { vertical-stretch: 1; }
     }
 

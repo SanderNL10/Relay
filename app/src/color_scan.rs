@@ -159,8 +159,6 @@ impl PixelScanner {
         let y1 = (y + h).clamp(y0 + 1, vy + vh);
         let cw = (x1 - x0).min(3840);
         let ch = (y1 - y0).min(2160);
-        let area = (cw as i64) * (ch as i64);
-        let step = if area > 640_000 { 2 } else { 1 };
         let buf = self.capture(x0, y0, cw, ch)?;
         let tw = tmpl.w as i32;
         let th = tmpl.h as i32;
@@ -171,7 +169,7 @@ impl PixelScanner {
                 || crate::win32_input::is_point_in_own_window(rx, ry)
                 || crate::win32_input::is_point_in_own_window(rx + tw - 1, ry + th - 1)
         };
-        find_template_in_buffer(buf, cw as usize, ch as usize, x0, y0, tmpl, tol, step, is_self)
+        find_template_in_buffer(buf, cw as usize, ch as usize, x0, y0, tmpl, tol, is_self)
     }
 }
 
@@ -482,7 +480,6 @@ pub fn find_template_in_buffer<F>(
     origin_y: i32,
     tmpl: &ImageTemplate,
     tol: u8,
-    step: usize,
     mut is_excluded: F,
 ) -> Option<(i32, i32)>
 where
@@ -507,7 +504,6 @@ where
     let max_misses = n - min_matches;
     let max_x = bw - tmpl.w;
     let max_y = bh - tmpl.h;
-    let step = step.max(1);
     let half_w = (tmpl.w / 2) as i32;
     let half_h = (tmpl.h / 2) as i32;
 
@@ -542,9 +538,9 @@ where
                     }
                 }
             }
-            x += step;
+            x += 1;
         }
-        y += step;
+        y += 1;
     }
     None
 }
@@ -638,13 +634,13 @@ mod tests {
                     pack_rgb(r.saturating_add(12), g.saturating_add(12), b.saturating_add(12));
             }
         }
-        let hit = find_template_in_buffer(&buf, bw, bh, 0, 0, &tmpl, 20, 2, |rx, ry| {
+        let hit = find_template_in_buffer(&buf, bw, bh, 0, 0, &tmpl, 20, |rx, ry| {
             rx < 70 && ry < 50
         });
         assert_eq!(hit, Some((100 + 20, 60 + 12)));
 
         // Exact tolerance (6) should reject the +12 shifted copy
-        let miss = find_template_in_buffer(&buf, bw, bh, 0, 0, &tmpl, 6, 2, |rx, ry| {
+        let miss = find_template_in_buffer(&buf, bw, bh, 0, 0, &tmpl, 6, |rx, ry| {
             rx < 70 && ry < 50
         });
         assert_eq!(miss, None);
@@ -655,6 +651,74 @@ mod tests {
         let loaded = load_template_from(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!((loaded.w, loaded.h, loaded.pixels), (tmpl.w, tmpl.h, tmpl.pixels));
+    }
+
+    #[test]
+    fn find_template_finds_copies_at_odd_pixel_offsets() {
+        // Regression: a stride of 2 used to miss any match at an odd x/y offset.
+        let tw = 24usize;
+        let th = 18usize;
+        let mut tpx = vec![pack_rgb(20, 24, 30); tw * th];
+        for y in 2..16 {
+            for x in 2..22 {
+                tpx[y * tw + x] = pack_rgb(240, 180, (30 + x * 7) as u8);
+            }
+        }
+        let tmpl = ImageTemplate::from_pixels(tw, th, tpx.clone()).unwrap();
+        let bw = 160usize;
+        let bh = 100usize;
+        let mut buf = vec![pack_rgb(12, 14, 18); bw * bh];
+        let (ox, oy) = (101usize, 61usize); // odd offsets
+        for y in 0..th {
+            for x in 0..tw {
+                buf[(oy + y) * bw + ox + x] = tpx[y * tw + x];
+            }
+        }
+        let hit = find_template_in_buffer(&buf, bw, bh, 0, 0, &tmpl, 6, |_, _| false);
+        assert_eq!(hit, Some((101 + 12, 61 + 9)));
+    }
+
+    #[test]
+    #[ignore = "needs a live desktop; run manually"]
+    fn live_screen_template_roundtrip_finds_odd_offsets() {
+        let snap = ScreenSnapshot::capture().expect("screen capture");
+        let (sx, sy, sw, sh) = (101i32, 61i32, 60i32, 40i32);
+        let mut raw = Vec::with_capacity((sw * sh) as usize);
+        for y in 0..sh {
+            let row = ((sy - snap.vy + y) as usize) * snap.w as usize;
+            let x0 = (sx - snap.vx) as usize;
+            raw.extend_from_slice(&snap.pixels[row + x0..row + x0 + sw as usize]);
+        }
+        let spread = {
+            let (mut lo, mut hi) = (u8::MAX, 0u8);
+            for &px in &raw {
+                let (r, _, _) = unpack_rgb(px);
+                lo = lo.min(r);
+                hi = hi.max(r);
+            }
+            hi.saturating_sub(lo)
+        };
+        if spread < 8 {
+            eprintln!("desktop looks uniform (locked screen?); skipping");
+            return;
+        }
+        let tmpl = ImageTemplate::from_pixels(sw as usize, sh as usize, raw).unwrap();
+        let hit = find_template_in_buffer(
+            &snap.pixels,
+            snap.w as usize,
+            snap.h as usize,
+            snap.vx,
+            snap.vy,
+            &tmpl,
+            20,
+            |_, _| false,
+        );
+        let (hx, hy) = hit.expect("template from live screen should be found");
+        let (cx, cy) = (sx + sw / 2, sy + sh / 2);
+        assert!(
+            (hx - cx).abs() <= 2 && (hy - cy).abs() <= 2,
+            "found at ({hx},{hy}), expected near ({cx},{cy})"
+        );
     }
 
     #[test]
