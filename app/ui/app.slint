@@ -808,24 +808,24 @@ export component MainWindow inherits Window {
         }
     }
 
-    // Toast Notification (centered above workspace footer, animated fade/slide)
+    // Toast Notification (centered in the empty titlebar band so it never covers controls)
     Rectangle {
-        x: 173px + (parent.width - 173px - self.width) / 2;
-        y: root.toast-text != "" ? parent.height - 98px : parent.height - 88px;
-        height: 30px;
-        width: 440px;
-        border-radius: 8px;
-        background: #202020;
+        width: min(max(toast-lbl.preferred-width + 24px, 140px), 460px);
+        height: 24px;
+        x: (parent.width - self.width) / 2;
+        y: root.toast-text != "" ? 4px : -28px;
+        border-radius: 12px;
+        background: #242426;
         border-width: 1px;
         border-color: Mac.rim-top;
         opacity: root.toast-text != "" ? 1.0 : 0.0;
         animate y, opacity { duration: Fx.on ? 180ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        Text {
+        toast-lbl := Text {
             x: 12px;
             width: parent.width - 24px;
             height: parent.height;
             text: root.toast-text;
-            font-size: 13px;
+            font-size: 12px;
             font-weight: 600;
             color: #FFFFFF;
             horizontal-alignment: center;
