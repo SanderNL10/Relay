@@ -346,32 +346,6 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                     );
                                     sync_all(&u, &e, &s, true);
                                 }
-                                PickMode::ColorSpot => {
-                                    let (r, g, b) = s
-                                        .color_snapshot
-                                        .as_ref()
-                                        .map(|snap| snap.sample(px, py))
-                                        .or_else(|| {
-                                            color_scan::PixelScanner::new()
-                                                .and_then(|mut sc| sc.sample_pixel(px, py))
-                                        })
-                                        .unwrap_or((0, 0, 0));
-                                    {
-                                        let mut c = e.config.lock().unwrap();
-                                        c.color.spot_x = px;
-                                        c.color.spot_y = py;
-                                        c.color.target_r = r;
-                                        c.color.target_g = g;
-                                        c.color.target_b = b;
-                                        c.color.color_picked = true;
-                                        storage::save_config(&c);
-                                    }
-                                    end_pick(&u, &mut s);
-                                    sfx::play(sfx::Sound::Success);
-                                    let hex = color_scan::format_hex(r, g, b);
-                                    show_toast(&u, &mut s, format!("Picked {hex} at ({px}, {py})"));
-                                    sync_all(&u, &e, &s, true);
-                                }
                                 PickMode::ColorArea | PickMode::ColorImage | PickMode::None => {}
                             }
                             refresh_pick_overlay(&e, &s);

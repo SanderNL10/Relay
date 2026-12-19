@@ -49,7 +49,6 @@ pub struct Engine {
     pub actual_cps_x10: Arc<AtomicU32>,
     pub current_macro_step: Arc<AtomicI32>,
     pub countdown_sec: Arc<AtomicU32>,
-    pub last_color_rgb: Arc<AtomicU32>,
     pub color_hits: Arc<AtomicU64>,
     pub color_template: Arc<Mutex<Option<Arc<crate::color_scan::ImageTemplate>>>>,
     #[allow(dead_code)]
@@ -72,7 +71,6 @@ impl Engine {
             actual_cps_x10: Arc::new(AtomicU32::new(0)),
             current_macro_step: Arc::new(AtomicI32::new(-1)),
             countdown_sec: Arc::new(AtomicU32::new(0)),
-            last_color_rgb: Arc::new(AtomicU32::new(0)),
             color_hits: Arc::new(AtomicU64::new(0)),
             color_template: Arc::new(Mutex::new(
                 crate::color_scan::load_template().map(Arc::new),
@@ -602,14 +600,10 @@ impl Engine {
             let t = self.color_template.lock().unwrap().clone();
             (c.color.clone(), c.safety.clone(), d, t)
         };
-        if color_cfg.mode == 0 {
-            if tmpl.is_none() {
-                return;
-            }
-            if color_cfg.search_scope == 1 && !color_cfg.area_picked {
-                return;
-            }
-        } else if !color_cfg.color_picked {
+        let Some(tmpl) = tmpl else {
+            return;
+        };
+        if color_cfg.search_scope == 1 && !color_cfg.area_picked {
             return;
         }
         let doc = if color_cfg.action == 1 {
@@ -639,8 +633,6 @@ impl Engine {
                     eng.dirty_ui.store(true, Ordering::Relaxed);
                     return;
                 };
-                let target = (color_cfg.target_r, color_cfg.target_g, color_cfg.target_b);
-                let tol = color_cfg.tolerance_value();
                 let poll_ms = color_cfg.poll_ms.clamp(20, 1000) as u64;
                 let cooldown_ms = color_cfg.cooldown_ms.clamp(50, 10_000) as u64;
                 let mut hits: u64 = 0;
@@ -653,49 +645,24 @@ impl Engine {
                         }
                     }
 
-                    let matched_pos: Option<(i32, i32)> = if color_cfg.mode == 0 {
-                        if let Some(ref t) = tmpl {
-                            let (sx, sy, sw, sh) = if color_cfg.search_scope == 1 {
-                                (
-                                    color_cfg.area_x,
-                                    color_cfg.area_y,
-                                    color_cfg.area_w,
-                                    color_cfg.area_h,
-                                )
-                            } else {
-                                crate::color_scan::virtual_screen_bounds()
-                            };
-                            scanner.find_template(
-                                sx,
-                                sy,
-                                sw,
-                                sh,
-                                t,
-                                color_cfg.template_tolerance_value(),
-                            )
-                        } else {
-                            None
-                        }
-                    } else if let Some(rgb) = scanner.sample_pixel(color_cfg.spot_x, color_cfg.spot_y)
-                    {
-                        eng.last_color_rgb.store(
-                            crate::color_scan::pack_rgb(rgb.0, rgb.1, rgb.2),
-                            Ordering::Relaxed,
-                        );
-                        let is_match = crate::color_scan::colors_match(rgb, target, tol);
-                        let triggered = if color_cfg.watch_when == 1 {
-                            !is_match
-                        } else {
-                            is_match
-                        };
-                        if triggered {
-                            Some((color_cfg.spot_x, color_cfg.spot_y))
-                        } else {
-                            None
-                        }
+                    let (sx, sy, sw, sh) = if color_cfg.search_scope == 1 {
+                        (
+                            color_cfg.area_x,
+                            color_cfg.area_y,
+                            color_cfg.area_w,
+                            color_cfg.area_h,
+                        )
                     } else {
-                        None
+                        crate::color_scan::virtual_screen_bounds()
                     };
+                    let matched_pos = scanner.find_template(
+                        sx,
+                        sy,
+                        sw,
+                        sh,
+                        &tmpl,
+                        color_cfg.template_tolerance_value(),
+                    );
 
                     if let Some((hx, hy)) = matched_pos {
                         if !is_point_in_own_window(hx, hy) {

@@ -52,7 +52,6 @@ pub(crate) enum PickMode {
     MultiClick,
     MacroClick,
     EditStepClick,
-    ColorSpot,
     ColorArea,
     ColorImage,
 }

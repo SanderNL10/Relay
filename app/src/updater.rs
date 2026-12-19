@@ -91,15 +91,12 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry(ChangeKind::New, "Hold-to-drag image capture & auto-snap", "Drag a box around any popup or button; Relay draws a live selection rectangle and trims background margin automatically"),
-            entry(ChangeKind::New, "Pick any macro for Trigger", "Run the currently loaded macro, switch saved presets, or link a .json macro file when a trigger fires"),
-            entry(ChangeKind::Improved, "Simplified Trigger tab", "Removed redundant Find color mode so Trigger stays focused on Find image and Watch spot"),
-            entry(ChangeKind::Fixed, "Instant clean window close", "Closing Relay now hides and exits immediately with no lingering empty window frame"),
+            entry(ChangeKind::Improved, "Cleaner image-only Trigger", "Removed Watch spot mode switcher so Trigger is focused directly on finding popups and buttons"),
+            entry(ChangeKind::New, "Native macro dropdown", "Pick Current loaded macro, any saved preset (with step count), or Browse .json file from one clean dropdown"),
         ],
         advanced: vec![
-            entry(ChangeKind::New, "Live drag overlay & auto_trim_bounds", "Added drag_rect distance-field box in overlay.rs and border-median foreground snapping in color_scan.rs"),
-            entry(ChangeKind::New, "Trigger macro target resolution", "ColorConfig supports Current, Saved preset, and external .json macro paths validated before worker start"),
-            entry(ChangeKind::Fixed, "Direct shutdown in on_window_close", "Removed 220ms inner-only win_reveal delay and ensured MainWindow::hide() before quit_event_loop()"),
+            entry(ChangeKind::Improved, "Trigger UI & dead-code cleanup", "Removed PickMode::ColorSpot, last_color_rgb, and unused pixel-sampling paths while keeping config.json backwards compatible"),
+            entry(ChangeKind::New, "Floating ScrollView macro picker", "Added pixel-aligned Trigger macro dropdown reusing WindowItem with auto-fitted height"),
         ],
     }
 }

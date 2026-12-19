@@ -210,12 +210,7 @@ export component MainWindow inherits Window {
     callback toggle-macro-record();
     callback toggle-macro-play();
 
-    // Color Trigger properties & callbacks
-    in-out property <int> color-mode: 0;
-    in-out property <color> color-target-swatch: #34D399;
-    in-out property <color> color-live-swatch: #18181B;
-    in-out property <string> color-hex-text: "No color picked";
-    in-out property <string> color-spot-text: "Click Pick color to choose a spot";
+    // Trigger properties & callbacks
     in-out property <string> color-area-text: "No area picked";
     in-out property <bool> color-image-captured: false;
     in-out property <image> color-image-preview;
@@ -223,24 +218,23 @@ export component MainWindow inherits Window {
     in-out property <string> color-image-sub: "Capture any button or popup";
     in-out property <int> color-search-scope: 0;
     in-out property <int> color-tol-preset: 1;
-    in-out property <int> color-watch-when: 0;
     in-out property <int> color-action: 0;
     in-out property <string> color-macro-label: "Current loaded macro";
+    in-out property <bool> color-macro-menu-open: false;
+    in-out property <[WindowItem]> color-macro-options: [];
     in-out property <int> color-button: 0;
     in-out property <int> color-after-match: 0;
     in-out property <string> color-cooldown-text: "300";
     in-out property <string> hk-color: "F9";
     in-out property <bool> is-watching: false;
-    in-out property <string> color-footer-sub: "Pick a color to start";
-    callback set-color-mode(int);
-    callback pick-color-spot();
+    in-out property <string> color-footer-sub: "Capture an image to start";
     callback pick-color-area();
     callback capture-color-image();
     callback set-color-search-scope(int);
     callback set-color-tol(int);
-    callback set-color-watch-when(int);
     callback set-color-action(int);
-    callback cycle-color-macro();
+    callback open-color-macro-picker();
+    callback select-color-macro(int);
     callback browse-color-macro();
     callback set-color-button(int);
     callback set-color-after-match(int);
@@ -639,11 +633,6 @@ export component MainWindow inherits Window {
             if active-tab == 2 : ColorTab {
                 width: parent.width;
                 height: parent.height;
-                color-mode : root.color-mode;
-                color-target-swatch : root.color-target-swatch;
-                color-live-swatch : root.color-live-swatch;
-                color-hex-text : root.color-hex-text;
-                color-spot-text : root.color-spot-text;
                 color-area-text : root.color-area-text;
                 color-image-captured : root.color-image-captured;
                 color-image-preview : root.color-image-preview;
@@ -651,9 +640,9 @@ export component MainWindow inherits Window {
                 color-image-sub : root.color-image-sub;
                 color-search-scope : root.color-search-scope;
                 color-tol-preset : root.color-tol-preset;
-                color-watch-when : root.color-watch-when;
                 color-action : root.color-action;
                 color-macro-label : root.color-macro-label;
+                color-macro-menu-open : root.color-macro-menu-open;
                 color-button : root.color-button;
                 color-after-match : root.color-after-match;
                 color-cooldown-text <=> root.color-cooldown-text;
@@ -661,16 +650,12 @@ export component MainWindow inherits Window {
                 rebinding-slot : root.rebinding-slot;
                 is-watching : root.is-watching;
                 color-footer-sub : root.color-footer-sub;
-                set-color-mode(a0) => { root.set-color-mode(a0); }
-                pick-color-spot() => { root.pick-color-spot(); }
                 pick-color-area() => { root.pick-color-area(); }
                 capture-color-image() => { root.capture-color-image(); }
                 set-color-search-scope(a0) => { root.set-color-search-scope(a0); }
                 set-color-tol(a0) => { root.set-color-tol(a0); }
-                set-color-watch-when(a0) => { root.set-color-watch-when(a0); }
                 set-color-action(a0) => { root.set-color-action(a0); }
-                cycle-color-macro() => { root.cycle-color-macro(); }
-                browse-color-macro() => { root.browse-color-macro(); }
+                open-color-macro-picker() => { root.open-color-macro-picker(); }
                 set-color-button(a0) => { root.set-color-button(a0); }
                 set-color-after-match(a0) => { root.set-color-after-match(a0); }
                 set-color-cooldown(a0) => { root.set-color-cooldown(a0); }
@@ -811,6 +796,114 @@ export component MainWindow inherits Window {
                                 color: w.active ? #FFFFFF : Mac.label;
                                 vertical-alignment: center;
                                 overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Trigger Macro Dropdown Overlay (Trigger tab -> When matched: Run macro)
+    if root.color-macro-menu-open && root.active-tab == 2 && root.color-action == 1 : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        TouchArea {
+            clicked => { root.color-macro-menu-open = false; }
+        }
+
+        Rectangle {
+            x: 506px;
+            y: root.color-search-scope == 1 ? 404px : 359px;
+            width: 224px;
+            height: min((root.color-macro-options.length + 2) * 31px + 18px, root.color-search-scope == 1 ? 196px : 230px);
+            border-radius: 8px;
+            background: #1E1E1E;
+            border-width: 1px;
+            border-color: #FFFFFF1C;
+            clip: true;
+
+            ScrollView {
+                width: parent.width;
+                height: parent.height;
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 3px;
+                    alignment: start;
+
+                    Rectangle {
+                        height: 28px;
+                        border-radius: 6px;
+                        background: root.color-macro-label == "Current loaded macro" ? Mac.chip-active-bg : (cmcur-ta.has-hover ? #FFFFFF10 : transparent);
+                        cmcur-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.color-macro-menu-open = false;
+                                root.select-color-macro(-1);
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            Text {
+                                text: "Current loaded macro";
+                                font-size: 13px;
+                                font-weight: root.color-macro-label == "Current loaded macro" ? 700 : 500;
+                                color: root.color-macro-label == "Current loaded macro" ? #FFFFFF : Mac.label;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    for m[idx] in root.color-macro-options : Rectangle {
+                        height: 28px;
+                        border-radius: 6px;
+                        background: m.active ? Mac.chip-active-bg : (cmopt-ta.has-hover ? #FFFFFF10 : transparent);
+                        cmopt-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.color-macro-menu-open = false;
+                                root.select-color-macro(idx);
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            Text {
+                                text: m.title;
+                                font-size: 13px;
+                                font-weight: m.active ? 700 : 500;
+                                color: m.active ? #FFFFFF : Mac.label;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Mac.divider; }
+
+                    Rectangle {
+                        height: 28px;
+                        border-radius: 6px;
+                        background: cmfile-ta.has-hover ? #FFFFFF10 : transparent;
+                        cmfile-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.color-macro-menu-open = false;
+                                root.browse-color-macro();
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            Text {
+                                text: "Browse .json file...";
+                                font-size: 13px;
+                                font-weight: 500;
+                                color: Mac.label-sec;
+                                vertical-alignment: center;
                             }
                         }
                     }

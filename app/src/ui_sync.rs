@@ -16,9 +16,8 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     ui.set_update_notify_enabled(cfg.safety.update_notifications);
     ui.set_whats_new_after_update(cfg.safety.show_whats_new_after_update);
     ui.set_windows_app_registered(cfg.safety.windows_app_registered);
-    // Color Trigger sync
+    // Trigger sync
     let col = &cfg.color;
-    ui.set_color_mode(col.mode.min(1) as i32);
     ui.set_color_search_scope(col.search_scope.min(1) as i32);
     if let Ok(tmpl_guard) = eng.color_template.lock() {
         if let Some(ref tmpl) = *tmpl_guard {
@@ -38,33 +37,6 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
             ui.set_color_image_sub("Capture any button or popup".into());
         }
     }
-    ui.set_color_target_swatch(slint::Color::from_rgb_u8(
-        col.target_r,
-        col.target_g,
-        col.target_b,
-    ));
-    ui.set_color_hex_text(
-        if col.color_picked {
-            format!(
-                "{}  RGB({}, {}, {})",
-                crate::color_scan::format_hex(col.target_r, col.target_g, col.target_b),
-                col.target_r,
-                col.target_g,
-                col.target_b
-            )
-        } else {
-            "No color picked".to_string()
-        }
-        .into(),
-    );
-    ui.set_color_spot_text(
-        if col.color_picked {
-            format!("Spot ({}, {})", col.spot_x, col.spot_y)
-        } else {
-            "Click Pick spot to choose a spot".to_string()
-        }
-        .into(),
-    );
     ui.set_color_area_text(
         if col.area_picked {
             format!("{}x{} at ({}, {})", col.area_w, col.area_h, col.area_x, col.area_y)
@@ -74,7 +46,6 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         .into(),
     );
     ui.set_color_tol_preset(col.tolerance_preset.min(2) as i32);
-    ui.set_color_watch_when(col.watch_when.min(1) as i32);
     ui.set_color_action(col.action.min(1) as i32);
     let macro_label = match col.macro_target_kind {
         1 if !col.macro_target_name.trim().is_empty() => format!("Saved: {}", col.macro_target_name),
@@ -566,7 +537,6 @@ pub(crate) fn pick_overlay_content(e: &Engine, mode: PickMode, placed: usize) ->
             vec![],
         ),
         PickMode::MacroClick => ("Click to add click steps".into(), vec![]),
-        PickMode::ColorSpot => ("Click a spot on screen to watch. Esc to cancel".into(), vec![]),
         PickMode::ColorArea => ("Hold and drag a box for the search area. Esc to cancel".into(), vec![]),
         PickMode::ColorImage => ("Hold and drag a box around the button or popup. Esc to cancel".into(), vec![]),
         _ => ("Click the new spot. Esc to cancel".into(), vec![]),
@@ -598,7 +568,7 @@ pub(crate) fn start_pick(u: &MainWindow, e: &Engine, s: &mut UiState, mode: Pick
     s.color_drag_cur = None;
     s.pick_minimized = true;
     u.window().set_minimized(true);
-    if mode == PickMode::ColorSpot || mode == PickMode::ColorImage {
+    if mode == PickMode::ColorImage {
         // Capture clean virtual screen BEFORE showing the dimmed overlay.
         std::thread::sleep(Duration::from_millis(80));
         s.color_snapshot = crate::color_scan::ScreenSnapshot::capture();
@@ -668,8 +638,6 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     let watching = live.state == STATE_WATCHING;
     ui.set_is_watching(watching);
     if watching {
-        let rgb = crate::color_scan::unpack_rgb(eng.last_color_rgb.load(Ordering::Relaxed));
-        ui.set_color_live_swatch(slint::Color::from_rgb_u8(rgb.0, rgb.1, rgb.2));
         let hits = eng.color_hits.load(Ordering::Relaxed);
         ui.set_color_footer_sub(format!("Watching · {hits} {}", if hits == 1 { "match" } else { "matches" }).into());
     } else {

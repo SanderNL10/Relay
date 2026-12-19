@@ -5,26 +5,11 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
-        ui.on_set_color_mode(move |m| {
-            sfx::play(sfx::Sound::Tap);
-            {
-                let mut c = e.config.lock().unwrap();
-                c.color.mode = m.clamp(0, 1) as u8;
-                storage::save_config(&c);
-            }
-            if let Some(u) = uw.upgrade() {
-                sync_all(&u, &e, &st.borrow(), false);
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
         ui.on_capture_color_image(move || {
             sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
+                u.set_color_macro_menu_open(false);
                 start_pick(&u, &e, &mut s, PickMode::ColorImage);
             }
         });
@@ -41,19 +26,8 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 storage::save_config(&c);
             }
             if let Some(u) = uw.upgrade() {
+                u.set_color_macro_menu_open(false);
                 sync_all(&u, &e, &st.borrow(), false);
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
-        ui.on_pick_color_spot(move || {
-            sfx::play(sfx::Sound::Tap);
-            let mut s = st.borrow_mut();
-            if let Some(u) = uw.upgrade() {
-                start_pick(&u, &e, &mut s, PickMode::ColorSpot);
             }
         });
     }
@@ -65,6 +39,7 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
+                u.set_color_macro_menu_open(false);
                 start_pick(&u, &e, &mut s, PickMode::ColorArea);
             }
         });
@@ -89,22 +64,6 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
-        ui.on_set_color_watch_when(move |w| {
-            sfx::play(sfx::Sound::Tap);
-            {
-                let mut c = e.config.lock().unwrap();
-                c.color.watch_when = w.clamp(0, 1) as u8;
-                storage::save_config(&c);
-            }
-            if let Some(u) = uw.upgrade() {
-                sync_all(&u, &e, &st.borrow(), false);
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
         ui.on_set_color_action(move |a| {
             sfx::play(sfx::Sound::Tap);
             {
@@ -113,6 +72,7 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 storage::save_config(&c);
             }
             if let Some(u) = uw.upgrade() {
+                u.set_color_macro_menu_open(false);
                 sync_all(&u, &e, &st.borrow(), false);
             }
         });
@@ -121,38 +81,51 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
-        ui.on_cycle_color_macro(move || {
+        ui.on_open_color_macro_picker(move || {
             sfx::play(sfx::Sound::Tap);
-            st.borrow_mut().refresh_saved_macros();
-            let names: Vec<String> = st
-                .borrow()
-                .saved_macros
-                .iter()
-                .map(|(n, _, _)| n.clone())
-                .collect();
-            let mut c = e.config.lock().unwrap();
-            if names.is_empty() {
+            let Some(u) = uw.upgrade() else {
+                return;
+            };
+            let opening = !u.get_color_macro_menu_open();
+            if opening {
+                st.borrow_mut().refresh_saved_macros();
+                let (kind, target_name) = {
+                    let c = e.config.lock().unwrap();
+                    (c.color.macro_target_kind, c.color.macro_target_name.clone())
+                };
+                let items: Vec<WindowItem> = st
+                    .borrow()
+                    .saved_macros
+                    .iter()
+                    .map(|(name, steps, _)| WindowItem {
+                        title: format!("{name} ({steps})").into(),
+                        active: kind == 1 && target_name == *name,
+                    })
+                    .collect();
+                u.set_color_macro_options(ModelRc::new(VecModel::from(items)));
+            }
+            u.set_color_macro_menu_open(opening);
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_select_color_macro(move |idx| {
+            sfx::play(sfx::Sound::Tap);
+            if idx < 0 {
+                let mut c = e.config.lock().unwrap();
                 c.color.macro_target_kind = 0;
                 c.color.macro_target_name.clear();
-            } else if c.color.macro_target_kind == 1 {
-                if let Some(pos) = names.iter().position(|n| n == &c.color.macro_target_name) {
-                    if pos + 1 < names.len() {
-                        c.color.macro_target_name = names[pos + 1].clone();
-                    } else {
-                        c.color.macro_target_kind = 0;
-                        c.color.macro_target_name.clear();
-                    }
-                } else {
-                    c.color.macro_target_kind = 1;
-                    c.color.macro_target_name = names[0].clone();
-                }
-            } else {
+                storage::save_config(&c);
+            } else if let Some((name, _, _)) = st.borrow().saved_macros.get(idx as usize).cloned() {
+                let mut c = e.config.lock().unwrap();
                 c.color.macro_target_kind = 1;
-                c.color.macro_target_name = names[0].clone();
+                c.color.macro_target_name = name;
+                storage::save_config(&c);
             }
-            storage::save_config(&c);
-            drop(c);
             if let Some(u) = uw.upgrade() {
+                u.set_color_macro_menu_open(false);
                 sync_all(&u, &e, &st.borrow(), false);
             }
         });
@@ -253,22 +226,15 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 let t = e.color_template.lock().unwrap();
                 (c.color.clone(), d, t.is_some())
             };
-            if color_cfg.mode == 0 {
-                if !has_tmpl {
-                    if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), "Capture an image first");
-                    }
-                    return;
-                }
-                if color_cfg.search_scope == 1 && !color_cfg.area_picked {
-                    if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), "Pick a search area first");
-                    }
-                    return;
-                }
-            } else if !color_cfg.color_picked {
+            if !has_tmpl {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), "Pick a spot on screen first");
+                    show_toast(&u, &mut st.borrow_mut(), "Capture an image first");
+                }
+                return;
+            }
+            if color_cfg.search_scope == 1 && !color_cfg.area_picked {
+                if let Some(u) = uw.upgrade() {
+                    show_toast(&u, &mut st.borrow_mut(), "Pick a search area first");
                 }
                 return;
             }

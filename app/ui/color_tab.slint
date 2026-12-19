@@ -2,11 +2,6 @@ import { Mac, Fx } from "theme.slint";
 import { KbdCap, MacBtn, MacDivider, MacGroup, MacInput, MacSegmented } from "widgets.slint";
 
 export component ColorTab inherits VerticalLayout {
-    in property <int> color-mode; // 0 = Find image, 1 = Watch spot
-    in property <color> color-target-swatch;
-    in property <color> color-live-swatch;
-    in property <string> color-hex-text;
-    in property <string> color-spot-text;
     in property <string> color-area-text;
     in property <bool> color-image-captured;
     in property <image> color-image-preview;
@@ -14,9 +9,9 @@ export component ColorTab inherits VerticalLayout {
     in property <string> color-image-sub;
     in property <int> color-search-scope; // 0 = Full screen, 1 = Area
     in property <int> color-tol-preset; // 0 = Exact, 1 = Close, 2 = Loose
-    in property <int> color-watch-when; // 0 = Matches, 1 = Changes
     in property <int> color-action; // 0 = Click, 1 = Run macro
     in property <string> color-macro-label;
+    in property <bool> color-macro-menu-open;
     in property <int> color-button; // 0 = Left, 1 = Right, 2 = Middle
     in property <int> color-after-match; // 0 = Keep watching, 1 = Stop
     in-out property <string> color-cooldown-text;
@@ -25,16 +20,12 @@ export component ColorTab inherits VerticalLayout {
     in property <bool> is-watching;
     in property <string> color-footer-sub;
 
-    callback set-color-mode(int);
-    callback pick-color-spot();
     callback pick-color-area();
     callback capture-color-image();
     callback set-color-search-scope(int);
     callback set-color-tol(int);
-    callback set-color-watch-when(int);
     callback set-color-action(int);
-    callback cycle-color-macro();
-    callback browse-color-macro();
+    callback open-color-macro-picker();
     callback set-color-button(int);
     callback set-color-after-match(int);
     callback set-color-cooldown(string);
@@ -58,100 +49,19 @@ export component ColorTab inherits VerticalLayout {
                 color: Mac.label;
                 vertical-alignment: center;
             }
-            MacSegmented {
-                width: 216px;
-                height: 28px;
-                a: "Find image";
-                b: "Watch spot";
-                current: root.color-mode;
-                select(i) => { root.set-color-mode(i); }
-            }
         }
 
         Text {
-            text: root.color-mode == 0
-                ? "Finds a button or popup anywhere on screen — drag a box around it to auto-snap."
-                : "Watches one fixed spot for a color change — good for timers and reaction cues.";
+            text: "Finds a button or popup anywhere on screen — drag a box around it to auto-snap.";
             font-size: 12px;
             color: Mac.label-sec;
         }
 
-        // Group 1: Image Pattern or Watched Spot
+        // Group 1: Image Pattern & Search Scope
         MacGroup {
             VerticalLayout {
-                // Mode 1: Watch spot (fixed pixel color + live swatch + 1-click picker)
-                if root.color-mode == 1 : HorizontalLayout {
-                    height: 48px;
-                    padding-left: 14px;
-                    padding-right: 12px;
-                    spacing: 10px;
-                    alignment: space-between;
-
-                    HorizontalLayout {
-                        spacing: 10px;
-                        alignment: start;
-
-                        Rectangle {
-                            width: 22px;
-                            height: 22px;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: 6px;
-                            background: root.color-target-swatch;
-                            border-width: 1px;
-                            border-color: #FFFFFF38;
-                        }
-
-                        VerticalLayout {
-                            alignment: center;
-                            spacing: 1px;
-                            Text {
-                                text: root.color-hex-text;
-                                font-family: "Cascadia Mono";
-                                font-size: 13px;
-                                font-weight: 600;
-                                color: Mac.label;
-                            }
-                            Text {
-                                text: root.color-spot-text;
-                                font-size: 12px;
-                                color: Mac.label-sec;
-                            }
-                        }
-                    }
-
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: end;
-
-                        if root.is-watching && root.color-mode == 1 : HorizontalLayout {
-                            spacing: 5px;
-                            alignment: center;
-                            Text { text: "Now"; font-size: 12px; color: Mac.label-ter; vertical-alignment: center; }
-                            Rectangle {
-                                width: 16px;
-                                height: 16px;
-                                y: (parent.height - self.height) / 2;
-                                border-radius: 4px;
-                                background: root.color-live-swatch;
-                                border-width: 1px;
-                                border-color: #FFFFFF38;
-                            }
-                        }
-
-                        MacBtn {
-                            width: 108px;
-                            height: 28px;
-                            compact: true;
-                            font-sz: 12px;
-                            y: (parent.height - self.height) / 2;
-                            text: "Pick spot";
-                            clicked => { root.pick-color-spot(); }
-                        }
-                    }
-                }
-
-                // Mode 0: Captured image snippet preview + Capture button
-                if root.color-mode == 0 : HorizontalLayout {
+                // Captured image snippet preview + Capture button
+                HorizontalLayout {
                     height: 54px;
                     padding-left: 14px;
                     padding-right: 12px;
@@ -242,26 +152,8 @@ export component ColorTab inherits VerticalLayout {
 
                 MacDivider {}
 
-                // Conditional row: Watch spot ("Trigger when") OR Find image ("Search")
-                if root.color-mode == 1 : HorizontalLayout {
-                    height: 44px;
-                    padding-left: 14px;
-                    padding-right: 12px;
-                    alignment: space-between;
-                    Text { text: "Trigger when"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                    MacSegmented {
-                        width: 210px;
-                        height: 26px;
-                        y: (parent.height - self.height) / 2;
-                        a: "Matches";
-                        b: "Changes";
-                        current: root.color-watch-when;
-                        select(i) => { root.set-color-watch-when(i); }
-                    }
-                }
-
-                // Mode 0: Search scope (Full screen vs Area)
-                if root.color-mode == 0 : HorizontalLayout {
+                // Search scope (Full screen vs Area)
+                HorizontalLayout {
                     height: 44px;
                     padding-left: 14px;
                     padding-right: 12px;
@@ -278,8 +170,8 @@ export component ColorTab inherits VerticalLayout {
                     }
                 }
 
-                if root.color-mode == 0 && root.color-search-scope == 1 : MacDivider {}
-                if root.color-mode == 0 && root.color-search-scope == 1 : HorizontalLayout {
+                if root.color-search-scope == 1 : MacDivider {}
+                if root.color-search-scope == 1 : HorizontalLayout {
                     height: 44px;
                     padding-left: 14px;
                     padding-right: 12px;
@@ -345,38 +237,23 @@ export component ColorTab inherits VerticalLayout {
 
                 if root.color-action == 1 : MacDivider {}
                 if root.color-action == 1 : HorizontalLayout {
-                    height: 46px;
+                    height: 44px;
                     padding-left: 14px;
                     padding-right: 12px;
                     spacing: 8px;
                     alignment: space-between;
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 1px;
-                        Text { text: "Macro to run"; font-size: 14px; font-weight: 500; color: Mac.label; }
-                        Text { text: root.color-macro-label; font-size: 12px; color: Mac.label-sec; overflow: elide; }
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        alignment: end;
-                        MacBtn {
-                            width: 74px;
-                            height: 26px;
-                            compact: true;
-                            font-sz: 12px;
-                            y: (parent.height - self.height) / 2;
-                            text: "Switch";
-                            clicked => { root.cycle-color-macro(); }
-                        }
-                        MacBtn {
-                            width: 68px;
-                            height: 26px;
-                            compact: true;
-                            font-sz: 12px;
-                            y: (parent.height - self.height) / 2;
-                            text: "File...";
-                            clicked => { root.browse-color-macro(); }
-                        }
+                    Text { text: "Macro to run"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                    MacBtn {
+                        width: 224px;
+                        height: 28px;
+                        compact: true;
+                        align-left: true;
+                        chevron: true;
+                        font-sz: 12px;
+                        y: (parent.height - self.height) / 2;
+                        text: root.color-macro-label;
+                        selected: root.color-macro-menu-open;
+                        clicked => { root.open-color-macro-picker(); }
                     }
                 }
 

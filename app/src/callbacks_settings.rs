@@ -265,6 +265,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 u.set_clear_macro_armed(false);
                 u.set_win_menu_open(false);
                 u.set_preset_menu_open(false);
+                u.set_color_macro_menu_open(false);
                 s.clear_window_cache(&u);
                 sync_all(&u, &e, &s, false);
             }

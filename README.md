@@ -38,7 +38,7 @@ Most Windows auto clickers are either dated utilities from 2010 or bloated insta
 | :--- | :--- |
 | **Auto Clicker** | Uncapped `Max` hardware CPS (`0 ms`), custom CPS, or sub-millisecond intervals (`1`, `10`, `20`, `50`, `100`, `Max` presets). Left, right, or middle button. Single, double, or hold. Toggle, hold-key, or burst modes. |
 | **Multi-Spot Overlay** | Click at your cursor, lock one coordinate, or chain multiple spots on a dimmed overlay. Right-click any spot to remove it. |
-| **Trigger Tab (Find Image &amp; Watch Spot)** | Hold and drag a box around any popup or button and Relay auto-snaps onto it to find it anywhere on screen, or watch a fixed spot for color timing cues. Click the match or run your current macro, a saved preset, or a `.json` macro file. |
+| **Trigger Tab (Image Finder)** | Hold and drag a box around any popup or button and Relay auto-snaps onto it to find it anywhere on screen or in a picked area. Click the match or pick a macro (current, saved preset, or `.json` file) from the dropdown. |
 | **Macro Recorder &amp; Editor** | Record mouse and keyboard input (keeps real key hold durations). Edit steps in plain language (`Press E`, `Click "Buy"`, `Wait 150 ms`, `Type text`) with random wait ranges. |
 | **JSON Macro Export / Import** | Save macros as presets with per-macro hotkeys, or export and import them as clean `.json` files to share or back up. |
 | **Background Window Mode** | Target any open window in **Settings → General** to send clicks and macros without stealing focus. |

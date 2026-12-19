@@ -21,6 +21,7 @@ pub fn unpack_rgb(px: u32) -> (u8, u8, u8) {
     )
 }
 
+#[cfg(test)]
 #[inline]
 pub fn pack_rgb(r: u8, g: u8, b: u8) -> u32 {
     ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
@@ -31,6 +32,7 @@ pub fn colors_match(a: (u8, u8, u8), b: (u8, u8, u8), tol: u8) -> bool {
     a.0.abs_diff(b.0) <= tol && a.1.abs_diff(b.1) <= tol && a.2.abs_diff(b.2) <= tol
 }
 
+#[cfg(test)]
 pub fn format_hex(r: u8, g: u8, b: u8) -> String {
     format!("#{:02X}{:02X}{:02X}", r, g, b)
 }
@@ -139,11 +141,6 @@ impl PixelScanner {
         }
     }
 
-    pub fn sample_pixel(&mut self, x: i32, y: i32) -> Option<(u8, u8, u8)> {
-        let buf = self.capture(x, y, 1, 1)?;
-        Some(unpack_rgb(buf[0]))
-    }
-
     /// Scans `(x, y, w, h)` for `tmpl` using sparse high-contrast anchor matching,
     /// skipping any candidate overlapping Relay's own window. Returns screen center `(cx, cy)`.
     pub fn find_template(
@@ -219,12 +216,6 @@ impl ScreenSnapshot {
             h: vh,
             pixels: slice.to_vec(),
         })
-    }
-
-    pub fn sample(&self, sx: i32, sy: i32) -> (u8, u8, u8) {
-        let x = (sx - self.vx).clamp(0, self.w - 1) as usize;
-        let y = (sy - self.vy).clamp(0, self.h - 1) as usize;
-        unpack_rgb(self.pixels[y * self.w as usize + x])
     }
 
     /// Crops a dragged rectangle and smartly auto-trims uniform outer margin around the
