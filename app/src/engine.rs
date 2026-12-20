@@ -625,7 +625,6 @@ impl Engine {
 
         let eng = Arc::clone(self);
         let handle = std::thread::Builder::new()
-            .stack_size(128 * 1024)
             .spawn(move || {
                 let _timer_guard = HighResTimerGuard::new();
                 let Some(mut scanner) = crate::color_scan::PixelScanner::new() else {
@@ -687,8 +686,12 @@ impl Engine {
                             } else if safety.background_window_mode && safety.target_hwnd != 0 {
                                 post_bg_click(safety.target_hwnd, color_cfg.button, hx, hy);
                             } else {
+                                // Instant OS SendInput move + brief frame settle + real press/release.
                                 move_mouse_abs(hx, hy);
-                                mouse_click(color_cfg.button, 0, &eng.stop_flag);
+                                if !sleep_interruptible(15, &eng.stop_flag) {
+                                    break;
+                                }
+                                mouse_click(color_cfg.button, 20, &eng.stop_flag);
                             }
                             if color_cfg.stop_after_match {
                                 break;

@@ -329,9 +329,9 @@ impl Default for ColorConfig {
 impl ColorConfig {
     pub fn template_tolerance_value(&self) -> u8 {
         match self.tolerance_preset {
-            0 => 6,
-            2 => 42,
-            _ => 20,
+            0 => 10,
+            2 => 48,
+            _ => 26,
         }
     }
 }

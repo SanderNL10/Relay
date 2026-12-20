@@ -1,8 +1,8 @@
 <div align="center">
   <img src="app/assets/logo.svg" width="80" height="80" alt="Relay icon" />
   <h1>Relay</h1>
-  <p><strong>Portable auto clicker, macro recorder, and screen trigger for Windows 10 &amp; 11.</strong><br />
-  Single ~10.9 MB <code>Relay.exe</code>. No installer, no telemetry, no clutter.</p>
+  <p><strong>Portable auto clicker and macro recorder for Windows 10 &amp; 11. Freeze your screen, pick any button or object, and Relay clicks it when it appears.</strong><br />
+  Single ~11 MB <code>Relay.exe</code>. Portable executable, no installer.</p>
 
   <p>
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/badge/Download-GitHub_Releases-111111?style=flat-square&logo=github&logoColor=white" alt="Download Relay from GitHub Releases" /></a>
@@ -24,7 +24,7 @@
 
 ## Why people pick Relay
 
-Most Windows auto clickers are either dated utilities from 2010 or bloated installers bundled with ads. Relay ships as one native Rust executable that opens immediately, clicks at hardware speed, records real macros, and watches your screen for popups or color changes.
+Relay ships as one portable Rust executable for Windows 10 and 11. Click at high speed, record keyboard and mouse macros with real hold times, or freeze your screen to pick any button, popup, or object. Relay cuts it out from the background, then finds and clicks it or runs a macro whenever it appears.
 
 - **One portable file (~10.9 MB):** Run it from any folder or USB drive. Nothing installs, nothing lingers after you close it.
 - **Zero telemetry or ads:** No accounts, no tracking, no bundled offers. Only optional `SHA-256`-verified update checks against GitHub Releases.
@@ -38,7 +38,7 @@ Most Windows auto clickers are either dated utilities from 2010 or bloated insta
 | :--- | :--- |
 | **Auto Clicker** | Uncapped `Max` hardware CPS (`0 ms`), custom CPS, or sub-millisecond intervals (`1`, `10`, `20`, `50`, `100`, `Max` presets). Left, right, or middle button. Single, double, or hold. Toggle, hold-key, or burst modes. |
 | **Multi-Spot Overlay** | Click at your cursor, lock one coordinate, or chain multiple spots on a dimmed overlay. Right-click any spot to remove it. |
-| **Trigger Tab (Image Finder)** | Hold and drag a box around any popup or button and Relay auto-snaps onto it to find it anywhere on screen or in a picked area. Click the match or pick a macro (current, saved preset, or `.json` file) from the dropdown. |
+| **On-Screen Object Picker** | Freeze your screen like a screenshot, click any button or popup to auto-select it (or drag a box), and Relay cuts it out from solid or 3D backgrounds to find and click it—or run a macro—whenever it appears on screen or in a picked area. |
 | **Macro Recorder &amp; Editor** | Record mouse and keyboard input (keeps real key hold durations). Edit steps in plain language (`Press E`, `Click "Buy"`, `Wait 150 ms`, `Type text`) with random wait ranges. |
 | **JSON Macro Export / Import** | Save macros as presets with per-macro hotkeys, or export and import them as clean `.json` files to share or back up. |
 | **Background Window Mode** | Target any open window in **Settings → General** to send clicks and macros without stealing focus. |
@@ -71,7 +71,7 @@ Most Windows auto clickers are either dated utilities from 2010 or bloated insta
 │   ├── src/          # Rust engine (engine, color_scan, overlay, callbacks_*, storage, updater)
 │   ├── ui/           # Slint UI (clicker_tab, macro_tab, color_tab, settings_tab, floating_bar)
 │   └── assets/       # Icon, screenshots, and trailer media
-├── build.bat         # Runs 21 tests and builds Relay.exe in repo root
+├── build.bat         # Runs 28 tests and builds Relay.exe in repo root
 └── LICENSE           # Source-Available Non-Commercial License
 ```
 

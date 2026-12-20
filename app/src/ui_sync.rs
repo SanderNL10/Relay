@@ -538,7 +538,10 @@ pub(crate) fn pick_overlay_content(e: &Engine, mode: PickMode, placed: usize) ->
         ),
         PickMode::MacroClick => ("Click to add click steps".into(), vec![]),
         PickMode::ColorArea => ("Hold and drag a box for the search area. Esc to cancel".into(), vec![]),
-        PickMode::ColorImage => ("Hold and drag a box around the button or popup. Esc to cancel".into(), vec![]),
+        PickMode::ColorImage => (
+            "Click an object to auto-select, or drag a box  ·  Esc to cancel".into(),
+            vec![],
+        ),
         _ => ("Click the new spot. Esc to cancel".into(), vec![]),
     }
 }
@@ -566,13 +569,11 @@ pub(crate) fn start_pick(u: &MainWindow, e: &Engine, s: &mut UiState, mode: Pick
     s.pick_placed = 0;
     s.color_area_first = None;
     s.color_drag_cur = None;
+    s.color_hover_pt = None;
+    s.color_hover_rect = None;
     s.pick_minimized = true;
+    s.pick_hid_main = false;
     u.window().set_minimized(true);
-    if mode == PickMode::ColorImage {
-        // Capture clean virtual screen BEFORE showing the dimmed overlay.
-        std::thread::sleep(Duration::from_millis(80));
-        s.color_snapshot = crate::color_scan::ScreenSnapshot::capture();
-    }
     if s.pick_overlay.is_none() {
         s.pick_overlay = overlay::PickOverlay::show();
     }
@@ -587,28 +588,106 @@ pub(crate) fn refresh_pick_overlay(e: &Engine, s: &UiState) {
             if let (Some((x0, y0)), Some((x1, y1))) = (s.color_area_first, s.color_drag_cur) {
                 let (l, t, r, b) = (x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1));
                 let (w, h) = (r - l, b - t);
-                title = format!("{w}×{h}  ·  release to capture, Esc to cancel");
-                drag_rect = Some((l, t, r, b));
+                if s.pick_mode == PickMode::ColorImage && w < 8 && h < 8 {
+                    drag_rect = s.color_hover_rect;
+                    if let Some((hl, ht, hr, hb)) = drag_rect {
+                        title = format!(
+                            "Click to capture {}×{}  ·  or drag a box  ·  Esc to cancel",
+                            hr - hl,
+                            hb - ht
+                        );
+                    }
+                } else {
+                    title = format!("{w}×{h}  ·  release to capture, Esc to cancel");
+                    drag_rect = Some((l, t, r, b));
+                }
+            } else if s.pick_mode == PickMode::ColorImage {
+                drag_rect = s.color_hover_rect;
+                if let Some((hl, ht, hr, hb)) = drag_rect {
+                    title = format!(
+                        "Click to capture {}×{}  ·  or drag a box  ·  Esc to cancel",
+                        hr - hl,
+                        hb - ht
+                    );
+                }
             }
         }
         o.update(&title, &spots, drag_rect);
     }
 }
 
-pub(crate) fn end_pick(u: &MainWindow, s: &mut UiState) {
+pub(crate) struct PickCleanup {
+    overlay: Option<overlay::PickOverlay>,
+    had_snapshot: bool,
+    restore_hud: bool,
+    show_main: bool,
+    unminimize_main: bool,
+}
+
+impl PickCleanup {
+    /// Runs Win32/Slint window teardown & restore AFTER any `RefCell<UiState>` borrow is dropped.
+    pub(crate) fn finish(self, u: &MainWindow, st: &RefCell<UiState>) {
+        drop(self.overlay);
+        if self.restore_hud {
+            let hud_clone = st.borrow().hud.as_ref().map(|h| h.as_weak());
+            if let Some(hw) = hud_clone {
+                if let Some(h) = hw.upgrade() {
+                    let _ = h.show();
+                }
+            }
+        }
+        if self.show_main {
+            let _ = u.show();
+            win32_input::set_own_windows_transitions_disabled(false);
+        } else if self.unminimize_main {
+            u.window().set_minimized(false);
+            let _ = u.show();
+        }
+        if self.had_snapshot {
+            trim_working_set();
+        }
+    }
+}
+
+pub(crate) fn take_pick_cleanup(s: &mut UiState) -> PickCleanup {
     s.pick_mode = PickMode::None;
     s.pick_armed = false;
     s.pick_r_armed = false;
-    s.pick_overlay = None;
     s.color_area_first = None;
     s.color_drag_cur = None;
-    if s.color_snapshot.take().is_some() {
-        trim_working_set();
+    s.color_hover_pt = None;
+    s.color_hover_rect = None;
+    let overlay = s.pick_overlay.take();
+    let had_snapshot = s.color_snapshot.take().is_some();
+    let restore_hud = std::mem::replace(&mut s.pick_hid_hud, false);
+    let show_main = std::mem::replace(&mut s.pick_hid_main, false);
+    let unminimize_main = std::mem::replace(&mut s.pick_minimized, false);
+    PickCleanup {
+        overlay,
+        had_snapshot,
+        restore_hud,
+        show_main,
+        unminimize_main,
     }
-    if s.pick_minimized {
-        s.pick_minimized = false;
+}
+
+pub(crate) fn end_pick(u: &MainWindow, s: &mut UiState) {
+    let c = take_pick_cleanup(s);
+    drop(c.overlay);
+    if c.restore_hud {
+        if let Some(h) = s.hud.as_ref() {
+            let _ = h.show();
+        }
+    }
+    if c.show_main {
+        let _ = u.show();
+        win32_input::set_own_windows_transitions_disabled(false);
+    } else if c.unminimize_main {
         u.window().set_minimized(false);
         let _ = u.show();
+    }
+    if c.had_snapshot {
+        trim_working_set();
     }
 }
 

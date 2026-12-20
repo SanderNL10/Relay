@@ -74,10 +74,14 @@ pub(crate) struct UiState {
     pub(crate) clear_confirm_until: Option<Instant>,
     pub(crate) delete_preset_confirm: Option<(usize, Instant)>,
     pub(crate) pick_minimized: bool,
+    pub(crate) pick_hid_main: bool,
+    pub(crate) pick_hid_hud: bool,
     pub(crate) pick_overlay: Option<overlay::PickOverlay>,
     pub(crate) color_snapshot: Option<color_scan::ScreenSnapshot>,
     pub(crate) color_area_first: Option<(i32, i32)>,
     pub(crate) color_drag_cur: Option<(i32, i32)>,
+    pub(crate) color_hover_pt: Option<(i32, i32)>,
+    pub(crate) color_hover_rect: Option<(i32, i32, i32, i32)>,
     pub(crate) hud: Option<FloatingBarWindow>,
     pub(crate) test_pad_clicks: u32,
     pub(crate) test_pad_times: std::collections::VecDeque<Instant>,
@@ -128,10 +132,14 @@ impl UiState {
             clear_confirm_until: None,
             delete_preset_confirm: None,
             pick_minimized: false,
+            pick_hid_main: false,
+            pick_hid_hud: false,
             pick_overlay: None,
             color_snapshot: None,
             color_area_first: None,
             color_drag_cur: None,
+            color_hover_pt: None,
+            color_hover_rect: None,
             hud: None,
             test_pad_clicks: 0,
             test_pad_times: std::collections::VecDeque::with_capacity(64),
@@ -168,6 +176,12 @@ impl UiState {
 }
 
 fn main() {
+    // Log any release-mode panic (since panic="abort" + windows_subsystem="windows" hides stderr).
+    std::panic::set_hook(Box::new(|info| {
+        let log_path = storage::data_dir().join("crash.log");
+        let _ = std::fs::write(log_path, format!("{info}\n"));
+    }));
+
     if std::env::args().any(|a| a.eq_ignore_ascii_case("--uninstall")) {
         let _ = win_app::unregister_windows_app();
         return;
@@ -417,7 +431,8 @@ fn main() {
     let _ = ui.show();
     apply_rounded_corners_to_own_windows();
     sfx::warm();
-    let _ = ui.run();
+    // Keep event loop alive when MainWindow hides (for frozen screen capture & minimize-to-tray).
+    let _ = slint::run_event_loop_until_quit();
     if let Some(h) = state.borrow().hud.as_ref() {
         let _ = h.hide();
     }

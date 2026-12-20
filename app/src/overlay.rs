@@ -42,16 +42,45 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
     }
 }
 
+struct FrozenBg {
+    raw: Vec<u32>,
+    dimmed: Vec<u32>,
+}
+
 pub struct PickOverlay {
     hwnd: HWND,
     x: i32,
     y: i32,
     w: i32,
     h: i32,
+    frozen: Option<FrozenBg>,
 }
 
 impl PickOverlay {
     pub fn show() -> Option<Self> {
+        Self::create(None)
+    }
+
+    /// Shows a frozen screenshot overlay so moving UI elements stay still while selecting.
+    pub fn show_frozen(snap: &crate::color_scan::ScreenSnapshot) -> Option<Self> {
+        let len = (snap.w.max(0) as usize).saturating_mul(snap.h.max(0) as usize);
+        if len == 0 || snap.pixels.len() != len {
+            return Self::show();
+        }
+        let mut raw = Vec::with_capacity(len);
+        let mut dimmed = Vec::with_capacity(len);
+        for &p in &snap.pixels {
+            let opaque = (p & 0x00FF_FFFF) | 0xFF00_0000;
+            raw.push(opaque);
+            let r = (((p >> 16) & 0xFF) * 145) >> 8;
+            let g = (((p >> 8) & 0xFF) * 145) >> 8;
+            let b = ((p & 0xFF) * 145) >> 8;
+            dimmed.push(0xFF00_0000 | (r << 16) | (g << 8) | b);
+        }
+        Self::create(Some((snap.vx, snap.vy, snap.w, snap.h, FrozenBg { raw, dimmed })))
+    }
+
+    fn create(frozen_in: Option<(i32, i32, i32, i32, FrozenBg)>) -> Option<Self> {
         unsafe {
             let hinst = GetModuleHandleW(null());
             let class = wide("RelayPickOverlay");
@@ -62,14 +91,19 @@ impl PickOverlay {
                 ..std::mem::zeroed()
             };
             RegisterClassW(&wc); // fails harmlessly when already registered
-            let (x, y) = (
-                GetSystemMetrics(SM_XVIRTUALSCREEN),
-                GetSystemMetrics(SM_YVIRTUALSCREEN),
-            );
-            let (w, h) = (
-                GetSystemMetrics(SM_CXVIRTUALSCREEN),
-                GetSystemMetrics(SM_CYVIRTUALSCREEN),
-            );
+            let (x, y, w, h, frozen) = match frozen_in {
+                Some((fx, fy, fw, fh, bg)) => (fx, fy, fw, fh, Some(bg)),
+                None => (
+                    GetSystemMetrics(SM_XVIRTUALSCREEN),
+                    GetSystemMetrics(SM_YVIRTUALSCREEN),
+                    GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                    GetSystemMetrics(SM_CYVIRTUALSCREEN),
+                    None,
+                ),
+            };
+            if w <= 0 || h <= 0 {
+                return None;
+            }
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 class.as_ptr(),
@@ -84,19 +118,25 @@ impl PickOverlay {
                 hinst,
                 null(),
             );
-            if hwnd.is_null() || w <= 0 || h <= 0 {
+            if hwnd.is_null() {
                 return None;
             }
-            let o = Self { hwnd, x, y, w, h };
+            let o = Self {
+                hwnd,
+                x,
+                y,
+                w,
+                h,
+                frozen,
+            };
             o.update("", &[], None);
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             Some(o)
         }
     }
 
-    /// Redraws the overlay: corner vignette, one-line banner on the primary monitor,
-    /// and a marker per spot (halo, ring, exact center dot, number badge). Shapes are drawn with
-    /// anti-aliased distance fields into the premultiplied buffer; GDI only draws text.
+    /// Redraws the overlay: frozen screenshot (if active) or corner vignette, one-line banner
+    /// on the primary monitor, active selection cutout, and spot markers.
     pub fn update(
         &self,
         title: &str,
@@ -105,20 +145,30 @@ impl PickOverlay {
     ) {
         let (x, y, w, h) = (self.x, self.y, self.w, self.h);
         let self_hwnd = self.hwnd;
-        render(x, y, w, h, title, spots, drag_rect, |screen, mem| unsafe {
-            let dst = POINT { x: x, y: y };
-            let size = SIZE { cx: w, cy: h };
-            let src = POINT { x: 0, y: 0 };
-            let blend = BLENDFUNCTION {
-                BlendOp: AC_SRC_OVER as u8,
-                BlendFlags: 0,
-                SourceConstantAlpha: 255,
-                AlphaFormat: AC_SRC_ALPHA as u8,
-            };
-            UpdateLayeredWindow(
-                self_hwnd, screen, &dst, &size, mem, &src, 0, &blend, ULW_ALPHA,
-            );
-        });
+        render(
+            x,
+            y,
+            w,
+            h,
+            title,
+            spots,
+            drag_rect,
+            self.frozen.as_ref(),
+            |screen, mem| unsafe {
+                let dst = POINT { x, y };
+                let size = SIZE { cx: w, cy: h };
+                let src = POINT { x: 0, y: 0 };
+                let blend = BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as u8,
+                    BlendFlags: 0,
+                    SourceConstantAlpha: 255,
+                    AlphaFormat: AC_SRC_ALPHA as u8,
+                };
+                UpdateLayeredWindow(
+                    self_hwnd, screen, &dst, &size, mem, &src, 0, &blend, ULW_ALPHA,
+                );
+            },
+        );
     }
 }
 
@@ -132,11 +182,25 @@ fn render(
     title: &str,
     spots: &[(i32, i32)],
     drag_rect: Option<(i32, i32, i32, i32)>,
+    frozen: Option<&FrozenBg>,
     present: impl FnOnce(HDC, HDC),
 ) {
     unsafe {
+        let Some(pixel_count) = (w.max(0) as usize).checked_mul(h.max(0) as usize) else {
+            return;
+        };
+        if pixel_count == 0 {
+            return;
+        }
         let screen = GetDC(null_mut());
+        if screen.is_null() {
+            return;
+        }
         let mem = CreateCompatibleDC(screen);
+        if mem.is_null() {
+            ReleaseDC(null_mut(), screen);
+            return;
+        }
         let mut bmi: BITMAPINFO = std::mem::zeroed();
         bmi.bmiHeader = BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -155,22 +219,40 @@ fn render(
             return;
         }
         let old_bmp = SelectObject(mem, bmp);
-        let px = std::slice::from_raw_parts_mut(bits as *mut u32, (w * h) as usize);
+        let px = std::slice::from_raw_parts_mut(bits as *mut u32, pixel_count);
 
         let s = GetDpiForSystem().max(96) as i32;
         let sc = |v: i32| v * s / 96;
         let scf = |v: f32| v * s as f32 / 96.0;
 
-        // Corner vignette: each corner darkens radially; the rest stays clear (alpha 1 keeps it clickable).
-        let reach = (w.min(h) as f32 * 0.45).max(1.0);
-        for y in 0..h {
-            let dy = y.min(h - 1 - y) as f32;
-            let row = &mut px[(y * w) as usize..((y + 1) * w) as usize];
-            for (x, p) in row.iter_mut().enumerate() {
-                let dx = (x as i32).min(w - 1 - x as i32) as f32;
-                let t = ((dx * dx + dy * dy).sqrt() / reach).min(1.0);
-                let a = (VIG_CORNER * (1.0 - smooth(t))).max(1.0 / 255.0);
-                *p = ((a * 255.0) as u32) << 24;
+        if let Some(bg) = frozen.filter(|b| b.dimmed.len() == px.len()) {
+            // Frozen screenshot: dimmed outside selection, full brightness inside selection cutout.
+            px.copy_from_slice(&bg.dimmed);
+            if let Some((dl, dt, dr, db)) = drag_rect {
+                let l = (dl - ox).clamp(0, w) as usize;
+                let t = (dt - oy).clamp(0, h) as usize;
+                let r = (dr - ox).clamp(0, w) as usize;
+                let b = (db - oy).clamp(0, h) as usize;
+                let wu = w as usize;
+                if r > l && b > t {
+                    for yy in t..b {
+                        let row = yy * wu;
+                        px[row + l..row + r].copy_from_slice(&bg.raw[row + l..row + r]);
+                    }
+                }
+            }
+        } else {
+            // Corner vignette: each corner darkens radially; the rest stays clear (alpha 1 keeps it clickable).
+            let reach = (w.min(h) as f32 * 0.45).max(1.0);
+            for y in 0..h {
+                let dy = y.min(h - 1 - y) as f32;
+                let row = &mut px[(y * w) as usize..((y + 1) * w) as usize];
+                for (x, p) in row.iter_mut().enumerate() {
+                    let dx = (x as i32).min(w - 1 - x as i32) as f32;
+                    let t = ((dx * dx + dy * dy).sqrt() / reach).min(1.0);
+                    let a = (VIG_CORNER * (1.0 - smooth(t))).max(1.0 / 255.0);
+                    *p = ((a * 255.0) as u32) << 24;
+                }
             }
         }
 
@@ -236,12 +318,17 @@ fn render(
             tw.len() as i32,
         );
 
-        // Live drag selection box (used by Find image & Search area)
+        // Live selection box (auto-select hover or drag box)
         if let Some((dl, dt, dr, db)) = drag_rect {
             let (l, t, r, b) = (dl - ox, dt - oy, dr - ox, db - oy);
             if r > l + 1 && b > t + 1 {
                 let drect = (l as f32, t as f32, r as f32, b as f32);
                 let bw_px = scf(2.0);
+                let (border_rgb, fill_a) = if frozen.is_some() {
+                    (0xFF_FF_FF, 0.0)
+                } else {
+                    (ACCENT, 0.12)
+                };
                 shade(
                     px,
                     w,
@@ -252,9 +339,14 @@ fn render(
                     b + 3,
                     |x, y| {
                         let d = sd_round_rect(x, y, drect, scf(3.0));
-                        let fill = cover(d) * 0.12;
+                        let fill = cover(d) * fill_a;
                         let border = cover(d.abs() - bw_px / 2.0);
-                        [(ACCENT, fill.max(border)), (0, 0.0)]
+                        let shadow_line = if frozen.is_some() {
+                            cover((d - bw_px).abs() - 0.75) * 0.55
+                        } else {
+                            0.0
+                        };
+                        [(0x000000, shadow_line), (border_rgb, fill.max(border))]
                     },
                 );
             }
@@ -413,6 +505,7 @@ mod tests {
             "3 spots  ·  click to add more, Enter when done",
             &[(520, 420), (900, 600), (1300, 480)],
             None,
+            None,
             |_, mem| unsafe {
                 use windows_sys::Win32::Graphics::Gdi::*;
                 let bmp = GetCurrentObject(mem, OBJ_BITMAP as u32);
@@ -470,5 +563,41 @@ mod tests {
         assert!(super::sd_round_rect(50.0, 50.0, (0.0, 0.0, 100.0, 100.0), 10.0) < 0.0);
         assert!(super::sd_round_rect(1.0, 1.0, (0.0, 0.0, 100.0, 100.0), 10.0) > 0.0);
         // rounded corner is outside
+    }
+
+    #[test]
+    fn frozen_overlay_renders_opaque_with_bright_cutout() {
+        let (w, h) = (320, 200);
+        let raw = vec![0xFF_C8_C8_C8u32; (w * h) as usize];
+        let dimmed = vec![0xFF_70_70_70u32; (w * h) as usize];
+        let bg = super::FrozenBg { raw, dimmed };
+        let mut inside_px = 0u32;
+        let mut outside_px = 0u32;
+        super::render(
+            0,
+            0,
+            w,
+            h,
+            "Click to capture",
+            &[],
+            Some((100, 80, 200, 160)),
+            Some(&bg),
+            |_, mem| unsafe {
+                use windows_sys::Win32::Graphics::Gdi::*;
+                let bmp = GetCurrentObject(mem, OBJ_BITMAP as u32);
+                let mut ds: DIBSECTION = std::mem::zeroed();
+                GetObjectW(
+                    bmp,
+                    std::mem::size_of::<DIBSECTION>() as i32,
+                    &mut ds as *mut _ as _,
+                );
+                let px = std::slice::from_raw_parts(ds.dsBm.bmBits as *const u32, (w * h) as usize);
+                inside_px = px[(120 * w + 150) as usize];
+                outside_px = px[(190 * w + 20) as usize];
+            },
+        );
+        assert_eq!(inside_px >> 24, 0xFF);
+        assert_eq!(outside_px >> 24, 0xFF);
+        assert!((inside_px & 0xFF) > (outside_px & 0xFF), "cutout should be brighter than dimmed bg");
     }
 }

@@ -7,10 +7,52 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let st = state.clone();
         ui.on_capture_color_image(move || {
             sfx::play(sfx::Sound::Tap);
-            let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
                 u.set_color_macro_menu_open(false);
-                start_pick(&u, &e, &mut s, PickMode::ColorImage);
+                // Hide Relay & HUD first, then let winit/DWM pump for 120ms before freezing the screen.
+                {
+                    let mut s = st.borrow_mut();
+                    s.pick_mode = PickMode::None;
+                    s.pick_armed = false;
+                    s.pick_r_armed = false;
+                    s.color_area_first = None;
+                    s.color_drag_cur = None;
+                    s.color_hover_pt = None;
+                    s.color_hover_rect = None;
+                    s.pick_hid_main = true;
+                    s.pick_minimized = false;
+                    let hud_was_visible = s.hud.as_ref().is_some_and(|h| {
+                        if h.window().is_visible() {
+                            let _ = h.hide();
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                    s.pick_hid_hud = hud_was_visible;
+                }
+                win32_input::set_own_windows_transitions_disabled(true);
+                let _ = u.hide();
+                let uw2 = uw.clone();
+                let e2 = e.clone();
+                let st2 = st.clone();
+                Timer::single_shot(Duration::from_millis(100), move || {
+                    let Some(u2) = uw2.upgrade() else {
+                        return;
+                    };
+                    let snap = crate::color_scan::ScreenSnapshot::capture();
+                    let mut s = st2.borrow_mut();
+                    let Some(snap) = snap else {
+                        end_pick(&u2, &mut s);
+                        show_toast(&u2, &mut s, "Couldn't capture screen");
+                        return;
+                    };
+                    s.pick_mode = PickMode::ColorImage;
+                    s.pick_overlay = overlay::PickOverlay::show_frozen(&snap)
+                        .or_else(overlay::PickOverlay::show);
+                    s.color_snapshot = Some(snap);
+                    refresh_pick_overlay(&e2, &s);
+                });
             }
         });
     }

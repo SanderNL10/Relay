@@ -157,8 +157,8 @@ impl PixelScanner {
         let y0 = y.clamp(vy, vy + vh - 1);
         let x1 = (x + w).clamp(x0 + 1, vx + vw);
         let y1 = (y + h).clamp(y0 + 1, vy + vh);
-        let cw = (x1 - x0).min(3840);
-        let ch = (y1 - y0).min(2160);
+        let cw = x1 - x0;
+        let ch = y1 - y0;
         let buf = self.capture(x0, y0, cw, ch)?;
         let tw = tmpl.w as i32;
         let th = tmpl.h as i32;
@@ -216,8 +216,60 @@ impl ScreenSnapshot {
         })
     }
 
-    /// Crops a dragged rectangle and smartly auto-trims uniform outer margin around the
-    /// foreground button/popup so slightly loose drags still snap tightly onto the object.
+    /// Crops an exact rectangle (used after auto-select already snapped to the object)
+    /// and applies post-capture foreground cutout to strip background corners.
+    pub fn crop_template_exact(
+        &self,
+        sx: i32,
+        sy: i32,
+        sw: i32,
+        sh: i32,
+    ) -> Option<ImageTemplate> {
+        let x0 = (sx - self.vx).clamp(0, self.w.max(1) - 1);
+        let y0 = (sy - self.vy).clamp(0, self.h.max(1) - 1);
+        let x1 = (sx + sw - self.vx).clamp(x0, self.w);
+        let y1 = (sy + sh - self.vy).clamp(y0, self.h);
+        let rw = ((x1 - x0) as usize).min(MAX_TEMPLATE_DIM);
+        let rh = ((y1 - y0) as usize).min(MAX_TEMPLATE_DIM);
+        if rw < MIN_TEMPLATE_DIM || rh < MIN_TEMPLATE_DIM {
+            return None;
+        }
+        let mut raw = Vec::with_capacity(rw * rh);
+        let stride = self.w as usize;
+        for yy in 0..rh {
+            let row = (y0 as usize + yy) * stride + x0 as usize;
+            raw.extend_from_slice(&self.pixels[row..row + rw]);
+        }
+        let (cw, ch, masked, _) = cutout_foreground(&raw, rw, rh);
+        ImageTemplate::from_pixels(cw, ch, masked)
+    }
+
+    /// Automatically detects the UI button or object under screen point `(sx, sy)` on the frozen
+    /// snapshot via bounded color-region flood-fill (with enclosing-button fallback when clicking
+    /// an icon/label inside a button). Returns screen-space `(left, top, right, bottom)`.
+    pub fn auto_select_at(&self, sx: i32, sy: i32) -> Option<(i32, i32, i32, i32)> {
+        let px = sx - self.vx;
+        let py = sy - self.vy;
+        if px < 0 || py < 0 || px >= self.w || py >= self.h {
+            return None;
+        }
+        let (x0, y0, x1, y1) = auto_select_in_pixels(
+            &self.pixels,
+            self.w as usize,
+            self.h as usize,
+            px as usize,
+            py as usize,
+        )?;
+        Some((
+            self.vx + x0 as i32,
+            self.vy + y0 as i32,
+            self.vx + x1 as i32 + 1,
+            self.vy + y1 as i32 + 1,
+        ))
+    }
+
+    /// Crops a dragged rectangle, then automatically cuts out the foreground object from
+    /// solid or 3D backgrounds (stripping background corners into alpha=0 mask) and trims tightly.
     pub fn crop_template_auto_trim(
         &self,
         sx: i32,
@@ -226,8 +278,8 @@ impl ScreenSnapshot {
         sh: i32,
     ) -> Option<(ImageTemplate, bool)> {
         const MAX_RAW_DIM: usize = 512;
-        let x0 = (sx - self.vx).clamp(0, self.w - 1);
-        let y0 = (sy - self.vy).clamp(0, self.h - 1);
+        let x0 = (sx - self.vx).clamp(0, self.w.max(1) - 1);
+        let y0 = (sy - self.vy).clamp(0, self.h.max(1) - 1);
         let x1 = (sx + sw - self.vx).clamp(x0, self.w);
         let y1 = (sy + sh - self.vy).clamp(y0, self.h);
         let rw = ((x1 - x0) as usize).min(MAX_RAW_DIM);
@@ -241,23 +293,24 @@ impl ScreenSnapshot {
             let row = (y0 as usize + yy) * stride + x0 as usize;
             raw.extend_from_slice(&self.pixels[row..row + rw]);
         }
-        let (tx0, ty0, tw, th, trimmed) = auto_trim_bounds(&raw, rw, rh);
+        let (cw, ch, masked, did_cutout) = cutout_foreground(&raw, rw, rh);
         // Center-clamp to MAX_TEMPLATE_DIM if still larger
-        let fw = tw.min(MAX_TEMPLATE_DIM);
-        let fh = th.min(MAX_TEMPLATE_DIM);
-        let fx0 = tx0 + (tw - fw) / 2;
-        let fy0 = ty0 + (th - fh) / 2;
+        let fw = cw.min(MAX_TEMPLATE_DIM);
+        let fh = ch.min(MAX_TEMPLATE_DIM);
+        let fx0 = (cw - fw) / 2;
+        let fy0 = (ch - fh) / 2;
         let mut out = Vec::with_capacity(fw * fh);
         for yy in 0..fh {
-            let row = (fy0 + yy) * rw + fx0;
-            out.extend_from_slice(&raw[row..row + fw]);
+            let row = (fy0 + yy) * cw + fx0;
+            out.extend_from_slice(&masked[row..row + fw]);
         }
-        ImageTemplate::from_pixels(fw, fh, out).map(|t| (t, trimmed))
+        ImageTemplate::from_pixels(fw, fh, out).map(|t| (t, did_cutout))
     }
 }
 
 /// Detects uniform outer background from the 4 border edges and tightly snaps to the foreground
 /// object inside `(w, h)`. Returns `(x0, y0, tw, th, trimmed)`.
+#[cfg(test)]
 pub fn auto_trim_bounds(pixels: &[u32], w: usize, h: usize) -> (usize, usize, usize, usize, bool) {
     if w < MIN_TEMPLATE_DIM || h < MIN_TEMPLATE_DIM || pixels.len() < w * h {
         return (0, 0, w, h, false);
@@ -340,11 +393,328 @@ pub fn auto_trim_bounds(pixels: &[u32], w: usize, h: usize) -> (usize, usize, us
     (px0, py0, tw, th, true)
 }
 
+/// Detects a compact foreground button/object around `(px, py)` in a `w x h` pixel buffer.
+/// Returns inclusive `(x0, y0, x1, y1)` in buffer coordinates.
+pub fn auto_select_in_pixels(
+    pixels: &[u32],
+    w: usize,
+    h: usize,
+    px: usize,
+    py: usize,
+) -> Option<(usize, usize, usize, usize)> {
+    const MAX_OBJ: usize = 240;
+    const MIN_OBJ: usize = 14;
+    if w < MIN_OBJ || h < MIN_OBJ || px >= w || py >= h || pixels.len() < w * h {
+        return None;
+    }
+
+    let flood = |sx: usize, sy: usize, seed_tol: u8, step_tol: u8| -> Option<(usize, usize, usize, usize)> {
+        let bx0 = sx.saturating_sub(MAX_OBJ);
+        let by0 = sy.saturating_sub(MAX_OBJ);
+        let bx1 = (sx + MAX_OBJ).min(w - 1);
+        let by1 = (sy + MAX_OBJ).min(h - 1);
+        let lw = bx1 - bx0 + 1;
+        let lh = by1 - by0 + 1;
+        let mut vis = vec![false; lw * lh];
+        let mut queue = Vec::with_capacity(4096);
+        let seed = unpack_rgb(pixels[sy * w + sx]);
+        vis[(sy - by0) * lw + (sx - bx0)] = true;
+        queue.push((sx, sy));
+
+        let (mut min_x, mut max_x, mut min_y, mut max_y) = (sx, sx, sy, sy);
+        let mut head = 0;
+        while head < queue.len() {
+            let (cx, cy) = queue[head];
+            head += 1;
+            let cur = unpack_rgb(pixels[cy * w + cx]);
+            let dirs: [(isize, isize); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+            for (dx, dy) in dirs {
+                let nx = cx as isize + dx;
+                let ny = cy as isize + dy;
+                if nx < bx0 as isize || ny < by0 as isize || nx > bx1 as isize || ny > by1 as isize {
+                    continue;
+                }
+                let (nx, ny) = (nx as usize, ny as usize);
+                let vi = (ny - by0) * lw + (nx - bx0);
+                if vis[vi] {
+                    continue;
+                }
+                let rgb = unpack_rgb(pixels[ny * w + nx]);
+                if channel_max_diff(rgb, cur) <= step_tol && channel_max_diff(rgb, seed) <= seed_tol {
+                    vis[vi] = true;
+                    min_x = min_x.min(nx);
+                    max_x = max_x.max(nx);
+                    min_y = min_y.min(ny);
+                    max_y = max_y.max(ny);
+                    if max_x - min_x + 1 > MAX_OBJ || max_y - min_y + 1 > MAX_OBJ {
+                        return None;
+                    }
+                    queue.push((nx, ny));
+                }
+            }
+        }
+        Some((min_x, min_y, max_x, max_y))
+    };
+
+    // Try gradient-tolerant flood first; if it spills into a large background, retry tighter.
+    let mut bbox = flood(px, py, 56, 22).or_else(|| flood(px, py, 24, 12))?;
+
+    // If the user clicked an icon/text inside a button (e.g. yellow hand inside a purple circle),
+    // check whether a uniform outer button surrounds it and snap to that enclosing button.
+    let (bw, bh) = (bbox.2 - bbox.0 + 1, bbox.3 - bbox.1 + 1);
+    if bw < 110 && bh < 110 {
+        let seed = unpack_rgb(pixels[py * w + px]);
+        let pad = 5usize;
+        let ox0 = bbox.0.saturating_sub(pad);
+        let oy0 = bbox.1.saturating_sub(pad);
+        let ox1 = (bbox.2 + pad).min(w - 1);
+        let oy1 = (bbox.3 + pad).min(h - 1);
+        let mut ring: Vec<(usize, usize, (u8, u8, u8))> = Vec::with_capacity(16);
+        for i in 1..=4 {
+            let rx = ox0 + (ox1 - ox0) * i / 5;
+            let ry = oy0 + (oy1 - oy0) * i / 5;
+            ring.push((rx, oy0, unpack_rgb(pixels[oy0 * w + rx])));
+            ring.push((rx, oy1, unpack_rgb(pixels[oy1 * w + rx])));
+            ring.push((ox0, ry, unpack_rgb(pixels[ry * w + ox0])));
+            ring.push((ox1, ry, unpack_rgb(pixels[ry * w + ox1])));
+        }
+        if let Some((ex, ey, _)) = ring.iter().copied().find(|&(_, _, c)| {
+            channel_max_diff(c, seed) > 28
+                && ring
+                    .iter()
+                    .filter(|&&(_, _, o)| channel_max_diff(c, o) <= 40)
+                    .count()
+                    * 100
+                    >= ring.len() * 60
+        }) {
+            if let Some(outer) = flood(ex, ey, 56, 22) {
+                let (ow, oh) = (outer.2 - outer.0 + 1, outer.3 - outer.1 + 1);
+                if ow >= bw && oh >= bh && (ow > bw + 6 || oh > bh + 6) {
+                    bbox = outer;
+                }
+            }
+        }
+    }
+
+    // Expand slightly to include button outlines/borders.
+    let x0 = bbox.0.saturating_sub(4);
+    let y0 = bbox.1.saturating_sub(4);
+    let x1 = (bbox.2 + 4).min(w - 1);
+    let y1 = (bbox.3 + 4).min(h - 1);
+    let fw = x1 - x0 + 1;
+    let fh = y1 - y0 + 1;
+    if fw < MIN_OBJ || fh < MIN_OBJ || fw > MAX_TEMPLATE_DIM || fh > MAX_TEMPLATE_DIM {
+        return None;
+    }
+    Some((x0, y0, x1, y1))
+}
+
+const FG_ALPHA: u32 = 0xFF00_0000;
+const RGB_MASK: u32 = 0x00FF_FFFF;
+
+#[inline]
+fn is_fg_px(px: u32) -> bool {
+    (px & 0xFF00_0000) == FG_ALPHA
+}
+
+#[inline]
+fn has_alpha_mask(pixels: &[u32]) -> bool {
+    pixels.iter().any(|&px| (px & 0xFF00_0000) == FG_ALPHA)
+}
+
+/// Post-capture object cutout: floods inward from all 4 borders (handling both solid and
+/// multi-color 3D backgrounds like sky + grass), drops tiny corner specks, tightly trims
+/// to the remaining foreground object, and encodes foreground as `0xFFRRGGBB` / background
+/// as `0x00RRGGBB`. Falls back to keeping all pixels opaque if the cutout would over-strip.
+pub fn cutout_foreground(pixels: &[u32], w: usize, h: usize) -> (usize, usize, Vec<u32>, bool) {
+    let opaque_all = || -> (usize, usize, Vec<u32>, bool) {
+        let out = pixels
+            .iter()
+            .take(w.saturating_mul(h))
+            .map(|&p| FG_ALPHA | (p & RGB_MASK))
+            .collect();
+        (w, h, out, false)
+    };
+    if w < MIN_TEMPLATE_DIM || h < MIN_TEMPLATE_DIM || pixels.len() < w * h {
+        return opaque_all();
+    }
+    let total = w * h;
+
+    let border_flood = |step_tol: u8| -> Vec<bool> {
+        let mut bg = vec![false; total];
+        let mut seed_col = vec![(0u8, 0u8, 0u8); total];
+        let mut queue = Vec::with_capacity((w + h) * 4);
+        let seed_tol = step_tol.saturating_add(10);
+        for x in 0..w {
+            let top = x;
+            let bot = (h - 1) * w + x;
+            if !bg[top] {
+                bg[top] = true;
+                seed_col[top] = unpack_rgb(pixels[top]);
+                queue.push(top);
+            }
+            if !bg[bot] {
+                bg[bot] = true;
+                seed_col[bot] = unpack_rgb(pixels[bot]);
+                queue.push(bot);
+            }
+        }
+        for y in 1..h.saturating_sub(1) {
+            let l = y * w;
+            let r = y * w + (w - 1);
+            if !bg[l] {
+                bg[l] = true;
+                seed_col[l] = unpack_rgb(pixels[l]);
+                queue.push(l);
+            }
+            if !bg[r] {
+                bg[r] = true;
+                seed_col[r] = unpack_rgb(pixels[r]);
+                queue.push(r);
+            }
+        }
+        let mut head = 0;
+        while head < queue.len() {
+            let idx = queue[head];
+            head += 1;
+            let x = idx % w;
+            let y = idx / w;
+            let cur = unpack_rgb(pixels[idx]);
+            let scol = seed_col[idx];
+            let mut try_push = |nidx: usize| {
+                if !bg[nidx] {
+                    let nrgb = unpack_rgb(pixels[nidx]);
+                    if channel_max_diff(nrgb, cur) <= step_tol
+                        || channel_max_diff(nrgb, scol) <= seed_tol
+                    {
+                        bg[nidx] = true;
+                        seed_col[nidx] = scol;
+                        queue.push(nidx);
+                    }
+                }
+            };
+            if x > 0 {
+                try_push(idx - 1);
+            }
+            if x + 1 < w {
+                try_push(idx + 1);
+            }
+            if y > 0 {
+                try_push(idx - w);
+            }
+            if y + 1 < h {
+                try_push(idx + w);
+            }
+        }
+        bg
+    };
+
+    let mut bg = border_flood(18);
+    let mut fg_count = bg.iter().filter(|&&b| !b).count();
+    if fg_count * 100 < total * 12 {
+        bg = border_flood(10);
+        fg_count = bg.iter().filter(|&&b| !b).count();
+    }
+    if fg_count * 100 < total * 12 || fg_count < MIN_TEMPLATE_DIM * MIN_TEMPLATE_DIM {
+        return opaque_all();
+    }
+
+    // Drop tiny disconnected corner specks (e.g. stray 3D foliage) while keeping detached glyphs.
+    let mut comp_id = vec![0u32; total];
+    let mut comp_sizes: Vec<usize> = vec![0];
+    let mut q = Vec::with_capacity(256);
+    for start in 0..total {
+        if bg[start] || comp_id[start] != 0 {
+            continue;
+        }
+        let id = comp_sizes.len() as u32;
+        q.clear();
+        q.push(start);
+        comp_id[start] = id;
+        let mut head = 0;
+        while head < q.len() {
+            let idx = q[head];
+            head += 1;
+            let x = idx % w;
+            let y = idx / w;
+            let mut visit = |nidx: usize| {
+                if !bg[nidx] && comp_id[nidx] == 0 {
+                    comp_id[nidx] = id;
+                    q.push(nidx);
+                }
+            };
+            if x > 0 {
+                visit(idx - 1);
+            }
+            if x + 1 < w {
+                visit(idx + 1);
+            }
+            if y > 0 {
+                visit(idx - w);
+            }
+            if y + 1 < h {
+                visit(idx + w);
+            }
+        }
+        comp_sizes.push(q.len());
+    }
+    let max_comp = comp_sizes.iter().copied().max().unwrap_or(0);
+    let min_keep = (max_comp / 20).max(16);
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (w, h, 0usize, 0usize);
+    let mut kept = 0usize;
+    for y in 0..h {
+        for x in 0..w {
+            let idx = y * w + x;
+            let cid = comp_id[idx] as usize;
+            if cid != 0 && comp_sizes[cid] >= min_keep {
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+                kept += 1;
+            } else {
+                bg[idx] = true;
+            }
+        }
+    }
+    if kept < MIN_TEMPLATE_DIM * MIN_TEMPLATE_DIM || min_x >= max_x || min_y >= max_y {
+        return opaque_all();
+    }
+
+    let px0 = min_x.saturating_sub(2);
+    let py0 = min_y.saturating_sub(2);
+    let px1 = (max_x + 2).min(w - 1);
+    let py1 = (max_y + 2).min(h - 1);
+    let tw = px1 - px0 + 1;
+    let th = py1 - py0 + 1;
+    if tw < MIN_TEMPLATE_DIM || th < MIN_TEMPLATE_DIM {
+        return opaque_all();
+    }
+
+    let mut out = Vec::with_capacity(tw * th);
+    let mut bg_in_crop = 0usize;
+    for y in py0..=py1 {
+        let row = y * w;
+        for x in px0..=px1 {
+            let idx = row + x;
+            let rgb = pixels[idx] & RGB_MASK;
+            if bg[idx] {
+                bg_in_crop += 1;
+                out.push(rgb);
+            } else {
+                out.push(FG_ALPHA | rgb);
+            }
+        }
+    }
+    let did_cutout = tw < w || th < h || bg_in_crop > 0;
+    (tw, th, out, did_cutout)
+}
+
 pub const MAX_TEMPLATE_DIM: usize = 256;
 pub const MIN_TEMPLATE_DIM: usize = 10;
 const MAX_ANCHORS: usize = 32;
-const FAST_REJECT_ANCHORS: usize = 3;
-const MATCH_PCT: usize = 85;
+const FAST_REJECT_ANCHORS: usize = 2;
+const MATCH_PCT: usize = 78;
 const TEMPLATE_FILENAME: &str = "color_template.bin";
 const MAX_TEMPLATE_BYTES: u64 = 8 + (MAX_TEMPLATE_DIM * MAX_TEMPLATE_DIM * 4) as u64;
 
@@ -372,10 +742,12 @@ impl ImageTemplate {
     }
 
     pub fn to_rgba8(&self) -> Vec<u8> {
+        let masked = has_alpha_mask(&self.pixels);
         let mut rgba = Vec::with_capacity(self.pixels.len() * 4);
         for &px in &self.pixels {
             let (r, g, b) = unpack_rgb(px);
-            rgba.extend_from_slice(&[r, g, b, 255]);
+            let a = if !masked || is_fg_px(px) { 255 } else { 0 };
+            rgba.extend_from_slice(&[r, g, b, a]);
         }
         rgba
     }
@@ -389,17 +761,73 @@ fn l1_diff(a: (u8, u8, u8), b: (u8, u8, u8)) -> u32 {
     a.0.abs_diff(b.0) as u32 + a.1.abs_diff(b.1) as u32 + a.2.abs_diff(b.2) as u32
 }
 
+/// Selects up to `MAX_ANCHORS` low-gradient (subpixel-stable) interior foreground anchor pixels,
+/// honoring cutout alpha masks (`0xFFRRGGBB`) when present or an elliptical interior mask otherwise.
 fn build_anchors(w: usize, h: usize, pixels: &[u32]) -> Vec<(usize, usize, (u8, u8, u8))> {
+    let masked = has_alpha_mask(pixels);
+    let is_fg = |x: usize, y: usize| -> bool { !masked || is_fg_px(pixels[y * w + x]) };
+
     if w * h <= MAX_ANCHORS {
-        return (0..h)
-            .flat_map(|y| (0..w).map(move |x| (x, y, unpack_rgb(pixels[y * w + x]))))
+        let pts: Vec<_> = (0..h)
+            .flat_map(|y| {
+                (0..w).filter_map(move |x| {
+                    let px = pixels[y * w + x];
+                    (!masked || is_fg_px(px)).then_some((x, y, unpack_rgb(px)))
+                })
+            })
             .collect();
+        if !pts.is_empty() {
+            return pts;
+        }
     }
+    let use_ellipse = !masked && w >= 24 && h >= 24;
+    let hw = (w as f32) * 0.5;
+    let hh = (h as f32) * 0.5;
+    let ellipse_r2 = |x: usize, y: usize| -> f32 {
+        let nx = (x as f32 + 0.5 - hw) / hw;
+        let ny = (y as f32 + 0.5 - hh) / hh;
+        nx * nx + ny * ny
+    };
+    let in_interior = |x: usize, y: usize| -> bool {
+        is_fg(x, y) && (!use_ellipse || ellipse_r2(x, y) <= 0.76)
+    };
+
     let cols = ((MAX_ANCHORS as f64 * w as f64 / h as f64).sqrt().round() as usize)
         .clamp(1, w.min(8));
     let rows = ((MAX_ANCHORS + cols - 1) / cols).clamp(1, h.min(8));
 
-    let mut cands: Vec<(usize, usize, (u8, u8, u8), u32)> = Vec::with_capacity(cols * rows);
+    // Estimate dominant template foreground color (channel-wise median) so each grid cell
+    // prefers flat/stable pixels that stand out from the dominant color (icons/text), not sharp 1px edges.
+    let dom_rgb = {
+        let mut rs = Vec::with_capacity(64);
+        let mut gs = Vec::with_capacity(64);
+        let mut bs = Vec::with_capacity(64);
+        let sy = (h / 8).max(1);
+        let sx = (w / 8).max(1);
+        for y in (0..h).step_by(sy) {
+            for x in (0..w).step_by(sx) {
+                if !is_fg(x, y) {
+                    continue;
+                }
+                let (r, g, b) = unpack_rgb(pixels[y * w + x]);
+                rs.push(r);
+                gs.push(g);
+                bs.push(b);
+            }
+        }
+        if rs.is_empty() {
+            unpack_rgb(pixels[(h / 2) * w + (w / 2)])
+        } else {
+            rs.sort_unstable();
+            gs.sort_unstable();
+            bs.sort_unstable();
+            let m = rs.len() / 2;
+            (rs[m], gs[m], bs[m])
+        }
+    };
+
+    // (x, y, rgb, local_gradient, r2_from_center)
+    let mut cands: Vec<(usize, usize, (u8, u8, u8), u32, f32)> = Vec::with_capacity(cols * rows);
     for gy in 0..rows {
         let y0 = gy * h / rows;
         let y1 = ((gy + 1) * h / rows).max(y0 + 1).min(h);
@@ -408,35 +836,80 @@ fn build_anchors(w: usize, h: usize, pixels: &[u32]) -> Vec<(usize, usize, (u8, 
             let x0 = gx * w / cols;
             let x1 = ((gx + 1) * w / cols).max(x0 + 1).min(w);
             let cx = (x0 + x1) / 2;
-            let mut best = (cx, cy, unpack_rgb(pixels[cy * w + cx]), 0u32, usize::MAX);
+            // (x, y, rgb, grad, stable_flag, salience_from_dom, dist_to_center)
+            let mut best: Option<(usize, usize, (u8, u8, u8), u32, bool, u8, usize)> = None;
             for y in y0..y1 {
                 let ym = y.saturating_sub(1);
                 let yp = (y + 1).min(h - 1);
                 for x in x0..x1 {
+                    if !in_interior(x, y) {
+                        continue;
+                    }
                     let xm = x.saturating_sub(1);
                     let xp = (x + 1).min(w - 1);
                     let rgb = unpack_rgb(pixels[y * w + x]);
-                    let score = l1_diff(rgb, unpack_rgb(pixels[y * w + xm]))
+                    // Penalize pixels directly touching a masked-out background rim.
+                    let touches_bg = masked
+                        && (!is_fg(xm, y) || !is_fg(xp, y) || !is_fg(x, ym) || !is_fg(x, yp));
+                    let grad = l1_diff(rgb, unpack_rgb(pixels[y * w + xm]))
                         + l1_diff(rgb, unpack_rgb(pixels[y * w + xp]))
                         + l1_diff(rgb, unpack_rgb(pixels[ym * w + x]))
-                        + l1_diff(rgb, unpack_rgb(pixels[yp * w + x]));
+                        + l1_diff(rgb, unpack_rgb(pixels[yp * w + x]))
+                        + if touches_bg { 400 } else { 0 };
+                    let stable = !touches_bg && grad <= 36;
+                    let salience = channel_max_diff(rgb, dom_rgb);
                     let dist = x.abs_diff(cx) + y.abs_diff(cy);
-                    if score > best.3 || (score == best.3 && dist < best.4) {
-                        best = (x, y, rgb, score, dist);
+                    let better = match best {
+                        None => true,
+                        Some((_, _, _, bg, bs, bsal, bd)) => {
+                            (stable, if stable { salience } else { 0 }, std::cmp::Reverse(grad), std::cmp::Reverse(dist))
+                                > (bs, if bs { bsal } else { 0 }, std::cmp::Reverse(bg), std::cmp::Reverse(bd))
+                        }
+                    };
+                    if better {
+                        best = Some((x, y, rgb, grad, stable, salience, dist));
                     }
                 }
             }
-            cands.push((best.0, best.1, best.2, best.3));
+            if let Some((bx, by, rgb, grad, _, _, _)) = best {
+                cands.push((bx, by, rgb, grad, ellipse_r2(bx, by)));
+            }
         }
     }
 
-    // Sort by contrast descending, then promote 3 maximally distinct anchors to front for fast reject.
-    cands.sort_by(|a, b| b.3.cmp(&a.3));
-    let mut out: Vec<(usize, usize, (u8, u8, u8))> = Vec::with_capacity(MAX_ANCHORS);
     if cands.is_empty() {
-        return out;
+        let mut fallback = (w / 2, h / 2, unpack_rgb(pixels[(h / 2) * w + (w / 2)]));
+        let mut best_d = usize::MAX;
+        for y in 0..h {
+            for x in 0..w {
+                if is_fg(x, y) {
+                    let d = x.abs_diff(w / 2) + y.abs_diff(h / 2);
+                    if d < best_d {
+                        best_d = d;
+                        fallback = (x, y, unpack_rgb(pixels[y * w + x]));
+                    }
+                }
+            }
+        }
+        return vec![fallback];
     }
-    let first = cands.remove(0);
+
+    // Prefer the most stable (lowest-gradient) anchors first, then promote color-distinct
+    // deep-interior anchors (r2 <= 0.56) to the front for fast reject so outer backgrounds never reject.
+    cands.sort_by_key(|c| c.3);
+    let mut out: Vec<(usize, usize, (u8, u8, u8))> = Vec::with_capacity(MAX_ANCHORS);
+    let first_idx = cands
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, c)| {
+            let deep = if !use_ellipse || c.4 <= 0.56 { 0u32 } else { 1u32 };
+            let dx = c.0.abs_diff(w / 2);
+            let dy = c.1.abs_diff(h / 2);
+            (deep, c.3 / 16, dx * dx + dy * dy)
+        })
+        .map(|(i, _)| i)
+        .unwrap_or(0);
+    let first = cands.remove(first_idx);
     out.push((first.0, first.1, first.2));
 
     for _ in 1..FAST_REJECT_ANCHORS {
@@ -447,9 +920,14 @@ fn build_anchors(w: usize, h: usize, pixels: &[u32]) -> Vec<(usize, usize, (u8, 
             .iter()
             .enumerate()
             .max_by_key(|(_, c)| {
-                let distinct = out
+                let deep = (!use_ellipse || c.4 <= 0.56) as u32;
+                let min_color_diff = out
                     .iter()
-                    .all(|a| channel_max_diff(c.2, a.2) >= 24) as u32;
+                    .map(|a| channel_max_diff(c.2, a.2))
+                    .min()
+                    .unwrap_or(0);
+                let distinct = (min_color_diff >= 32) as u32;
+                let flat = (c.3 <= 48) as u32;
                 let min_d2 = out
                     .iter()
                     .map(|a| {
@@ -459,7 +937,7 @@ fn build_anchors(w: usize, h: usize, pixels: &[u32]) -> Vec<(usize, usize, (u8, 
                     })
                     .min()
                     .unwrap_or(0);
-                (distinct, c.3, min_d2)
+                (deep, flat, distinct, min_color_diff as u32, min_d2)
             })
             .map(|(i, _)| i)
             .unwrap_or(0);
@@ -472,7 +950,7 @@ fn build_anchors(w: usize, h: usize, pixels: &[u32]) -> Vec<(usize, usize, (u8, 
     out
 }
 
-pub fn find_template_in_buffer<F>(
+fn scan_scaled_anchors<F>(
     buf: &[u32],
     bw: usize,
     bh: usize,
@@ -480,32 +958,32 @@ pub fn find_template_in_buffer<F>(
     origin_y: i32,
     tmpl: &ImageTemplate,
     tol: u8,
-    mut is_excluded: F,
+    scale_pct: usize,
+    step: usize,
+    is_excluded: &mut F,
 ) -> Option<(i32, i32)>
 where
     F: FnMut(i32, i32) -> bool,
 {
-    if tmpl.w == 0
-        || tmpl.h == 0
-        || tmpl.anchors.is_empty()
-        || bw < tmpl.w
-        || bh < tmpl.h
-        || buf.len() < bw * bh
-    {
+    let sw = (tmpl.w * scale_pct + 50) / 100;
+    let sh = (tmpl.h * scale_pct + 50) / 100;
+    if sw < MIN_TEMPLATE_DIM || sh < MIN_TEMPLATE_DIM || bw < sw || bh < sh {
         return None;
     }
     let n = tmpl.anchors.len().min(MAX_ANCHORS);
     let mut off = [(0usize, (0u8, 0u8, 0u8)); MAX_ANCHORS];
     for (i, &(dx, dy, rgb)) in tmpl.anchors.iter().take(n).enumerate() {
-        off[i] = (dy * bw + dx, rgb);
+        let sdx = ((dx * scale_pct + 50) / 100).min(sw - 1);
+        let sdy = ((dy * scale_pct + 50) / 100).min(sh - 1);
+        off[i] = (sdy * bw + sdx, rgb);
     }
     let fast = n.min(FAST_REJECT_ANCHORS);
     let min_matches = (n * MATCH_PCT + 99) / 100;
     let max_misses = n - min_matches;
-    let max_x = bw - tmpl.w;
-    let max_y = bh - tmpl.h;
-    let half_w = (tmpl.w / 2) as i32;
-    let half_h = (tmpl.h / 2) as i32;
+    let max_x = bw - sw;
+    let max_y = bh - sh;
+    let half_w = (sw / 2) as i32;
+    let half_h = (sh / 2) as i32;
 
     let mut y = 0;
     while y <= max_y {
@@ -531,16 +1009,174 @@ where
                     }
                 }
                 if misses <= max_misses {
-                    let rx = origin_x + x as i32;
-                    let ry = origin_y + y as i32;
+                    // Refine within a small local window so we center on the lowest-miss / lowest-error alignment.
+                    let (mut best_x, mut best_y, mut best_m, mut best_err) = (x, y, usize::MAX, u32::MAX);
+                    for ry in y.saturating_sub(2)..=(y + 3).min(max_y) {
+                        let rrow = ry * bw;
+                        for rx in x.saturating_sub(2)..=(x + 3).min(max_x) {
+                            let rbase = rrow + rx;
+                            let mut rm = 0usize;
+                            let mut err = 0u32;
+                            for &(o, rgb) in &off[..n] {
+                                let p = unpack_rgb(buf[rbase + o]);
+                                if !colors_match(p, rgb, tol) {
+                                    rm += 1;
+                                    if rm > best_m {
+                                        break;
+                                    }
+                                }
+                                err += l1_diff(p, rgb);
+                            }
+                            if rm < best_m || (rm == best_m && err < best_err) {
+                                best_m = rm;
+                                best_err = err;
+                                best_x = rx;
+                                best_y = ry;
+                            }
+                        }
+                    }
+                    let rx = origin_x + best_x as i32;
+                    let ry = origin_y + best_y as i32;
                     if !is_excluded(rx, ry) {
                         return Some((rx + half_w, ry + half_h));
                     }
                 }
             }
-            x += 1;
+            x += step;
         }
-        y += 1;
+        y += step;
+    }
+    None
+}
+
+pub fn find_template_in_buffer<F>(
+    buf: &[u32],
+    bw: usize,
+    bh: usize,
+    origin_x: i32,
+    origin_y: i32,
+    tmpl: &ImageTemplate,
+    tol: u8,
+    mut is_excluded: F,
+) -> Option<(i32, i32)>
+where
+    F: FnMut(i32, i32) -> bool,
+{
+    if tmpl.w == 0
+        || tmpl.h == 0
+        || tmpl.anchors.is_empty()
+        || bw < tmpl.w
+        || bh < tmpl.h
+        || buf.len() < bw * bh
+    {
+        return None;
+    }
+    // 1. Exact 1.0x full-pixel scan first (fastest path).
+    if let Some(hit) = scan_scaled_anchors(
+        buf, bw, bh, origin_x, origin_y, tmpl, tol, 100, 1, &mut is_excluded,
+    ) {
+        return Some(hit);
+    }
+    // 2. Fallback for pulsing/bouncing game buttons (e.g. Roblox popups): scaled anchor offsets.
+    if tmpl.w >= 24 && tmpl.h >= 24 {
+        for scale_pct in [92, 108, 85, 115, 78, 124] {
+            if let Some(hit) = scan_scaled_anchors(
+                buf, bw, bh, origin_x, origin_y, tmpl, tol, scale_pct, 2, &mut is_excluded,
+            ) {
+                return Some(hit);
+            }
+        }
+    }
+    // 3. Brightness-adapted fallback for hover-brightened or day/night shifted buttons:
+    // allows a uniform luminance offset (up to +-30) shared across all foreground anchors.
+    if tmpl.w >= 20 && tmpl.h >= 20 && tol >= 16 {
+        if let Some(hit) = scan_brightness_adapted(
+            buf, bw, bh, origin_x, origin_y, tmpl, tol, &mut is_excluded,
+        ) {
+            return Some(hit);
+        }
+    }
+    None
+}
+
+fn scan_brightness_adapted<F>(
+    buf: &[u32],
+    bw: usize,
+    bh: usize,
+    origin_x: i32,
+    origin_y: i32,
+    tmpl: &ImageTemplate,
+    tol: u8,
+    is_excluded: &mut F,
+) -> Option<(i32, i32)>
+where
+    F: FnMut(i32, i32) -> bool,
+{
+    let n = tmpl.anchors.len().min(MAX_ANCHORS);
+    if n < 2 || bw < tmpl.w || bh < tmpl.h {
+        return None;
+    }
+    let mut off = [(0usize, (0u8, 0u8, 0u8)); MAX_ANCHORS];
+    for (i, &(dx, dy, rgb)) in tmpl.anchors.iter().take(n).enumerate() {
+        off[i] = (dy * bw + dx, rgb);
+    }
+    let min_matches = (n * MATCH_PCT + 99) / 100;
+    let max_misses = n - min_matches;
+    let max_x = bw - tmpl.w;
+    let max_y = bh - tmpl.h;
+    let half_w = (tmpl.w / 2) as i32;
+    let half_h = (tmpl.h / 2) as i32;
+    let (o0, c0) = off[0];
+    let (o1, c1) = off[1];
+    let shift_lim = (tol as i16).saturating_add(30).min(64);
+    let step = 2usize;
+
+    let mut y = 0;
+    while y <= max_y {
+        let row = y * bw;
+        let mut x = 0;
+        while x <= max_x {
+            let base = row + x;
+            let p0 = unpack_rgb(buf[base + o0]);
+            let dr = p0.0 as i16 - c0.0 as i16;
+            let dg = p0.1 as i16 - c0.1 as i16;
+            let db = p0.2 as i16 - c0.2 as i16;
+            // Require a mostly uniform brightness shift (not an arbitrary hue change).
+            let avg = (dr + dg + db) / 3;
+            if avg.abs() <= shift_lim
+                && (dr - avg).abs() <= tol as i16
+                && (dg - avg).abs() <= tol as i16
+                && (db - avg).abs() <= tol as i16
+            {
+                let adj = |c: (u8, u8, u8)| -> (u8, u8, u8) {
+                    (
+                        (c.0 as i16 + avg).clamp(0, 255) as u8,
+                        (c.1 as i16 + avg).clamp(0, 255) as u8,
+                        (c.2 as i16 + avg).clamp(0, 255) as u8,
+                    )
+                };
+                if colors_match(unpack_rgb(buf[base + o1]), adj(c1), tol) {
+                    let mut misses = 0usize;
+                    for &(o, rgb) in &off[2..n] {
+                        if !colors_match(unpack_rgb(buf[base + o]), adj(rgb), tol) {
+                            misses += 1;
+                            if misses > max_misses {
+                                break;
+                            }
+                        }
+                    }
+                    if misses <= max_misses {
+                        let rx = origin_x + x as i32;
+                        let ry = origin_y + y as i32;
+                        if !is_excluded(rx, ry) {
+                            return Some((rx + half_w, ry + half_h));
+                        }
+                    }
+                }
+            }
+            x += step;
+        }
+        y += step;
     }
     None
 }
@@ -619,7 +1255,7 @@ mod tests {
             }
         }
         let tmpl = ImageTemplate::from_pixels(tw, th, tpx.clone()).unwrap();
-        assert_eq!(tmpl.anchors.len(), 32);
+        assert!(tmpl.anchors.len() >= 20 && tmpl.anchors.len() <= 32);
 
         let bw = 200usize;
         let bh = 120usize;
@@ -634,10 +1270,11 @@ mod tests {
                     pack_rgb(r.saturating_add(12), g.saturating_add(12), b.saturating_add(12));
             }
         }
-        let hit = find_template_in_buffer(&buf, bw, bh, 0, 0, &tmpl, 20, |rx, ry| {
+        let (hx, hy) = find_template_in_buffer(&buf, bw, bh, 0, 0, &tmpl, 20, |rx, ry| {
             rx < 70 && ry < 50
-        });
-        assert_eq!(hit, Some((100 + 20, 60 + 12)));
+        })
+        .expect("shifted copy should be found");
+        assert!((hx - 120).abs() <= 1 && (hy - 72).abs() <= 1, "got ({hx},{hy})");
 
         // Exact tolerance (6) should reject the +12 shifted copy
         let miss = find_template_in_buffer(&buf, bw, bh, 0, 0, &tmpl, 6, |rx, ry| {
@@ -734,5 +1371,233 @@ mod tests {
         let (x0, y0, tw, th, trimmed) = auto_trim_bounds(&buf, w, h);
         assert!(trimmed);
         assert_eq!((x0, y0, tw, th), (38, 26, 44, 28));
+    }
+
+    #[test]
+    fn circular_button_matches_over_different_3d_background_and_scale() {
+        // Draw a purple circle button with a yellow inner icon over a blue-sky background.
+        let draw_circle = |buf: &mut [u32], bw: usize, cx: isize, cy: isize, r: isize| {
+            for y in (cy - r - 2).max(0)..=(cy + r + 2) {
+                for x in (cx - r - 2).max(0)..=(cx + r + 2) {
+                    let dx = x - cx;
+                    let dy = y - cy;
+                    let d2 = dx * dx + dy * dy;
+                    let idx = y as usize * bw + x as usize;
+                    if d2 <= (r / 3) * (r / 3) {
+                        buf[idx] = pack_rgb(250, 210, 60); // yellow hand
+                    } else if d2 <= (r - 3) * (r - 3) {
+                        buf[idx] = pack_rgb(188, 114, 246); // purple fill
+                    } else if d2 <= r * r {
+                        buf[idx] = pack_rgb(20, 18, 24); // dark outline
+                    }
+                }
+            }
+        };
+
+        // Capture template over blue sky
+        let tw = 84usize;
+        let th = 84usize;
+        let mut tpx = vec![pack_rgb(40, 140, 240); tw * th];
+        draw_circle(&mut tpx, tw, 42, 42, 38);
+        let tmpl = ImageTemplate::from_pixels(tw, th, tpx).unwrap();
+
+        // Render same circle over green grass at a new spot
+        let bw = 320usize;
+        let bh = 220usize;
+        let mut grass = vec![pack_rgb(30, 210, 40); bw * bh];
+        draw_circle(&mut grass, bw, 200, 120, 38);
+        let hit = find_template_in_buffer(&grass, bw, bh, 0, 0, &tmpl, 20, |_, _| false);
+        let (hx, hy) = hit.expect("circle over green grass should match template captured over sky");
+        assert!((hx - 200).abs() <= 3 && (hy - 120).abs() <= 3, "got ({hx},{hy})");
+
+        // Render slightly bounced/scaled circle (92% radius = 35) over dark ground
+        let mut bounced = vec![pack_rgb(45, 35, 30); bw * bh];
+        draw_circle(&mut bounced, bw, 150, 110, 35);
+        let hit_s = find_template_in_buffer(&bounced, bw, bh, 0, 0, &tmpl, 24, |_, _| false);
+        let (sx, sy) = hit_s.expect("slightly scaled circle should still match");
+        assert!((sx - 150).abs() <= 5 && (sy - 110).abs() <= 5, "got ({sx},{sy})");
+    }
+
+    #[test]
+    fn auto_select_snaps_to_button_from_fill_or_inner_icon_and_ignores_bg() {
+        let (w, h) = (320usize, 320usize);
+        let mut buf = vec![pack_rgb(30, 160, 240); w * h];
+        // Purple 80x80 circle at (160, 160) with yellow 24x24 icon at center
+        for y in 0..h {
+            for x in 0..w {
+                let dx = x as isize - 160;
+                let dy = y as isize - 160;
+                let d2 = dx * dx + dy * dy;
+                if d2 <= 12 * 12 {
+                    buf[y * w + x] = pack_rgb(250, 210, 60);
+                } else if d2 <= 40 * 40 {
+                    buf[y * w + x] = pack_rgb(188, 114, 246);
+                }
+            }
+        }
+        // Clicking purple fill selects the whole circle
+        let r_fill = auto_select_in_pixels(&buf, w, h, 135, 160).expect("fill click");
+        assert!(r_fill.2 - r_fill.0 >= 78 && r_fill.2 - r_fill.0 <= 92);
+        // Clicking the inner yellow icon ALSO snaps to the enclosing purple circle
+        let r_icon = auto_select_in_pixels(&buf, w, h, 160, 160).expect("icon click");
+        assert!(r_icon.2 - r_icon.0 >= 78 && r_icon.2 - r_icon.0 <= 92);
+        // Clicking giant background returns None
+        assert!(auto_select_in_pixels(&buf, w, h, 10, 10).is_none());
+    }
+
+    #[test]
+    fn cutout_strips_multi_color_3d_bg_keeps_button_and_masks_corners() {
+        let (w, h) = (120usize, 120usize);
+        let mut buf = vec![0u32; w * h];
+        // Top half blue sky, bottom half green grass (multi-color 3D background)
+        for y in 0..h {
+            let bg = if y < h / 2 {
+                pack_rgb(45, 150, 245)
+            } else {
+                pack_rgb(35, 205, 45)
+            };
+            for x in 0..w {
+                buf[y * w + x] = bg;
+            }
+        }
+        // Purple circle button with dark outline & yellow inner hand at center (60, 60), r = 38
+        for y in 0..h {
+            for x in 0..w {
+                let dx = x as isize - 60;
+                let dy = y as isize - 60;
+                let d2 = dx * dx + dy * dy;
+                if d2 <= 13 * 13 {
+                    buf[y * w + x] = pack_rgb(250, 210, 60);
+                } else if d2 <= 34 * 34 {
+                    buf[y * w + x] = pack_rgb(188, 114, 246);
+                } else if d2 <= 38 * 38 {
+                    buf[y * w + x] = pack_rgb(20, 18, 26);
+                }
+            }
+        }
+
+        let (cw, ch, masked, did_cutout) = cutout_foreground(&buf, w, h);
+        assert!(did_cutout, "should cut out circle from 3D sky+grass background");
+        assert!(cw < w && ch < h, "should trim outer sky+grass margin: got {cw}x{ch}");
+        // Corners of the cutout crop should be masked out (alpha = 0)
+        assert!(!is_fg_px(masked[0]), "top-left corner should be cut out");
+        assert!(!is_fg_px(masked[cw - 1]), "top-right corner should be cut out");
+        assert!(is_fg_px(masked[(ch / 2) * cw + (cw / 2)]), "center should be foreground");
+
+        let tmpl = ImageTemplate::from_pixels(cw, ch, masked).unwrap();
+        let rgba = tmpl.to_rgba8();
+        assert_eq!(rgba[3], 0, "cutout corner preview alpha should be 0");
+        assert_eq!(rgba[((ch / 2) * cw + (cw / 2)) * 4 + 3], 255, "center preview alpha should be 255");
+        for &(ax, ay, _) in &tmpl.anchors {
+            assert!(is_fg_px(tmpl.pixels[ay * cw + ax]), "anchor ({ax},{ay}) must lie on foreground");
+        }
+
+        // Now match that cutout template over a completely different dark-red background + 92% scale!
+        let (bw, bh) = (320usize, 240usize);
+        let mut scene = vec![pack_rgb(90, 20, 30); bw * bh];
+        for y in 0..bh {
+            for x in 0..bw {
+                let dx = x as isize - 180;
+                let dy = y as isize - 130;
+                let d2 = dx * dx + dy * dy;
+                if d2 <= 12 * 12 {
+                    scene[y * bw + x] = pack_rgb(250, 210, 60);
+                } else if d2 <= 31 * 31 {
+                    scene[y * bw + x] = pack_rgb(188, 114, 246);
+                } else if d2 <= 35 * 35 {
+                    scene[y * bw + x] = pack_rgb(20, 18, 26);
+                }
+            }
+        }
+        let (hx, hy) = find_template_in_buffer(&scene, bw, bh, 0, 0, &tmpl, 24, |_, _| false)
+            .expect("cutout template should match over red bg at 92% scale");
+        assert!((hx - 180).abs() <= 4 && (hy - 130).abs() <= 4, "got ({hx},{hy})");
+    }
+
+    #[test]
+    fn cutout_falls_back_on_tight_flat_button_and_legacy_unmasked_works() {
+        let (w, h) = (40usize, 24usize);
+        let flat = vec![pack_rgb(180, 50, 60); w * h];
+        let (cw, ch, out, did_cutout) = cutout_foreground(&flat, w, h);
+        assert!(!did_cutout, "tight flat button should not be destroyed");
+        assert_eq!((cw, ch), (w, h));
+        assert!(out.iter().all(|&p| is_fg_px(p)));
+
+        // Legacy 0x00RRGGBB template (no alpha byte) stays fully opaque in to_rgba8()
+        let legacy = ImageTemplate::from_pixels(w, h, flat).unwrap();
+        let rgba = legacy.to_rgba8();
+        assert!(rgba.chunks_exact(4).all(|c| c[3] == 255));
+    }
+
+    #[test]
+    fn matcher_handles_brightness_shift_wide_scale_and_rejects_noise() {
+        let draw_x2 = |buf: &mut [u32], bw: usize, cx: isize, cy: isize, r: isize, lum_delta: i16| {
+            let shift = |rgb: (u8, u8, u8)| -> u32 {
+                pack_rgb(
+                    (rgb.0 as i16 + lum_delta).clamp(0, 255) as u8,
+                    (rgb.1 as i16 + lum_delta).clamp(0, 255) as u8,
+                    (rgb.2 as i16 + lum_delta).clamp(0, 255) as u8,
+                )
+            };
+            for y in (cy - r - 2).max(0)..=(cy + r + 2) {
+                for x in (cx - r - 2).max(0)..=(cx + r + 2) {
+                    let dx = x - cx;
+                    let dy = y - cy;
+                    let d2 = dx * dx + dy * dy;
+                    let idx = y as usize * bw + x as usize;
+                    if d2 <= (r / 3) * (r / 3) {
+                        buf[idx] = shift((245, 200, 60));
+                    } else if d2 <= (r - 4) * (r - 4) {
+                        buf[idx] = shift((180, 110, 230));
+                    } else if d2 <= r * r {
+                        buf[idx] = shift((22, 20, 28));
+                    }
+                }
+            }
+        };
+
+        // Capture over textured Roblox-style studded grass + sky
+        let (tw, th) = (110usize, 110usize);
+        let mut raw = vec![0u32; tw * th];
+        for y in 0..th {
+            for x in 0..tw {
+                let stud = if (x % 8 < 4) ^ (y % 8 < 4) { 18u8 } else { 0u8 };
+                raw[y * tw + x] = if y < 55 {
+                    pack_rgb(40, 150, 240)
+                } else {
+                    pack_rgb(30 + stud, 200 - stud, 35)
+                };
+            }
+        }
+        draw_x2(&mut raw, tw, 55, 55, 42, 0);
+        let (cw, ch, masked, did_cutout) = cutout_foreground(&raw, tw, th);
+        assert!(did_cutout, "should cut out from textured studded grass + sky");
+        let tmpl = ImageTemplate::from_pixels(cw, ch, masked).unwrap();
+
+        // 1. Hover-darkened (-36 uniform brightness shift) over different background
+        let (bw, bh) = (320usize, 240usize);
+        let mut dark = vec![pack_rgb(20, 40, 60); bw * bh];
+        draw_x2(&mut dark, bw, 190, 130, 42, -36);
+        let (hx, hy) = find_template_in_buffer(&dark, bw, bh, 0, 0, &tmpl, 24, |_, _| false)
+            .expect("brightness-shifted button should match");
+        assert!((hx - 190).abs() <= 5 && (hy - 130).abs() <= 5, "got ({hx},{hy})");
+
+        // 2. Wide scale (80% radius = 34) over yellow-brown ground
+        let mut small = vec![pack_rgb(130, 100, 50); bw * bh];
+        draw_x2(&mut small, bw, 140, 120, 34, 0);
+        let (sx, sy) = find_template_in_buffer(&small, bw, bh, 0, 0, &tmpl, 26, |_, _| false)
+            .expect("80% scaled button should match");
+        assert!((sx - 140).abs() <= 6 && (sy - 120).abs() <= 6, "got ({sx},{sy})");
+
+        // 3. Random 3D noise must produce zero false positives
+        let mut noise = vec![0u32; bw * bh];
+        let mut seed = 0x1234_5678_9ABC_DEF0u64;
+        for px in &mut noise {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            *px = (seed as u32) & 0x00FF_FFFF;
+        }
+        assert_eq!(find_template_in_buffer(&noise, bw, bh, 0, 0, &tmpl, 26, |_, _| false), None);
     }
 }

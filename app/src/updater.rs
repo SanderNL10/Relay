@@ -91,12 +91,18 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry(ChangeKind::Fixed, "Trigger finds every match", "Objects at odd pixel offsets were never detected because full-screen scans skipped every other pixel; Trigger now scans every position"),
-            entry(ChangeKind::New, "Anti-cheat warning", "Trigger tab states that some games with anti-cheat may detect auto clickers, macros, or screen triggers and to use at own risk"),
+            entry(ChangeKind::New, "Auto-select and background cutout", "Click an object to select it or drag a box; Relay cuts out the object from solid or 3D backgrounds and previews it masked"),
+            entry(ChangeKind::New, "Crash log file", "Saves unexpected crash details to %APPDATA%\\Relay\\crash.log for easier debugging"),
+            entry(ChangeKind::Improved, "Clean screen-freeze capture", "Clicking Capture hides Relay without fade, freezes the screen like a screenshot, and keeps Relay out of the snapshot"),
+            entry(ChangeKind::Improved, "Stronger matching in games and 3D scenes", "Matches pulsing popups at different sizes, handles hover and lighting shifts, clicks reliably, and works across multiple monitors"),
+            entry(ChangeKind::Fixed, "Capture closing Relay", "Fixed Relay closing when starting Capture or immediately after finishing a capture"),
         ],
         advanced: vec![
-            entry(ChangeKind::Fixed, "Removed stride-2 scan heuristic", "find_template_in_buffer scans every pixel; deleted the step argument so odd-offset matches cannot regress"),
-            entry(ChangeKind::New, "Trigger risk notice", "Persistent notice card under Trigger controls plus README warning"),
+            entry(ChangeKind::New, "Foreground segmentation and masked matching", "Supports click-to-select and box-drag capture with automatic foreground cutout for solid or 3D backgrounds, alpha-masked preview, and foreground-only template matching"),
+            entry(ChangeKind::New, "Panic hook crash logging", "Installs a panic hook that writes crash diagnostics to %APPDATA%\\Relay\\crash.log"),
+            entry(ChangeKind::Improved, "DWM-clean frozen capture overlay", "Disables DWM transitions while hiding Relay before grabbing the virtual screen so the overlay captures a clean frozen frame"),
+            entry(ChangeKind::Improved, "3D/game matcher and SendInput timing", "Uses interior low-gradient anchors, 78%-124% scale fallback, brightness-shift fallback, multi-monitor coordinates, and OS SendInput clicks with 15 ms settle and 20 ms hold"),
+            entry(ChangeKind::Fixed, "Capture lifecycle and RefCell borrow crash", "Switched event loop to run_event_loop_until_quit and dropped the RefCell borrow before restoring the main window"),
         ],
     }
 }

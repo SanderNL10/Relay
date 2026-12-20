@@ -123,8 +123,8 @@ pub fn move_mouse_abs(x: i32, y: i32) {
         let vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
         let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1);
         let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1);
-        let nx = (((x - vx) as i64 * 65535) / vw as i64).clamp(0, 65535) as i32;
-        let ny = (((y - vy) as i64 * 65535) / vh as i64).clamp(0, 65535) as i32;
+        let nx = (((x - vx) as i64 * 65535) / (vw - 1).max(1) as i64).clamp(0, 65535) as i32;
+        let ny = (((y - vy) as i64 * 65535) / (vh - 1).max(1) as i64).clamp(0, 65535) as i32;
         send_mouse(
             MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
             nx,
@@ -394,6 +394,32 @@ pub fn apply_rounded_corners_to_own_windows() {
     unsafe {
         let pid = GetCurrentProcessId();
         EnumWindows(Some(cb), pid as LPARAM);
+    }
+}
+
+/// Disables or restores Windows DWM hide/show fade animations on Relay's top-level windows
+/// so hiding Relay before freezing the screen leaves zero ghost frame.
+pub fn set_own_windows_transitions_disabled(disabled: bool) {
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let my_pid = (lparam & 0xFFFF_FFFF) as u32;
+        let val: i32 = if (lparam >> 32) != 0 { 1 } else { 0 };
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == my_pid {
+            const DWMWA_TRANSITIONS_FORCEDISABLED: u32 = 3;
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                &val as *const i32 as *const std::ffi::c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+        1
+    }
+    unsafe {
+        let pid = GetCurrentProcessId() as isize;
+        let param = pid | (if disabled { 1isize << 32 } else { 0 });
+        EnumWindows(Some(cb), param);
     }
 }
 

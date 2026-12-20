@@ -206,19 +206,23 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                 }
                 if finish {
                     let (mode, placed) = (s.pick_mode, s.pick_placed);
-                    end_pick(&u, &mut s);
+                    let cleanup = take_pick_cleanup(&mut s);
                     if placed > 0 {
                         sfx::play(sfx::Sound::Success);
                     }
                     let msg = match (mode, placed) {
+                        (PickMode::ColorImage | PickMode::ColorArea, _) => "Capture cancelled".to_string(),
                         (_, 0) => "Spot select closed".to_string(),
                         (PickMode::FixedClick, _) => "Spot saved".to_string(),
                         (_, n) => format!("Added {n} {}", if n == 1 { "spot" } else { "spots" }),
                     };
                     show_toast(&u, &mut s, msg);
-                    sync_all(&u, &e, &s, true);
+                    drop(s);
+                    cleanup.finish(&u, &st);
+                    sync_all(&u, &e, &st.borrow(), true);
+                    return;
                 } else if matches!(s.pick_mode, PickMode::ColorArea | PickMode::ColorImage) {
-                    // Hold-and-drag rectangle capture
+                    // Frozen screenshot: hover auto-selects objects, click captures them, drag draws a custom box.
                     let down = is_vk_down(0x01);
                     if !s.pick_armed {
                         if !down {
@@ -254,17 +258,50 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                     c.color.area_picked = true;
                                     storage::save_config(&c);
                                 }
-                                end_pick(&u, &mut s);
+                                let cleanup = take_pick_cleanup(&mut s);
                                 sfx::play(sfx::Sound::Success);
                                 show_toast(&u, &mut s, format!("Area set: {aw}x{ah}"));
-                                sync_all(&u, &e, &s, true);
+                                drop(s);
+                                cleanup.finish(&u, &st);
+                                sync_all(&u, &e, &st.borrow(), true);
+                                return;
+                            }
+                        } else if aw < 8 && ah < 8 {
+                            // Single click on frozen screen: auto-select & cut out the object under cursor.
+                            let auto_rect = s.color_hover_rect.or_else(|| {
+                                s.color_snapshot
+                                    .as_ref()
+                                    .and_then(|snap| snap.auto_select_at(x0, y0))
+                            });
+                            if let Some((l, t, r, b)) = auto_rect {
+                                if let Some(tmpl) = s
+                                    .color_snapshot
+                                    .as_ref()
+                                    .and_then(|snap| snap.crop_template_exact(l, t, r - l, b - t))
+                                {
+                                    let (tw, th) = (tmpl.w, tmpl.h);
+                                    let _ = color_scan::save_template(&tmpl);
+                                    *e.color_template.lock().unwrap() = Some(Arc::new(tmpl));
+                                    let cleanup = take_pick_cleanup(&mut s);
+                                    sfx::play(sfx::Sound::Success);
+                                    show_toast(&u, &mut s, format!("Cut out object ({tw}×{th})"));
+                                    drop(s);
+                                    cleanup.finish(&u, &st);
+                                    sync_all(&u, &e, &st.borrow(), true);
+                                    return;
+                                } else {
+                                    refresh_pick_overlay(&e, &s);
+                                }
+                            } else {
+                                show_toast(&u, &mut s, "No object here — drag a box");
+                                refresh_pick_overlay(&e, &s);
                             }
                         } else if aw < color_scan::MIN_TEMPLATE_DIM as i32
                             || ah < color_scan::MIN_TEMPLATE_DIM as i32
                         {
                             show_toast(&u, &mut s, "Drag a bigger box (min 10x10)");
                             refresh_pick_overlay(&e, &s);
-                        } else if let Some((tmpl, trimmed)) = s
+                        } else if let Some((tmpl, cutout)) = s
                             .color_snapshot
                             .as_ref()
                             .and_then(|snap| snap.crop_template_auto_trim(ax, ay, aw, ah))
@@ -272,18 +309,42 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                             let (tw, th) = (tmpl.w, tmpl.h);
                             let _ = color_scan::save_template(&tmpl);
                             *e.color_template.lock().unwrap() = Some(Arc::new(tmpl));
-                            end_pick(&u, &mut s);
+                            let cleanup = take_pick_cleanup(&mut s);
                             sfx::play(sfx::Sound::Success);
-                            let msg = if trimmed {
-                                format!("Snapped to object ({tw}x{th})")
+                            let msg = if cutout {
+                                format!("Cut out object ({tw}×{th})")
                             } else {
-                                format!("Captured {tw}x{th} image")
+                                format!("Captured {tw}×{th} image")
                             };
                             show_toast(&u, &mut s, msg);
-                            sync_all(&u, &e, &s, true);
+                            drop(s);
+                            cleanup.finish(&u, &st);
+                            sync_all(&u, &e, &st.borrow(), true);
+                            return;
                         } else {
-                            end_pick(&u, &mut s);
+                            let cleanup = take_pick_cleanup(&mut s);
                             show_toast(&u, &mut s, "Couldn't capture image");
+                            drop(s);
+                            cleanup.finish(&u, &st);
+                            return;
+                        }
+                    } else if s.pick_mode == PickMode::ColorImage {
+                        // Live hover auto-select preview on frozen screenshot.
+                        let (px, py) = get_cursor_pos();
+                        let moved = match s.color_hover_pt {
+                            None => true,
+                            Some((lx, ly)) => (px - lx).abs() >= 3 || (py - ly).abs() >= 3,
+                        };
+                        if moved {
+                            s.color_hover_pt = Some((px, py));
+                            let next = s
+                                .color_snapshot
+                                .as_ref()
+                                .and_then(|snap| snap.auto_select_at(px, py));
+                            if next != s.color_hover_rect {
+                                s.color_hover_rect = next;
+                                refresh_pick_overlay(&e, &s);
+                            }
                         }
                     }
                 } else {
