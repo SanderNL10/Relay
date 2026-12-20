@@ -17,7 +17,7 @@
   <a href="https://github.com/SanderNL10/Relay/raw/main/app/assets/trailer.mp4">
     <img src="app/assets/trailer.gif" width="840" alt="Relay auto clicker and macro recorder demo" />
   </a>
-  <p><sub><a href="https://github.com/SanderNL10/Relay/raw/main/app/assets/trailer.mp4">Watch with sound (16 s, 1080p MP4)</a></sub></p>
+  <p><sub><a href="https://github.com/SanderNL10/Relay/raw/main/app/assets/trailer.mp4">Watch with sound (31 s, 1080p MP4)</a></sub></p>
 </div>
 
 ---
