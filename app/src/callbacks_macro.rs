@@ -1,5 +1,14 @@
 use crate::*;
 
+/// Cancels any active key-capture or rebind mode and re-enables global hotkeys.
+pub(crate) fn cancel_capture(s: &mut UiState, e: &Engine) {
+    s.capture_keys = false;
+    s.rebind_step_key = false;
+    s.rebinding_slot = None;
+    e.suppress_hotkeys
+        .store(s.is_capturing_any_key(), Ordering::Relaxed);
+}
+
 pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
     // Wire Macro Callbacks
     {
@@ -22,7 +31,9 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                     d.playback.min_safety_delay_ms = v.min(1_000);
                 }
                 if let Ok(v) = spd.trim().parse::<f64>() {
-                    d.playback.speed_multiplier = v.clamp(0.1, 10.0);
+                    if v.is_finite() {
+                        d.playback.speed_multiplier = v.clamp(0.1, 10.0);
+                    }
                 }
                 if let Ok(v) = lc.trim().parse::<u32>() {
                     d.playback.loop_count = v.clamp(1, 100_000);
@@ -30,7 +41,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 if let Ok(v) = ds.trim().parse::<u32>() {
                     d.playback.duration_sec = v.clamp(1, 86_400);
                 }
-                storage::save_last_macro(&d);
+
             }
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
@@ -46,7 +57,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             {
                 let mut d = e.macro_doc.lock().unwrap();
                 d.playback.default_step_delay_ms = ms.max(0) as u32;
-                storage::save_last_macro(&d);
+
             }
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), true);
@@ -62,7 +73,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             {
                 let mut d = e.macro_doc.lock().unwrap();
                 d.playback.repeat_mode = v.clamp(0, 2) as u8;
-                storage::save_last_macro(&d);
+
             }
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
@@ -78,7 +89,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             {
                 let mut d = e.macro_doc.lock().unwrap();
                 d.playback.humanize = !d.playback.humanize;
-                storage::save_last_macro(&d);
+
             }
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
@@ -114,6 +125,8 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
+                cancel_capture(&mut s, &e);
+                e.stop_all();
                 start_pick(&u, &e, &mut s, PickMode::MacroClick);
             }
         });
@@ -132,7 +145,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                     delay_ms: 150,
                     ..Default::default()
                 });
-                storage::save_last_macro(&d);
+
                 d.steps.len() - 1
             };
             st.borrow_mut().selected_step = Some(idx);
@@ -157,7 +170,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                     repeat_count: 1,
                     ..Default::default()
                 });
-                storage::save_last_macro(&d);
+
                 d.steps.len() - 1
             };
             st.borrow_mut().selected_step = Some(idx);
@@ -211,13 +224,14 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 let mut d = e.macro_doc.lock().unwrap();
                 d.steps.clear();
                 d.name = "Untitled".into();
-                storage::save_last_macro(&d);
+
             }
             {
                 let mut s = st.borrow_mut();
                 s.selected_step = None;
                 s.macro_baseline = None;
                 s.pending_macro_load = None;
+                cancel_capture(&mut s, &e);
             }
             if let Some(u) = uw.upgrade() {
                 u.set_clear_macro_armed(false);
@@ -237,7 +251,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 if let Some(s) = d.steps.get_mut(idx as usize) {
                     s.enabled = !s.enabled;
                 }
-                storage::save_last_macro(&d);
+
             }
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
@@ -258,6 +272,8 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 Some(i)
             };
             s.rebind_step_key = false;
+            e.suppress_hotkeys
+                .store(s.is_capturing_any_key(), Ordering::Relaxed);
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &s, true);
             }
@@ -274,10 +290,12 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 let mut d = e.macro_doc.lock().unwrap();
                 if i < d.steps.len() {
                     d.steps.swap(i, i - 1);
-                    storage::save_last_macro(&d);
+
                     let mut s = st.borrow_mut();
                     if s.selected_step == Some(i) {
                         s.selected_step = Some(i - 1);
+                    } else if s.selected_step == Some(i - 1) {
+                        s.selected_step = Some(i);
                     }
                 }
             }
@@ -295,12 +313,15 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             let i = idx as usize;
             {
                 let mut d = e.macro_doc.lock().unwrap();
-                if i + 1 < d.steps.len() {
-                    d.steps.swap(i, i + 1);
-                    storage::save_last_macro(&d);
+                if i.checked_add(1).is_some_and(|next| next < d.steps.len()) {
+                    let next = i + 1;
+                    d.steps.swap(i, next);
+
                     let mut s = st.borrow_mut();
                     if s.selected_step == Some(i) {
-                        s.selected_step = Some(i + 1);
+                        s.selected_step = Some(next);
+                    } else if s.selected_step == Some(next) {
+                        s.selected_step = Some(i);
                     }
                 }
             }
@@ -322,8 +343,11 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                     if idx < d.steps.len() {
                         let cloned = d.steps[idx].clone();
                         d.steps.insert(idx + 1, cloned);
-                        storage::save_last_macro(&d);
+
                         s.selected_step = Some(idx + 1);
+                        s.rebind_step_key = false;
+                        e.suppress_hotkeys
+                            .store(s.is_capturing_any_key(), Ordering::Relaxed);
                         Some(idx + 1)
                     } else {
                         None
@@ -351,7 +375,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 if let Some(step) = d.steps.get_mut(idx) {
                     step.hold_ms = (ms.max(0) as u32).min(60_000);
                 }
-                storage::save_last_macro(&d);
+
             }
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), true);
@@ -369,7 +393,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 if let Some(step) = d.steps.get_mut(idx) {
                     step.delay_after_ms = ms.clamp(0, 60_000);
                 }
-                storage::save_last_macro(&d);
+
             }
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), true);
@@ -382,16 +406,29 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let st = state.clone();
         ui.on_delete_step(move |idx| {
             sfx::play(sfx::Sound::Tap);
-            {
+            let i = idx as usize;
+            let removed = {
                 let mut d = e.macro_doc.lock().unwrap();
-                if (idx as usize) < d.steps.len() {
-                    d.steps.remove(idx as usize);
-                    storage::save_last_macro(&d);
+                let ok = i < d.steps.len();
+                if ok {
+                    d.steps.remove(i);
                 }
+                ok
+            };
+            if !removed {
+                return;
             }
-            st.borrow_mut().selected_step = None;
+            let mut s = st.borrow_mut();
+            s.selected_step = match s.selected_step {
+                Some(sel) if sel == i => None,
+                Some(sel) if sel > i => Some(sel - 1),
+                other => other,
+            };
+            s.rebind_step_key = false;
+            e.suppress_hotkeys
+                .store(s.is_capturing_any_key(), Ordering::Relaxed);
             if let Some(u) = uw.upgrade() {
-                sync_all(&u, &e, &st.borrow(), true);
+                sync_all(&u, &e, &s, true);
             }
         });
     }
@@ -440,7 +477,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 if let Some(step) = d.steps.get_mut(idx) {
                     step.button = (step.button + 1) % 3;
                 }
-                storage::save_last_macro(&d);
+
             }
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
@@ -461,7 +498,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                     if let Some(step) = d.steps.get_mut(idx) {
                         step.name = name.trim().chars().take(40).collect();
                     }
-                    storage::save_last_macro(&d);
+
                 }
                 if let Some(u) = uw.upgrade() {
                     sync_all(&u, &e, &st.borrow(), false);
@@ -475,9 +512,12 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                     if let Ok(v) = delay.trim().parse::<u32>() {
                         step.delay_ms = v.clamp(1, 60_000);
                     }
-                    step.max_delay_ms = match max_delay.trim().parse::<u32>() {
+                    let max_raw = max_delay.trim();
+                    step.max_delay_ms = match max_raw.parse::<u32>() {
                         Ok(v) if v > step.delay_ms => v.min(60_000),
-                        _ => 0,
+                        Ok(_) => 0,
+                        Err(_) if max_raw.is_empty() => 0,
+                        Err(_) => step.max_delay_ms,
                     };
                     if let Ok(v) = x.trim().parse::<i32>() {
                         step.x = v;
@@ -486,17 +526,27 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                         step.y = v;
                     }
                     step.text = txt.to_string();
-                    step.hold_ms = hold.trim().parse::<u32>().unwrap_or(0).min(60_000);
-                    step.delay_after_ms = if after.trim().is_empty() {
-                        -1
+                    let hold_raw = hold.trim();
+                    step.hold_ms = if hold_raw.is_empty() {
+                        0
+                    } else if let Ok(v) = hold_raw.parse::<u32>() {
+                        v.min(60_000)
                     } else {
-                        after.trim().parse::<i32>().unwrap_or(-1).clamp(-1, 60_000)
+                        step.hold_ms
+                    };
+                    let after_raw = after.trim();
+                    step.delay_after_ms = if after_raw.is_empty() {
+                        -1
+                    } else if let Ok(v) = after_raw.parse::<i32>() {
+                        v.clamp(-1, 60_000)
+                    } else {
+                        step.delay_after_ms
                     };
                     if let Ok(v) = rep.trim().parse::<u32>() {
                         step.repeat_count = v.clamp(1, 1000);
                     }
                 }
-                storage::save_last_macro(&d);
+
             }
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
@@ -504,14 +554,47 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         });
     }
     {
+        let uw = ui.as_weak();
         let e = eng.clone();
-        ui.on_toggle_macro_record(move || e.toggle_macro_record());
+        let st = state.clone();
+        ui.on_toggle_macro_record(move || {
+            let starting = e.state.load(Ordering::Relaxed) != STATE_RECORDING;
+            if starting {
+                let was_capturing = {
+                    let mut s = st.borrow_mut();
+                    let c = s.is_capturing_any_key();
+                    if c {
+                        cancel_capture(&mut s, &e);
+                    }
+                    c
+                };
+                if was_capturing {
+                    if let Some(u) = uw.upgrade() {
+                        sync_all(&u, &e, &st.borrow(), false);
+                    }
+                }
+            }
+            e.toggle_macro_record();
+        });
     }
     {
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_macro_play(move || {
+            let was_capturing = {
+                let mut s = st.borrow_mut();
+                let c = s.is_capturing_any_key();
+                if c {
+                    cancel_capture(&mut s, &e);
+                }
+                c
+            };
+            if was_capturing {
+                if let Some(u) = uw.upgrade() {
+                    sync_all(&u, &e, &st.borrow(), false);
+                }
+            }
             let cur = e.state.load(Ordering::Relaxed);
             if cur == STATE_IDLE {
                 let has_enabled = e.macro_doc.lock().unwrap().steps.iter().any(|s| s.enabled);

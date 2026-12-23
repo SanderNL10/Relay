@@ -114,8 +114,9 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 s.windows = enumerate_windows(0);
             }
             if !s.windows.is_empty() {
-                s.win_idx = (s.win_idx + 1) % s.windows.len();
+                s.win_idx %= s.windows.len();
                 let w = s.windows[s.win_idx].clone();
+                s.win_idx = (s.win_idx + 1) % s.windows.len();
                 let mut c = e.config.lock().unwrap();
                 c.safety.target_hwnd = w.hwnd;
                 c.safety.target_title = w.title;
@@ -252,23 +253,36 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         ui.on_tab_changed(move || {
             sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
+            let had_pick = s.pick_mode != PickMode::None || s.pick_overlay.is_some();
+            let cleanup = if had_pick {
+                Some(take_pick_cleanup(&mut s))
+            } else {
+                s.pick_mode = PickMode::None;
+                s.pick_armed = false;
+                None
+            };
             s.capture_keys = false;
             s.rebind_step_key = false;
             s.rebinding_slot = None;
-            s.pick_mode = PickMode::None;
-            s.pick_armed = false;
             s.clear_confirm_until = None;
             s.delete_preset_confirm = None;
             s.update_confirm_until = None;
             s.pending_macro_load = None;
             e.suppress_hotkeys.store(false, Ordering::Relaxed);
-            if let Some(u) = uw.upgrade() {
+            let ui = uw.upgrade();
+            if let Some(u) = &ui {
                 u.set_clear_macro_armed(false);
                 u.set_win_menu_open(false);
                 u.set_preset_menu_open(false);
                 u.set_color_macro_menu_open(false);
-                s.clear_window_cache(&u);
-                sync_all(&u, &e, &s, false);
+                s.clear_window_cache(u);
+            }
+            drop(s);
+            if let (Some(u), Some(cleanup)) = (ui.as_ref(), cleanup) {
+                cleanup.finish(u, &st);
+            }
+            if let Some(u) = ui.as_ref() {
+                sync_all(u, &e, &st.borrow(), false);
             }
         });
     }
@@ -289,29 +303,39 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             // "Save" is for new macros. Never overwrite an existing saved macro by name;
             // updating an existing one is the explicit Update button.
             let unique = storage::unique_macro_name(&requested, &existing);
-            let (saved, sig) = {
+            let res = {
                 let mut doc = e.macro_doc.lock().unwrap();
                 doc.hotkeys = None;
                 doc.hud = None;
-                let saved = storage::save_named_macro(&unique, &doc);
-                doc.name = saved.clone();
-                storage::save_last_macro(&doc);
-                (saved, macro_signature(&doc))
+                let saved = storage::try_save_named_macro(&unique, &doc);
+                if let Ok(ref saved) = saved {
+                    doc.name = saved.clone();
+                }
+                saved.map(|saved| (saved, macro_signature(&doc)))
             };
             let mut s = st.borrow_mut();
-            s.macro_baseline = Some(sig);
-            s.pending_macro_load = None;
-            s.refresh_saved_macros();
-            sfx::play(sfx::Sound::Success);
-            if let Some(u) = uw.upgrade() {
-                u.set_macro_save_name("".into());
-                let msg = if saved != requested {
-                    format!("Saved as \"{saved}\" (name was taken)")
-                } else {
-                    format!("Saved \"{saved}\"")
-                };
-                show_toast(&u, &mut s, msg);
-                sync_all(&u, &e, &s, false);
+            match res {
+                Ok((saved, sig)) => {
+                    s.macro_baseline = Some(sig);
+                    s.pending_macro_load = None;
+                    s.refresh_saved_macros();
+                    sfx::play(sfx::Sound::Success);
+                    if let Some(u) = uw.upgrade() {
+                        u.set_macro_save_name("".into());
+                        let msg = if saved != requested {
+                            format!("Saved as \"{saved}\" (name was taken)")
+                        } else {
+                            format!("Saved \"{saved}\"")
+                        };
+                        show_toast(&u, &mut s, msg);
+                        sync_all(&u, &e, &s, false);
+                    }
+                }
+                Err(err) => {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut s, err);
+                    }
+                }
             }
         });
     }
@@ -337,13 +361,20 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 }
                 return;
             }
-            let sig = {
+            let res = {
                 let mut doc = e.macro_doc.lock().unwrap();
                 doc.hotkeys = None;
                 doc.hud = None;
-                storage::save_named_macro(&name, &doc);
-                storage::save_last_macro(&doc);
-                macro_signature(&doc)
+                storage::try_save_named_macro(&name, &doc).map(|_| macro_signature(&doc))
+            };
+            let sig = match res {
+                Ok(sig) => sig,
+                Err(err) => {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut s, err);
+                    }
+                    return;
+                }
             };
             s.macro_baseline = Some(sig);
             s.pending_macro_load = None;
@@ -376,29 +407,41 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 };
                 storage::unique_macro_name(&base, &existing)
             };
-            let (saved, sig) = {
+            let res = {
                 let mut doc = e.macro_doc.lock().unwrap();
                 doc.hotkeys = None;
                 doc.hud = None;
-                let saved = storage::save_named_macro(&unique, &doc);
-                doc.name = saved.clone();
-                storage::save_last_macro(&doc);
-                (saved, macro_signature(&doc))
+                let saved = storage::try_save_named_macro(&unique, &doc);
+                if let Ok(ref saved) = saved {
+                    doc.name = saved.clone();
+                }
+                saved.map(|saved| (saved, macro_signature(&doc)))
             };
             let mut s = st.borrow_mut();
-            s.macro_baseline = Some(sig);
-            s.pending_macro_load = None;
-            s.refresh_saved_macros();
-            sfx::play(sfx::Sound::Success);
-            if let Some(u) = uw.upgrade() {
-                u.set_macro_save_name("".into());
-                let msg = if !requested.is_empty() && saved != storage::sanitize_name(&requested) {
-                    format!("Saved as new \"{saved}\" (name was taken)")
-                } else {
-                    format!("Saved as new \"{saved}\"")
-                };
-                show_toast(&u, &mut s, msg);
-                sync_all(&u, &e, &s, false);
+            match res {
+                Ok((saved, sig)) => {
+                    s.macro_baseline = Some(sig);
+                    s.pending_macro_load = None;
+                    s.refresh_saved_macros();
+                    sfx::play(sfx::Sound::Success);
+                    if let Some(u) = uw.upgrade() {
+                        u.set_macro_save_name("".into());
+                        let msg = if !requested.is_empty()
+                            && saved != storage::sanitize_name(&requested)
+                        {
+                            format!("Saved as new \"{saved}\" (name was taken)")
+                        } else {
+                            format!("Saved as new \"{saved}\"")
+                        };
+                        show_toast(&u, &mut s, msg);
+                        sync_all(&u, &e, &s, false);
+                    }
+                }
+                Err(err) => {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut s, err);
+                    }
+                }
             }
         });
     }
@@ -454,7 +497,6 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     loaded.hud = None;
                     let sig = macro_signature(&loaded);
                     *e.macro_doc.lock().unwrap() = loaded.clone();
-                    storage::save_last_macro(&loaded);
                     s.selected_step = None;
                     s.macro_baseline = Some(sig);
                     if let Some(u) = uw.upgrade() {
@@ -592,8 +634,12 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     let orig = doc.name.clone();
                     let saved_name = storage::unique_macro_name(&orig, &existing);
                     doc.name = saved_name.clone();
-                    storage::save_named_macro(&saved_name, &doc);
-                    storage::save_last_macro(&doc);
+                    if let Err(err) = storage::try_save_named_macro(&saved_name, &doc) {
+                        if let Some(u) = uw.upgrade() {
+                            show_toast(&u, &mut st.borrow_mut(), err);
+                        }
+                        return;
+                    }
                     let sig = macro_signature(&doc);
                     e.stop_all_and_wait(Duration::from_millis(250));
                     *e.macro_doc.lock().unwrap() = doc;
@@ -683,25 +729,27 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let st = state.clone();
         ui.on_toggle_windows_app(move || {
             sfx::play(sfx::Sound::Tap);
-            let target = {
-                let mut c = e.config.lock().unwrap();
-                c.safety.windows_app_registered = !c.safety.windows_app_registered;
-                storage::save_config(&c);
-                c.safety.windows_app_registered
-            };
-            let msg = if target {
-                match std::env::current_exe()
-                    .ok()
-                    .map(|p| win_app::register_windows_app(&p))
-                {
-                    Some(Ok(())) => "Registered in Windows Search & Start Menu".to_string(),
-                    Some(Err(err)) => err,
-                    None => "Could not locate Relay.exe".to_string(),
+            let was_on = e.config.lock().unwrap().safety.windows_app_registered;
+            // Change the Windows registration first; only persist the switch when it succeeds.
+            let (now_on, msg) = if !was_on {
+                match std::env::current_exe() {
+                    Ok(p) => match win_app::register_windows_app(&p) {
+                        Ok(()) => (true, "Registered in Windows Search & Start Menu".to_string()),
+                        Err(err) => (false, err),
+                    },
+                    Err(_) => (false, "Could not locate Relay.exe".to_string()),
                 }
             } else {
-                let _ = win_app::unregister_windows_app();
-                "Removed from Windows Search & Start Menu".to_string()
+                match win_app::unregister_windows_app() {
+                    Ok(()) => (false, "Removed from Windows Search & Start Menu".to_string()),
+                    Err(err) => (true, err),
+                }
             };
+            {
+                let mut c = e.config.lock().unwrap();
+                c.safety.windows_app_registered = now_on;
+                storage::save_config(&c);
+            }
             if let Some(u) = uw.upgrade() {
                 let mut s = st.borrow_mut();
                 show_toast(&u, &mut s, msg);
@@ -755,7 +803,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 return;
             };
             let mut s = st.borrow_mut();
-            if s.update_busy {
+            if s.update_checking || s.update_downloading {
                 return;
             }
             if let Some(info) = s.update_available.clone() {
@@ -772,13 +820,13 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     return;
                 }
                 s.update_confirm_until = None;
-                s.update_busy = true;
+                s.update_downloading = true;
                 s.update_status = format!("Downloading {}...", info.tag);
                 u.set_update_progress(0.0);
                 sync_update_ui(&u, &s);
                 let tx = s.update_tx.clone();
                 let _ = std::thread::Builder::new()
-                    .stack_size(64 * 1024)
+                    .stack_size(256 * 1024)
                     .spawn(move || {
                         let tx_p = tx.clone();
                         let res = updater::download_and_stage_update(&info, move |dl, tot| {
@@ -796,12 +844,12 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                         let _ = tx.send(UpdateEvent::DownloadDone(res));
                     });
             } else {
-                s.update_busy = true;
+                s.update_checking = true;
                 s.update_status = "Checking for updates...".to_string();
                 sync_update_ui(&u, &s);
                 let tx = s.update_tx.clone();
                 let _ = std::thread::Builder::new()
-                    .stack_size(64 * 1024)
+                    .stack_size(256 * 1024)
                     .spawn(move || {
                         let res = updater::check_latest_release();
                         let _ = tx.send(UpdateEvent::CheckDone {

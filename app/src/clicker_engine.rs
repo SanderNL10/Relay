@@ -285,30 +285,49 @@ impl HybridWaiter {
             // With a timer, only arm it when the sleep part is long enough to
             // wake accurately; otherwise spin. Without a timer, use the coarse
             // 1 ms fallback only above 1.5 ms.
-            let use_wait = if self.timer.is_some() {
-                rem_ns > SPIN_MARGIN_NS + TIMER_MIN_SLEEP_NS
-            } else {
-                rem_ns > 1_500_000
-            };
-            if use_wait {
-                if let (Some(timer), Some(stop_ev)) = (&self.timer, &self.stop_event) {
-                    let wait_ns = rem_ns.saturating_sub(SPIN_MARGIN_NS);
-                    if let Some(wait) = duration_from_nanos(wait_ns) {
-                        if timer.arm(wait) {
-                            let handles = [stop_ev.raw(), timer.raw()];
-                            let r =
-                                unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, u32::MAX) };
-                            if r == WAIT_OBJECT_0 {
+            let use_timer = self.timer.is_some() && rem_ns > SPIN_MARGIN_NS + TIMER_MIN_SLEEP_NS;
+            let use_fallback = self.timer.is_none() && rem_ns > 1_500_000;
+            if use_timer || use_fallback {
+                if use_timer {
+                    if let Some(timer) = &self.timer {
+                        let wait_ns = rem_ns.saturating_sub(SPIN_MARGIN_NS);
+                        let armed = duration_from_nanos(wait_ns)
+                            .map(|wait| timer.arm(wait))
+                            .unwrap_or(false);
+                        if armed {
+                            // With a stop event, wake on stop (index 0) or timer (index 1).
+                            // Without one, wait on the timer alone and re-check stop after.
+                            let (r, stop_index, timer_index) =
+                                if let Some(stop_ev) = &self.stop_event {
+                                    let handles = [stop_ev.raw(), timer.raw()];
+                                    (
+                                        unsafe {
+                                            WaitForMultipleObjects(2, handles.as_ptr(), 0, u32::MAX)
+                                        },
+                                        Some(WAIT_OBJECT_0),
+                                        WAIT_OBJECT_0 + 1,
+                                    )
+                                } else {
+                                    let handles = [timer.raw()];
+                                    (
+                                        unsafe {
+                                            WaitForMultipleObjects(1, handles.as_ptr(), 0, u32::MAX)
+                                        },
+                                        None,
+                                        WAIT_OBJECT_0,
+                                    )
+                                };
+                            if Some(r) == stop_index {
                                 return false;
                             }
-                            if r == WAIT_OBJECT_0 + 1 {
+                            if r == timer_index {
                                 continue;
                             }
                         }
                     }
                 }
-                // Fallback when the high-res/plain timer is unavailable: short
-                // interruptible slices, then re-check with nanosecond deadline.
+                // Fallback when the timer is unavailable or could not be armed:
+                // short interruptible slices, then re-check with nanosecond deadline.
                 let slice_ns = rem_ns
                     .saturating_sub(SPIN_MARGIN_NS)
                     .clamp(100_000, 1_500_000);

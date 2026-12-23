@@ -6,7 +6,9 @@ use windows_sys::Win32::Foundation::{BOOL, FILETIME, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
-use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, ScreenToClient, SetWindowRgn};
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateRoundRectRgn, DeleteObject, ScreenToClient, SetWindowRgn,
+};
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetCurrentThread, GetSystemTimes,
@@ -19,7 +21,8 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE,
-    KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSEEVENTF_ABSOLUTE,
+    KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC,
+    MOUSEEVENTF_ABSOLUTE,
     MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
     MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK,
     MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, VK_CONTROL, VK_MENU,
@@ -29,8 +32,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetCursorPos, GetSystemMetrics, GetWindowRect, GetWindowTextLengthW,
     GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW,
     WindowFromPoint, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
+    WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
 
 pub struct HighResTimerGuard;
@@ -46,25 +49,85 @@ impl Drop for HighResTimerGuard {
     }
 }
 
-pub fn sleep_interruptible(ms: u64, stop: &AtomicBool) -> bool {
-    if ms == 0 {
+/// Sleeps for `dur` in ~2 ms check slices. Only the final ~1 ms is spun, so
+/// stop latency stays at ~2-3 ms without burning a full core on short waits.
+fn sleep_duration_interruptible(dur: Duration, stop: &AtomicBool) -> bool {
+    if dur.is_zero() {
         return !stop.load(Ordering::Relaxed);
     }
-    let deadline = Instant::now() + Duration::from_millis(ms);
+    let Some(deadline) = Instant::now().checked_add(dur) else {
+        return !stop.load(Ordering::Relaxed);
+    };
     loop {
         if stop.load(Ordering::Relaxed) {
             return false;
         }
         let now = Instant::now();
-        if now >= deadline {
+        let Some(rem) = deadline.checked_duration_since(now) else {
             return true;
-        }
-        let rem = deadline - now;
-        if rem > Duration::from_millis(3) {
-            std::thread::sleep(Duration::from_millis(2).min(rem));
+        };
+        if rem > Duration::from_millis(2) {
+            std::thread::sleep(Duration::from_millis(2));
+        } else if rem > Duration::from_millis(1) {
+            std::thread::sleep(rem - Duration::from_millis(1));
         } else {
             std::thread::yield_now();
         }
+    }
+}
+
+pub fn sleep_interruptible(ms: u64, stop: &AtomicBool) -> bool {
+    if ms == 0 {
+        return !stop.load(Ordering::Relaxed);
+    }
+    sleep_duration_interruptible(Duration::from_millis(ms), stop)
+}
+
+/// Returns true when the cursor is parked in the top-left corner failsafe zone.
+#[inline]
+pub fn in_failsafe_corner() -> bool {
+    let (cx, cy) = get_cursor_pos();
+    cx <= 4 && cy <= 4
+}
+
+/// Paced interruptible sleep for macro waits. When `corner_failsafe` is on,
+/// the cursor corner is checked at least every 25 ms and `stop` is set if the
+/// failsafe trips, so long waits end immediately.
+pub fn sleep_until_checked(deadline: Instant, stop: &AtomicBool, corner_failsafe: bool) -> bool {
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return false;
+        }
+        let now = Instant::now();
+        let Some(rem) = deadline.checked_duration_since(now) else {
+            return true;
+        };
+        if corner_failsafe && in_failsafe_corner() {
+            stop.store(true, Ordering::SeqCst);
+            return false;
+        }
+        let slice = if corner_failsafe {
+            rem.min(Duration::from_millis(25))
+        } else {
+            rem
+        };
+        if !sleep_duration_interruptible(slice, stop) {
+            return false;
+        }
+    }
+}
+
+pub fn sleep_interruptible_checked(ms: u64, stop: &AtomicBool, corner_failsafe: bool) -> bool {
+    if ms == 0 {
+        if corner_failsafe && in_failsafe_corner() {
+            stop.store(true, Ordering::SeqCst);
+            return false;
+        }
+        return !stop.load(Ordering::Relaxed);
+    }
+    match Instant::now().checked_add(Duration::from_millis(ms)) {
+        Some(deadline) => sleep_until_checked(deadline, stop, corner_failsafe),
+        None => !stop.load(Ordering::Relaxed),
     }
 }
 
@@ -271,7 +334,7 @@ impl Drop for MouseButtonGuard {
     }
 }
 
-pub fn mouse_click(button: u8, hold_ms: u32, stop: &AtomicBool) {
+pub fn mouse_click_checked(button: u8, hold_ms: u32, stop: &AtomicBool, corner_failsafe: bool) {
     if hold_ms == 0 {
         // Single-syscall press/release pair (separate INPUT entries).
         let batch = [mouse_down_input(button), mouse_up_input(button)];
@@ -282,7 +345,7 @@ pub fn mouse_click(button: u8, hold_ms: u32, stop: &AtomicBool) {
         return;
     }
     let guard = MouseButtonGuard::down(button);
-    let _ = sleep_interruptible(hold_ms as u64, stop);
+    let _ = sleep_interruptible_checked(hold_ms as u64, stop, corner_failsafe);
     guard.release();
 }
 
@@ -336,9 +399,32 @@ pub fn mouse_scroll(delta: i32) {
     send_mouse(MOUSEEVENTF_WHEEL, 0, 0, delta as u32);
 }
 
+/// Virtual keys whose scan codes live in the extended (E0-prefixed) range.
+/// Without `KEYEVENTF_EXTENDEDKEY` they are injected as their numpad twins.
+#[inline]
+fn is_extended_vk(vk: u16) -> bool {
+    matches!(
+        vk,
+        0x21..=0x28 // PgUp, PgDn, End, Home, arrows
+            | 0x2D | 0x2E // Insert, Delete
+            | 0x5B..=0x5D // LWin, RWin, Apps
+            | 0x6F // Numpad /
+            | 0x90 // NumLock
+            | 0xA3 | 0xA5 // RCtrl, RAlt
+    )
+}
+
+fn key_event_flags(vk: u16, down: bool) -> u32 {
+    let mut flags = if down { 0 } else { KEYEVENTF_KEYUP };
+    if is_extended_vk(vk) {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    flags
+}
+
 pub fn send_key_vk(vk: u16, down: bool) {
     let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) as u16 };
-    let flags = if down { 0 } else { KEYEVENTF_KEYUP };
+    let flags = key_event_flags(vk, down);
     let inp = INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
@@ -354,7 +440,13 @@ pub fn send_key_vk(vk: u16, down: bool) {
     unsafe { SendInput(1, &inp, std::mem::size_of::<INPUT>() as i32) };
 }
 
-pub fn press_key_combo(vk: u32, mods: u32, hold_ms: u32, stop: &AtomicBool) {
+pub fn press_key_combo_checked(
+    vk: u32,
+    mods: u32,
+    hold_ms: u32,
+    stop: &AtomicBool,
+    corner_failsafe: bool,
+) {
     if (mods & 1) != 0 {
         send_key_vk(VK_CONTROL, true);
     }
@@ -366,7 +458,7 @@ pub fn press_key_combo(vk: u32, mods: u32, hold_ms: u32, stop: &AtomicBool) {
     }
     send_key_vk(vk as u16, true);
     if hold_ms > 0 {
-        let _ = sleep_interruptible(hold_ms as u64, stop);
+        let _ = sleep_interruptible_checked(hold_ms as u64, stop, corner_failsafe);
     }
     send_key_vk(vk as u16, false);
     if (mods & 4) != 0 {
@@ -457,21 +549,85 @@ pub fn post_bg_click(hwnd: isize, button: u8, screen_x: i32, screen_y: i32) -> b
     false
 }
 
-pub fn post_bg_key(hwnd: isize, vk: u32) -> bool {
+/// Posts a single WM_KEYDOWN or WM_KEYUP with a complete lParam: repeat count,
+/// scan code (bits 16-23) and the extended-key bit (bit 24).
+fn post_bg_key_event(hwnd: isize, vk: u32, down: bool) -> bool {
     let h = hwnd as HWND;
     if h.is_null() || unsafe { IsWindow(h) == 0 } {
         return false;
     }
-    unsafe {
-        let down = PostMessageW(h, WM_KEYDOWN, vk as usize, 1) != 0;
-        let up = PostMessageW(
-            h,
-            WM_KEYUP,
-            vk as usize,
-            1 | (1isize << 30) | (1isize << 31),
-        ) != 0;
-        down && up
+    let vk16 = vk as u16;
+    let scan = (unsafe { MapVirtualKeyW(vk16 as u32, MAPVK_VK_TO_VSC) } as isize) & 0xFF;
+    let ext: isize = if is_extended_vk(vk16) { 1 } else { 0 };
+    let mut lparam = 1 | (scan << 16) | (ext << 24);
+    if !down {
+        lparam |= (1isize << 30) | (1isize << 31);
     }
+    let msg = if down { WM_KEYDOWN } else { WM_KEYUP };
+    unsafe { PostMessageW(h, msg, vk as usize, lparam) != 0 }
+}
+
+pub fn post_bg_key(hwnd: isize, vk: u32) -> bool {
+    let down = post_bg_key_event(hwnd, vk, true);
+    let up = post_bg_key_event(hwnd, vk, false);
+    down && up
+}
+
+/// Posts a key with Ctrl/Shift/Alt (bits 0/1/2) held around it to a background window.
+pub fn post_bg_key_combo(hwnd: isize, vk: u32, mods: u32) -> bool {
+    let mut held = [0u32; 3];
+    let mut held_len = 0usize;
+    let mut ok = true;
+    for (bit, mod_vk) in [(1u32, VK_CONTROL), (2, VK_SHIFT), (4, VK_MENU)] {
+        if (mods & bit) != 0 {
+            let m = mod_vk as u32;
+            held[held_len] = m;
+            held_len += 1;
+            if !post_bg_key_event(hwnd, m, true) {
+                ok = false;
+                break;
+            }
+        }
+    }
+    if ok {
+        ok = post_bg_key(hwnd, vk);
+    }
+    for i in (0..held_len).rev() {
+        if !post_bg_key_event(hwnd, held[i], false) {
+            ok = false;
+        }
+    }
+    ok
+}
+
+/// Types text into a background window by posting one WM_CHAR per UTF-16 unit.
+pub fn post_bg_text(hwnd: isize, text: &str, stop: &AtomicBool) -> bool {
+    let h = hwnd as HWND;
+    if h.is_null() || unsafe { IsWindow(h) == 0 } {
+        return false;
+    }
+    let mut ok = true;
+    for unit in text.encode_utf16() {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        if unsafe { PostMessageW(h, WM_CHAR, unit as usize, 1) } == 0 {
+            ok = false;
+            break;
+        }
+    }
+    ok
+}
+
+/// Posts a mouse-wheel event to a background window (WM_MOUSEWHEEL uses screen coordinates).
+pub fn post_bg_scroll(hwnd: isize, delta: i32, screen_x: i32, screen_y: i32) -> bool {
+    let h = hwnd as HWND;
+    if h.is_null() || unsafe { IsWindow(h) == 0 } {
+        return false;
+    }
+    let wparam = ((delta as i16 as u16) as usize) << 16;
+    let lparam = ((screen_y as isize & 0xFFFF) << 16) | (screen_x as isize & 0xFFFF);
+    unsafe { PostMessageW(h, WM_MOUSEWHEEL, wparam, lparam) != 0 }
 }
 
 pub fn enumerate_windows(self_hwnd: isize) -> Vec<WindowInfo> {
@@ -574,7 +730,10 @@ pub fn apply_rounded_corners_to_own_windows() {
                     let diam = ((12 * dpi) + 48) / 96; // subtle 6px logical radius
                     let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, diam, diam);
                     if !rgn.is_null() {
-                        SetWindowRgn(hwnd, rgn, 1);
+                        // SetWindowRgn owns the region only on success.
+                        if SetWindowRgn(hwnd, rgn, 1) == 0 {
+                            DeleteObject(rgn as _);
+                        }
                     }
                 }
             }
@@ -610,5 +769,40 @@ pub fn set_own_windows_transitions_disabled(disabled: bool) {
         let pid = GetCurrentProcessId() as isize;
         let param = pid | (if disabled { 1isize << 32 } else { 0 });
         EnumWindows(Some(cb), param);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extended_keys_get_extended_flag() {
+        for vk in [
+            0x21u16, 0x25, 0x26, 0x28, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0x6F, 0x90, 0xA3, 0xA5,
+        ] {
+            assert!(is_extended_vk(vk), "vk {vk:#X} should be extended");
+            assert_eq!(key_event_flags(vk, true), KEYEVENTF_EXTENDEDKEY);
+            assert_eq!(
+                key_event_flags(vk, false),
+                KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP
+            );
+        }
+        for vk in [0x0Du16, 0x20, 0x41, 0x70, 0xA0, 0xA2, 0xA4] {
+            assert!(!is_extended_vk(vk), "vk {vk:#X} should not be extended");
+            assert_eq!(key_event_flags(vk, true), 0);
+            assert_eq!(key_event_flags(vk, false), KEYEVENTF_KEYUP);
+        }
+    }
+
+    #[test]
+    fn interruptible_sleep_honors_stop_and_deadline() {
+        let stop = AtomicBool::new(false);
+        assert!(sleep_interruptible(0, &stop));
+        let t0 = Instant::now();
+        assert!(sleep_interruptible(5, &stop));
+        assert!(t0.elapsed() >= Duration::from_millis(5));
+        let stopped = AtomicBool::new(true);
+        assert!(!sleep_interruptible(1000, &stopped));
     }
 }

@@ -11,7 +11,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     PostQuitMessage, RegisterClassW, SetForegroundWindow, SetWindowLongPtrW, TrackPopupMenu,
     TranslateMessage, GWLP_USERDATA, HWND_MESSAGE, IDI_APPLICATION, MF_STRING, MSG,
     TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_CLOSE, WM_DESTROY, WM_LBUTTONDBLCLK,
-    WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+    WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
 };
 
 const WM_TRAY: u32 = WM_APP + 7;
@@ -175,6 +175,8 @@ unsafe extern "system" fn tray_proc(
                         ptr::null(),
                     ) as usize;
                     DestroyMenu(menu);
+                    // Required by TrackPopupMenu docs so the menu dismisses reliably.
+                    PostMessageW(hwnd, WM_NULL, 0, 0);
                     match cmd {
                         CMD_OPEN => {
                             let _ = tx.send(TrayEvent::Open);

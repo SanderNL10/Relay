@@ -31,6 +31,7 @@ export component ColorTab inherits VerticalLayout {
     callback set-color-cooldown(string);
     callback rebind-hotkey(int);
     callback toggle-color-watch();
+    callback normalize-inputs();
 
     VerticalLayout {
         vertical-stretch: 1;
@@ -292,7 +293,7 @@ export component ColorTab inherits VerticalLayout {
                             text <=> root.color-cooldown-text;
                             placeholder: "300";
                             edited(v) => { root.set-color-cooldown(v); }
-                            accepted(v) => { root.set-color-cooldown(v); }
+                            accepted(v) => { root.set-color-cooldown(v); root.normalize-inputs(); }
                         }
                         Text { text: "ms"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                     }

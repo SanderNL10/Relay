@@ -239,9 +239,9 @@ export component ClickerTab inherits VerticalLayout {
                                 spacing: 8px;
                                 MacBtn { width: 76px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: "Pick spot"; clicked => { root.pick-fixed(); } }
                                 Text { text: "X"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
-                                MacInput { width: 58px; y: (parent.height - self.height) / 2; text <=> root.fixed-x-text; edited(v) => { root.set-fixed-x(v); } }
+                                MacInput { width: 58px; y: (parent.height - self.height) / 2; text <=> root.fixed-x-text; accepted(v) => { root.set-fixed-x(v); root.normalize-inputs(); } edited(v) => { root.set-fixed-x(v); } }
                                 Text { text: "Y"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
-                                MacInput { width: 58px; y: (parent.height - self.height) / 2; text <=> root.fixed-y-text; edited(v) => { root.set-fixed-y(v); } }
+                                MacInput { width: 58px; y: (parent.height - self.height) / 2; text <=> root.fixed-y-text; accepted(v) => { root.set-fixed-y(v); root.normalize-inputs(); } edited(v) => { root.set-fixed-y(v); } }
                             }
                         }
 
@@ -264,12 +264,17 @@ export component ClickerTab inherits VerticalLayout {
                                     }
                                     MacBtn { width: 96px; height: 24px; compact: true; font-sz: 13px; y: (parent.height - self.height) / 2; text: "+ Add spot"; clicked => { root.pick-multi(); } }
                                     MacBtn { width: 48px; height: 24px; compact: true; ghost: true; font-sz: 13px; y: (parent.height - self.height) / 2; text: "Clear"; clicked => { root.clear-multi(); } }
-                                    Rectangle {
+                                    // Scrollable strip: drag or use a horizontal wheel/touchpad gesture when there are more spots than fit.
+                                    Flickable {
                                         horizontal-stretch: 1;
                                         height: 24px;
                                         y: (parent.height - self.height) / 2;
-                                        clip: true;
-                                        HorizontalLayout {
+                                        content-width: chips.preferred-width;
+                                        content-height: 24px;
+                                        interactive: true;
+                                        mouse-drag-pan-enabled: true;
+                                        chips := HorizontalLayout {
+                                            height: 24px;
                                             spacing: 6px;
                                             alignment: start;
                                             for pt[idx] in root.multi-points : Rectangle {
@@ -330,12 +335,12 @@ export component ClickerTab inherits VerticalLayout {
                                 spacing: 6px;
                                 if root.click-rep-mode == 1 : HorizontalLayout {
                                     spacing: 4px;
-                                    MacInput { width: 56px; y: (parent.height - self.height) / 2; text <=> root.click-rep-count; edited(v) => { root.set-click-rep-count(v); } }
+                                    MacInput { width: 56px; y: (parent.height - self.height) / 2; text <=> root.click-rep-count; accepted(v) => { root.set-click-rep-count(v); root.normalize-inputs(); } edited(v) => { root.set-click-rep-count(v); } }
                                     Text { text: "clicks"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                 }
                                 if root.click-rep-mode == 2 : HorizontalLayout {
                                     spacing: 4px;
-                                    MacInput { width: 56px; y: (parent.height - self.height) / 2; text <=> root.click-rep-sec; edited(v) => { root.set-click-rep-sec(v); } }
+                                    MacInput { width: 56px; y: (parent.height - self.height) / 2; text <=> root.click-rep-sec; accepted(v) => { root.set-click-rep-sec(v); root.normalize-inputs(); } edited(v) => { root.set-click-rep-sec(v); } }
                                     Text { text: "sec"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                 }
                                 MacSegmented { width: 228px; y: (parent.height - self.height) / 2; a: "Never"; b: "Count"; c: "Timer"; current: root.click-rep-mode; select(i) => { root.set-click-rep-mode(i); } }
@@ -352,7 +357,7 @@ export component ClickerTab inherits VerticalLayout {
                                 spacing: 6px;
                                 if root.click-trig-mode == 2 : HorizontalLayout {
                                     spacing: 4px;
-                                    MacInput { width: 50px; y: (parent.height - self.height) / 2; text <=> root.burst-count-text; placeholder: "10"; edited(v) => { root.set-burst-count(v); } }
+                                    MacInput { width: 50px; y: (parent.height - self.height) / 2; text <=> root.burst-count-text; placeholder: "10"; accepted(v) => { root.set-burst-count(v); root.normalize-inputs(); } edited(v) => { root.set-burst-count(v); } }
                                     Text { text: "clicks"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                 }
                                 MacSegmented { width: 228px; y: (parent.height - self.height) / 2; a: "On / Off"; b: "Hold key"; c: "Burst"; current: root.click-trig-mode; select(i) => { root.set-click-trig-mode(i); } }
@@ -367,13 +372,13 @@ export component ClickerTab inherits VerticalLayout {
                             HorizontalLayout {
                                 spacing: 6px;
                                 Text { text: "Start delay"; font-size: 14px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
-                                MacInput { width: 42px; y: (parent.height - self.height) / 2; text <=> root.start-delay-text; edited(v) => { root.set-start-delay(v); } }
+                                MacInput { width: 42px; y: (parent.height - self.height) / 2; text <=> root.start-delay-text; accepted(v) => { root.set-start-delay(v); root.normalize-inputs(); } edited(v) => { root.set-start-delay(v); } }
                                 Text { text: "s"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                             }
                             HorizontalLayout {
                                 spacing: 6px;
                                 Text { text: "Speed cap"; font-size: 14px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
-                                MacInput { width: 50px; y: (parent.height - self.height) / 2; text <=> root.speed-cap-text; placeholder: "Off"; edited(v) => { root.set-speed-cap(v); } }
+                                MacInput { width: 50px; y: (parent.height - self.height) / 2; text <=> root.speed-cap-text; placeholder: "Off"; accepted(v) => { root.set-speed-cap(v); root.normalize-inputs(); } edited(v) => { root.set-speed-cap(v); } }
                                 Text { text: "/s"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                             }
                             HorizontalLayout {

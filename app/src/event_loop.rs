@@ -93,7 +93,12 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
             while let Ok(ev) = s.update_rx.try_recv() {
                 match ev {
                     UpdateEvent::CheckDone { manual, result } => {
-                        s.update_busy = false;
+                        if manual {
+                            s.update_checking = false;
+                        } else if s.update_checking || s.update_downloading {
+                            // A manual check or download is running; ignore this background result.
+                            continue;
+                        }
                         match result {
                             Ok(Some(info)) => {
                                 s.update_status = format!("{} is out", info.tag);
@@ -141,7 +146,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                         u.set_update_status_text(s.update_status.as_str().into());
                     }
                     UpdateEvent::DownloadDone(res) => {
-                        s.update_busy = false;
+                        s.update_downloading = false;
                         u.set_update_progress(0.0);
                         match res {
                             Ok(staged) => {
@@ -385,7 +390,6 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                         repeat_count: 1,
                                         ..Default::default()
                                     });
-                                    storage::save_last_macro(&d);
                                     s.selected_step = Some(d.steps.len() - 1);
                                 }
                                 PickMode::EditStepClick => {
@@ -395,7 +399,6 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                             step.x = px;
                                             step.y = py;
                                         }
-                                        storage::save_last_macro(&d);
                                     }
                                     // Moving one step is a single pick.
                                     end_pick(&u, &mut s);
@@ -491,7 +494,6 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                         step.vk_code = vk;
                                         step.modifiers = mods;
                                     }
-                                    storage::save_last_macro(&d);
                                 }
                             }
                             sync_all(&u, &e, &s, false);
@@ -514,7 +516,6 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                     repeat_count: 1,
                                     ..Default::default()
                                 });
-                                storage::save_last_macro(&d);
                                 d.steps.len() - 1
                             };
                             s.selected_step = Some(idx);
@@ -536,7 +537,12 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
             }
 
             // Idle in the tray: wake 10x/s instead of 40x/s (tray clicks still feel instant).
-            let want = if active || bench_running || u.window().is_visible() {
+            let want = if active
+                || bench_running
+                || u.window().is_visible()
+                || s.pick_mode != PickMode::None
+                || s.is_capturing_any_key()
+            {
                 25
             } else {
                 100

@@ -1,20 +1,21 @@
 //! Full-screen pick overlay: dims the desktop and shows a banner plus numbered spot markers,
 //! so it is obvious you are picking. It swallows the clicks (they never reach the app below);
 //! the pick loop in main.rs still reads clicks via `GetAsyncKeyState`.
+use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, GdiFlush, GetDC,
     GetTextExtentPoint32W, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TextOutW,
     AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS,
-    HDC, TRANSPARENT,
+    HBITMAP, HDC, HFONT, HGDIOBJ, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetSystemMetrics, LoadCursorW, RegisterClassW,
     SetCursor, ShowWindow, UpdateLayeredWindow, IDC_CROSS, MA_NOACTIVATE, SM_CXSCREEN,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE,
     SW_SHOWNOACTIVATE, ULW_ALPHA, WM_MOUSEACTIVATE, WM_SETCURSOR, WNDCLASSW, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
@@ -47,6 +48,119 @@ struct FrozenBg {
     dimmed: Vec<u32>,
 }
 
+/// Reusable offscreen DIB for the overlay. Created once per overlay (or once per size) so the
+/// 25 ms hover/drag redraws do not allocate, zero and release megabytes of bitmap memory.
+struct Surface {
+    screen: HDC,
+    mem: HDC,
+    bmp: HBITMAP,
+    old_bmp: HGDIOBJ,
+    bits: *mut u32,
+    w: i32,
+    h: i32,
+    /// Precomputed corner vignette alpha plane for the non-frozen overlay (same size as the DIB).
+    vignette: Option<Vec<u32>>,
+}
+
+impl Surface {
+    fn new(w: i32, h: i32) -> Option<Self> {
+        let pixel_count = (w.max(0) as usize).checked_mul(h.max(0) as usize)?;
+        if pixel_count == 0 || w <= 0 || h <= 0 {
+            return None;
+        }
+        unsafe {
+            let screen = GetDC(null_mut());
+            if screen.is_null() {
+                return None;
+            }
+            let mem = CreateCompatibleDC(screen);
+            if mem.is_null() {
+                ReleaseDC(null_mut(), screen);
+                return None;
+            }
+            let mut bmi: BITMAPINFO = std::mem::zeroed();
+            bmi.bmiHeader = BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h, // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..std::mem::zeroed()
+            };
+            let mut bits: *mut std::ffi::c_void = null_mut();
+            let bmp = CreateDIBSection(screen, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            if bmp.is_null() || bits.is_null() {
+                if !bmp.is_null() {
+                    DeleteObject(bmp as _);
+                }
+                DeleteDC(mem);
+                ReleaseDC(null_mut(), screen);
+                return None;
+            }
+            let old_bmp = SelectObject(mem, bmp);
+            Some(Self {
+                screen,
+                mem,
+                bmp,
+                old_bmp,
+                bits: bits as *mut u32,
+                w,
+                h,
+                vignette: None,
+            })
+        }
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.mem, self.old_bmp);
+            DeleteObject(self.bmp as _);
+            DeleteDC(self.mem);
+            ReleaseDC(null_mut(), self.screen);
+        }
+    }
+}
+
+/// Cached fonts for the banner title and badge numbers, scaled for the system DPI.
+struct Fonts {
+    title: HFONT,
+    num: HFONT,
+    dpi: i32,
+}
+
+impl Fonts {
+    fn new() -> Self {
+        let s = unsafe { GetDpiForSystem() }.max(96) as i32;
+        let sc = |v: i32| v * s / 96;
+        let face = wide("Segoe UI");
+        unsafe {
+            let title = CreateFontW(-sc(17), 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 4, 0, face.as_ptr());
+            let num = CreateFontW(-sc(13), 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 4, 0, face.as_ptr());
+            Self {
+                title,
+                num,
+                dpi: s,
+            }
+        }
+    }
+}
+
+impl Drop for Fonts {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.title.is_null() {
+                DeleteObject(self.title as _);
+            }
+            if !self.num.is_null() {
+                DeleteObject(self.num as _);
+            }
+        }
+    }
+}
+
 pub struct PickOverlay {
     hwnd: HWND,
     x: i32,
@@ -54,6 +168,9 @@ pub struct PickOverlay {
     w: i32,
     h: i32,
     frozen: Option<FrozenBg>,
+    surface: RefCell<Option<Surface>>,
+    fonts: Fonts,
+    hidden_after_failure: Cell<bool>,
 }
 
 impl PickOverlay {
@@ -121,6 +238,10 @@ impl PickOverlay {
             if hwnd.is_null() {
                 return None;
             }
+            let Some(surface) = Surface::new(w, h) else {
+                DestroyWindow(hwnd);
+                return None;
+            };
             let o = Self {
                 hwnd,
                 x,
@@ -128,11 +249,61 @@ impl PickOverlay {
                 w,
                 h,
                 frozen,
+                surface: RefCell::new(Some(surface)),
+                fonts: Fonts::new(),
+                hidden_after_failure: Cell::new(false),
             };
-            o.update("", &[], None);
+            // First presentation must succeed before the window is shown; a layered window
+            // without presented content is invisible yet still captures clicks.
+            if !o.render_frame("", &[], None) {
+                return None;
+            }
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             Some(o)
         }
+    }
+
+    /// Redraws the overlay into its persistent surface and presents it at `(x, y)`.
+    /// Returns false when the frame could not be presented to the layered window.
+    fn render_frame(
+        &self,
+        title: &str,
+        spots: &[(i32, i32)],
+        drag_rect: Option<(i32, i32, i32, i32)>,
+    ) -> bool {
+        let mut guard = self.surface.borrow_mut();
+        let Some(surface) = guard.as_mut() else {
+            return false;
+        };
+        let (x, y, w, h) = (self.x, self.y, self.w, self.h);
+        let self_hwnd = self.hwnd;
+        let mut presented = false;
+        let mut present = |screen: HDC, mem: HDC| unsafe {
+            let dst = POINT { x, y };
+            let size = SIZE { cx: w, cy: h };
+            let src = POINT { x: 0, y: 0 };
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            };
+            presented = UpdateLayeredWindow(
+                self_hwnd, screen, &dst, &size, mem, &src, 0, &blend, ULW_ALPHA,
+            ) != 0;
+        };
+        render_core(
+            surface,
+            &self.fonts,
+            x,
+            y,
+            title,
+            spots,
+            drag_rect,
+            self.frozen.as_ref(),
+            &mut present,
+        );
+        presented
     }
 
     /// Redraws the overlay: frozen screenshot (if active) or corner vignette, one-line banner
@@ -143,86 +314,46 @@ impl PickOverlay {
         spots: &[(i32, i32)],
         drag_rect: Option<(i32, i32, i32, i32)>,
     ) {
-        let (x, y, w, h) = (self.x, self.y, self.w, self.h);
-        let self_hwnd = self.hwnd;
-        render(
-            x,
-            y,
-            w,
-            h,
-            title,
-            spots,
-            drag_rect,
-            self.frozen.as_ref(),
-            |screen, mem| unsafe {
-                let dst = POINT { x, y };
-                let size = SIZE { cx: w, cy: h };
-                let src = POINT { x: 0, y: 0 };
-                let blend = BLENDFUNCTION {
-                    BlendOp: AC_SRC_OVER as u8,
-                    BlendFlags: 0,
-                    SourceConstantAlpha: 255,
-                    AlphaFormat: AC_SRC_ALPHA as u8,
-                };
-                UpdateLayeredWindow(
-                    self_hwnd, screen, &dst, &size, mem, &src, 0, &blend, ULW_ALPHA,
-                );
-            },
-        );
+        if self.render_frame(title, spots, drag_rect) {
+            if self.hidden_after_failure.replace(false) {
+                unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
+            }
+        } else {
+            // Never leave a stale layered frame displayed if presenting fails; a hidden
+            // window does not swallow the user's clicks.
+            if !self.hidden_after_failure.replace(true) {
+                unsafe { ShowWindow(self.hwnd, SW_HIDE) };
+            }
+        }
     }
 }
 
-/// Draws the overlay for the virtual-screen box (`ox`, `oy`, `w`, `h`) into an offscreen
-/// premultiplied DIB, then hands the screen DC and the memory DC to `present`.
+/// Draws the overlay for the virtual-screen box (`ox`, `oy`) into `surface`'s premultiplied DIB,
+/// then hands the screen DC and the memory DC to `present`.
 #[allow(clippy::too_many_arguments)]
-fn render(
+fn render_core(
+    surface: &mut Surface,
+    fonts: &Fonts,
     ox: i32,
     oy: i32,
-    w: i32,
-    h: i32,
     title: &str,
     spots: &[(i32, i32)],
     drag_rect: Option<(i32, i32, i32, i32)>,
     frozen: Option<&FrozenBg>,
-    present: impl FnOnce(HDC, HDC),
+    present: &mut dyn FnMut(HDC, HDC),
 ) {
     unsafe {
+        let (w, h) = (surface.w, surface.h);
         let Some(pixel_count) = (w.max(0) as usize).checked_mul(h.max(0) as usize) else {
             return;
         };
-        if pixel_count == 0 {
+        if pixel_count == 0 || surface.bits.is_null() {
             return;
         }
-        let screen = GetDC(null_mut());
-        if screen.is_null() {
-            return;
-        }
-        let mem = CreateCompatibleDC(screen);
-        if mem.is_null() {
-            ReleaseDC(null_mut(), screen);
-            return;
-        }
-        let mut bmi: BITMAPINFO = std::mem::zeroed();
-        bmi.bmiHeader = BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: w,
-            biHeight: -h, // top-down
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            ..std::mem::zeroed()
-        };
-        let mut bits: *mut std::ffi::c_void = null_mut();
-        let bmp = CreateDIBSection(screen, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-        if bmp.is_null() || bits.is_null() {
-            DeleteDC(mem);
-            ReleaseDC(null_mut(), screen);
-            return;
-        }
-        let old_bmp = SelectObject(mem, bmp);
-        let px = std::slice::from_raw_parts_mut(bits as *mut u32, pixel_count);
+        let px = std::slice::from_raw_parts_mut(surface.bits, pixel_count);
+        let (screen, mem) = (surface.screen, surface.mem);
 
-        let s = GetDpiForSystem().max(96) as i32;
+        let s = fonts.dpi;
         let sc = |v: i32| v * s / 96;
         let scf = |v: f32| v * s as f32 / 96.0;
 
@@ -244,22 +375,29 @@ fn render(
             }
         } else {
             // Corner vignette: each corner darkens radially; the rest stays clear (alpha 1 keeps it clickable).
-            let reach = (w.min(h) as f32 * 0.45).max(1.0);
-            for y in 0..h {
-                let dy = y.min(h - 1 - y) as f32;
-                let row = &mut px[(y * w) as usize..((y + 1) * w) as usize];
-                for (x, p) in row.iter_mut().enumerate() {
-                    let dx = (x as i32).min(w - 1 - x as i32) as f32;
-                    let t = ((dx * dx + dy * dy).sqrt() / reach).min(1.0);
-                    let a = (VIG_CORNER * (1.0 - smooth(t))).max(1.0 / 255.0);
-                    *p = ((a * 255.0) as u32) << 24;
+            // The alpha plane only depends on the overlay size, so compute it once and reuse it.
+            if surface.vignette.as_ref().map_or(true, |v| v.len() != px.len()) {
+                let reach = (w.min(h) as f32 * 0.45).max(1.0);
+                let mut vig = vec![0u32; px.len()];
+                for y in 0..h {
+                    let dy = y.min(h - 1 - y) as f32;
+                    let row = &mut vig[(y * w) as usize..((y + 1) * w) as usize];
+                    for (x, p) in row.iter_mut().enumerate() {
+                        let dx = (x as i32).min(w - 1 - x as i32) as f32;
+                        let t = ((dx * dx + dy * dy).sqrt() / reach).min(1.0);
+                        let a = (VIG_CORNER * (1.0 - smooth(t))).max(1.0 / 255.0);
+                        *p = ((a * 255.0) as u32) << 24;
+                    }
                 }
+                surface.vignette = Some(vig);
+            }
+            if let Some(vig) = surface.vignette.as_ref() {
+                px.copy_from_slice(vig);
             }
         }
 
-        let face = wide("Segoe UI");
-        let font_title = CreateFontW(-sc(17), 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 4, 0, face.as_ptr());
-        let font_num = CreateFontW(-sc(13), 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 4, 0, face.as_ptr());
+        let font_title = fonts.title;
+        let font_num = fonts.num;
         let measure = |dc: HDC, txt: &[u16]| {
             let mut sz = SIZE { cx: 0, cy: 0 };
             GetTextExtentPoint32W(dc, txt.as_ptr(), txt.len() as i32, &mut sz);
@@ -308,16 +446,30 @@ fn render(
             },
         );
 
+        // GDI text writes alpha 0 over these opaque panels; remember the text boxes (with a
+        // small margin for antialiasing) so the repair pass only touches pixels text drew on.
+        let mut text_rects: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(spots.len() + 1);
+
         SetBkMode(mem, TRANSPARENT as i32);
         SetTextColor(mem, INK_TEXT);
         SelectObject(mem, font_title);
+        let title_x = cx - ts.cx / 2;
+        let title_y = bt + pad_y;
         TextOutW(
             mem,
-            cx - ts.cx / 2,
-            bt + pad_y,
+            title_x,
+            title_y,
             tw.as_ptr(),
             tw.len() as i32,
         );
+        if !tw.is_empty() && ts.cx > 0 && ts.cy > 0 {
+            text_rects.push((
+                title_x - 2,
+                title_y - 2,
+                title_x + ts.cx + 2,
+                title_y + ts.cy + 2,
+            ));
+        }
 
         // Live selection box (auto-select hover or drag box)
         if let Some((dl, dt, dr, db)) = drag_rect {
@@ -407,33 +559,74 @@ fn render(
         for (bx, by, n) in badges {
             let n: Vec<u16> = n.to_string().encode_utf16().collect();
             let ns = measure(mem, &n);
-            TextOutW(
-                mem,
-                bx - ns.cx / 2,
-                by - ns.cy / 2,
-                n.as_ptr(),
-                n.len() as i32,
-            );
+            let nx = bx - ns.cx / 2;
+            let ny = by - ns.cy / 2;
+            TextOutW(mem, nx, ny, n.as_ptr(), n.len() as i32);
+            if ns.cx > 0 && ns.cy > 0 {
+                text_rects.push((nx - 2, ny - 2, nx + ns.cx + 2, ny + ns.cy + 2));
+            }
         }
 
         GdiFlush();
         // GDI leaves alpha at 0 on the text it drew (always over opaque panels): make it opaque.
-        for p in px.iter_mut() {
-            if *p >> 24 == 0 {
-                *p |= 0xFF00_0000;
+        for &(l, t, r, b) in &text_rects {
+            let (l, t) = (l.max(0), t.max(0));
+            let (r, b) = (r.min(w), b.min(h));
+            if r <= l || b <= t {
+                continue;
+            }
+            for y in t..b {
+                let row = (y * w) as usize;
+                for x in l..r {
+                    let p = &mut px[row + x as usize];
+                    if *p >> 24 == 0 {
+                        *p |= 0xFF00_0000;
+                    }
+                }
             }
         }
 
         present(screen, mem);
 
         SelectObject(mem, old_font);
-        SelectObject(mem, old_bmp);
-        for obj in [font_title, font_num, bmp as _] {
-            DeleteObject(obj);
-        }
-        DeleteDC(mem);
-        ReleaseDC(null_mut(), screen);
     }
+}
+
+/// Standalone renderer used by tests and previews: creates a one-shot surface and presents it.
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+fn render(
+    ox: i32,
+    oy: i32,
+    w: i32,
+    h: i32,
+    title: &str,
+    spots: &[(i32, i32)],
+    drag_rect: Option<(i32, i32, i32, i32)>,
+    frozen: Option<&FrozenBg>,
+    present: impl FnOnce(HDC, HDC),
+) {
+    let Some(mut surface) = Surface::new(w, h) else {
+        return;
+    };
+    let fonts = Fonts::new();
+    let mut once = Some(present);
+    let mut call_once = |s: HDC, m: HDC| {
+        if let Some(f) = once.take() {
+            f(s, m);
+        }
+    };
+    render_core(
+        &mut surface,
+        &fonts,
+        ox,
+        oy,
+        title,
+        spots,
+        drag_rect,
+        frozen,
+        &mut call_once,
+    );
 }
 
 fn smooth(t: f32) -> f32 {
@@ -489,6 +682,9 @@ fn shade(
 impl Drop for PickOverlay {
     fn drop(&mut self) {
         unsafe { DestroyWindow(self.hwnd) };
+        // Release GDI objects before the process tears down (surface DIB/DCs and cached fonts
+        // also release themselves through their own Drop impls).
+        self.surface.borrow_mut().take();
     }
 }
 

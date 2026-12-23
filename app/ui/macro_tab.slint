@@ -358,6 +358,7 @@ export component MacroTab inherits VerticalLayout {
                                 text <=> root.insp-text-val;
                                 placeholder: "Text to type";
                                 edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); }
+                                accepted => { root.normalize-inputs(); }
                             }
 
                             Rectangle { horizontal-stretch: 1; }
@@ -368,7 +369,7 @@ export component MacroTab inherits VerticalLayout {
 
                         if root.insp-type == 1 : HorizontalLayout {
                             spacing: 6px;
-                            MacInput { horizontal-stretch: 1; text <=> root.insp-name-text; placeholder: "Name, e.g. Buy"; edited => { root.rename-step(root.insp-name-text); } }
+                            MacInput { horizontal-stretch: 1; text <=> root.insp-name-text; placeholder: "Name, e.g. Buy"; edited => { root.rename-step(root.insp-name-text); } accepted => { root.normalize-inputs(); } }
                             Text { text: "X"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                             MacInput { width: 60px; text <=> root.insp-x-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
                             Text { text: "Y"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
@@ -489,22 +490,22 @@ export component MacroTab inherits VerticalLayout {
                             VerticalLayout {
                                 horizontal-stretch: 1; spacing: 4px;
                                 Text { text: "Step pause (ms)"; font-size: 13px; font-weight: 400; color: Mac.label-sec; }
-                                MacInput { text <=> root.macro-step-gap; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } }
+                                MacInput { text <=> root.macro-step-gap; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
                             }
                             VerticalLayout {
                                 horizontal-stretch: 1; spacing: 4px;
                                 Text { text: "Key press (ms)"; font-size: 13px; font-weight: 400; color: Mac.label-sec; }
-                                MacInput { text <=> root.macro-key-hold; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } }
+                                MacInput { text <=> root.macro-key-hold; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
                             }
                             VerticalLayout {
                                 horizontal-stretch: 1; spacing: 4px;
                                 Text { text: "Loop pause (ms)"; font-size: 13px; font-weight: 400; color: Mac.label-sec; }
-                                MacInput { text <=> root.macro-loop-gap; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } }
+                                MacInput { text <=> root.macro-loop-gap; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
                             }
                             VerticalLayout {
                                 horizontal-stretch: 1; spacing: 4px;
                                 Text { text: "Safety pause (ms)"; font-size: 13px; font-weight: 400; color: Mac.label-sec; }
-                                MacInput { text <=> root.macro-floor; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } }
+                                MacInput { text <=> root.macro-floor; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
                             }
                         }
 

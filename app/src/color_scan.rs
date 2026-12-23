@@ -117,7 +117,14 @@ impl PixelScanner {
                 ptr::null_mut(),
                 0,
             );
-            if bmp.is_null() || bits.is_null() {
+            if bmp.is_null() {
+                self.w = 0;
+                self.h = 0;
+                return false;
+            }
+            if bits.is_null() {
+                // SetWindow/SelectObject never took ownership of a DIB without bits; free it.
+                DeleteObject(bmp as _);
                 self.w = 0;
                 self.h = 0;
                 return false;
@@ -283,12 +290,22 @@ impl ScreenSnapshot {
         sh: i32,
     ) -> Option<(ImageTemplate, bool)> {
         const MAX_RAW_DIM: usize = 512;
-        let x0 = (sx - self.vx).clamp(0, self.w.max(1) - 1);
-        let y0 = (sy - self.vy).clamp(0, self.h.max(1) - 1);
+        let mut x0 = (sx - self.vx).clamp(0, self.w.max(1) - 1);
+        let mut y0 = (sy - self.vy).clamp(0, self.h.max(1) - 1);
         let x1 = (sx + sw - self.vx).clamp(x0, self.w);
         let y1 = (sy + sh - self.vy).clamp(y0, self.h);
-        let rw = ((x1 - x0) as usize).min(MAX_RAW_DIM);
-        let rh = ((y1 - y0) as usize).min(MAX_RAW_DIM);
+        // Oversized drags are centered on the dragged box instead of always cut from the
+        // top-left, so an object in the right/bottom part of a large box is still captured.
+        let full_w = (x1 - x0) as usize;
+        let full_h = (y1 - y0) as usize;
+        if full_w > MAX_RAW_DIM {
+            x0 += ((full_w - MAX_RAW_DIM) / 2) as i32;
+        }
+        if full_h > MAX_RAW_DIM {
+            y0 += ((full_h - MAX_RAW_DIM) / 2) as i32;
+        }
+        let rw = full_w.min(MAX_RAW_DIM);
+        let rh = full_h.min(MAX_RAW_DIM);
         if rw < MIN_TEMPLATE_DIM || rh < MIN_TEMPLATE_DIM {
             return None;
         }
@@ -398,32 +415,64 @@ pub fn auto_trim_bounds(pixels: &[u32], w: usize, h: usize) -> (usize, usize, us
     (px0, py0, tw, th, true)
 }
 
-/// Detects a compact foreground button/object around `(px, py)` in a `w x h` pixel buffer.
-/// Returns inclusive `(x0, y0, x1, y1)` in buffer coordinates.
-pub fn auto_select_in_pixels(
+const AUTO_SELECT_MAX_OBJ: usize = 240;
+const AUTO_SELECT_MIN_OBJ: usize = 14;
+
+/// Reusable flood-fill workspace for hover auto-select: a generation-stamped visited map avoids
+/// zero-filling ~230 KB on every probe, and the queue keeps its capacity between calls.
+struct FloodScratch {
+    visited: Vec<u32>,
+    generation: u32,
+    queue: Vec<(usize, usize)>,
+}
+
+std::thread_local! {
+    static FLOOD_SCRATCH: std::cell::RefCell<FloodScratch> = const {
+        std::cell::RefCell::new(FloodScratch {
+            visited: Vec::new(),
+            generation: 0,
+            queue: Vec::new(),
+        })
+    };
+}
+
+fn flood_region(
     pixels: &[u32],
     w: usize,
     h: usize,
-    px: usize,
-    py: usize,
+    sx: usize,
+    sy: usize,
+    seed_tol: u8,
+    step_tol: u8,
 ) -> Option<(usize, usize, usize, usize)> {
-    const MAX_OBJ: usize = 240;
-    const MIN_OBJ: usize = 14;
-    if w < MIN_OBJ || h < MIN_OBJ || px >= w || py >= h || pixels.len() < w * h {
-        return None;
-    }
+    let bx0 = sx.saturating_sub(AUTO_SELECT_MAX_OBJ);
+    let by0 = sy.saturating_sub(AUTO_SELECT_MAX_OBJ);
+    let bx1 = (sx + AUTO_SELECT_MAX_OBJ).min(w - 1);
+    let by1 = (sy + AUTO_SELECT_MAX_OBJ).min(h - 1);
+    let lw = bx1 - bx0 + 1;
+    let lh = by1 - by0 + 1;
+    let cells = lw * lh;
+    FLOOD_SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        if sc.visited.len() < cells {
+            sc.visited.resize(cells, 0);
+        }
+        if sc.generation == u32::MAX {
+            sc.visited.fill(0);
+            sc.generation = 1;
+        } else {
+            sc.generation += 1;
+        }
+        let gen = sc.generation;
+        let FloodScratch {
+            visited: vis,
+            queue,
+            ..
+        } = &mut *sc;
+        queue.clear();
 
-    let flood = |sx: usize, sy: usize, seed_tol: u8, step_tol: u8| -> Option<(usize, usize, usize, usize)> {
-        let bx0 = sx.saturating_sub(MAX_OBJ);
-        let by0 = sy.saturating_sub(MAX_OBJ);
-        let bx1 = (sx + MAX_OBJ).min(w - 1);
-        let by1 = (sy + MAX_OBJ).min(h - 1);
-        let lw = bx1 - bx0 + 1;
-        let lh = by1 - by0 + 1;
-        let mut vis = vec![false; lw * lh];
-        let mut queue = Vec::with_capacity(4096);
         let seed = unpack_rgb(pixels[sy * w + sx]);
-        vis[(sy - by0) * lw + (sx - bx0)] = true;
+        vis[(sy - by0) * lw + (sx - bx0)] = gen;
         queue.push((sx, sy));
 
         let (mut min_x, mut max_x, mut min_y, mut max_y) = (sx, sx, sy, sy);
@@ -441,17 +490,19 @@ pub fn auto_select_in_pixels(
                 }
                 let (nx, ny) = (nx as usize, ny as usize);
                 let vi = (ny - by0) * lw + (nx - bx0);
-                if vis[vi] {
+                if vis[vi] == gen {
                     continue;
                 }
                 let rgb = unpack_rgb(pixels[ny * w + nx]);
                 if channel_max_diff(rgb, cur) <= step_tol && channel_max_diff(rgb, seed) <= seed_tol {
-                    vis[vi] = true;
+                    vis[vi] = gen;
                     min_x = min_x.min(nx);
                     max_x = max_x.max(nx);
                     min_y = min_y.min(ny);
                     max_y = max_y.max(ny);
-                    if max_x - min_x + 1 > MAX_OBJ || max_y - min_y + 1 > MAX_OBJ {
+                    if max_x - min_x + 1 > AUTO_SELECT_MAX_OBJ
+                        || max_y - min_y + 1 > AUTO_SELECT_MAX_OBJ
+                    {
                         return None;
                     }
                     queue.push((nx, ny));
@@ -459,6 +510,25 @@ pub fn auto_select_in_pixels(
             }
         }
         Some((min_x, min_y, max_x, max_y))
+    })
+}
+
+/// Detects a compact foreground button/object around `(px, py)` in a `w x h` pixel buffer.
+/// Returns inclusive `(x0, y0, x1, y1)` in buffer coordinates.
+pub fn auto_select_in_pixels(
+    pixels: &[u32],
+    w: usize,
+    h: usize,
+    px: usize,
+    py: usize,
+) -> Option<(usize, usize, usize, usize)> {
+    const MIN_OBJ: usize = AUTO_SELECT_MIN_OBJ;
+    if w < MIN_OBJ || h < MIN_OBJ || px >= w || py >= h || pixels.len() < w * h {
+        return None;
+    }
+
+    let flood = |sx: usize, sy: usize, seed_tol: u8, step_tol: u8| {
+        flood_region(pixels, w, h, sx, sy, seed_tol, step_tol)
     };
 
     // Try gradient-tolerant flood first; if it spills into a large background, retry tighter.
@@ -1082,30 +1152,194 @@ where
     ) {
         return Some(hit);
     }
-    // 2. Fallback for pulsing/bouncing game buttons (e.g. Roblox popups): scaled anchor offsets.
-    if tmpl.w >= 24 && tmpl.h >= 24 {
-        for scale_pct in [92, 108, 85, 115, 78, 124] {
-            if let Some(hit) = scan_scaled_anchors(
-                buf, bw, bh, origin_x, origin_y, tmpl, tol, scale_pct, 2, &mut is_excluded,
-            ) {
-                return Some(hit);
-            }
-        }
-    }
-    // 3. Brightness-adapted fallback for hover-brightened or day/night shifted buttons:
-    // allows a uniform luminance offset (up to +-30) shared across all foreground anchors.
-    if tmpl.w >= 20 && tmpl.h >= 20 && tol >= 16 {
-        if let Some(hit) = scan_brightness_adapted(
-            buf, bw, bh, origin_x, origin_y, tmpl, tol, &mut is_excluded,
-        ) {
-            return Some(hit);
-        }
-    }
-    None
+    // 2-3. Fallback for pulsing/bouncing game buttons (scaled anchor offsets) and for
+    // hover-brightened or day/night shifted buttons (uniform luminance offset). Both are
+    // merged into one step-2 pass, so the captured frame is streamed once instead of up to
+    // seven times when the target is absent (the common watch case).
+    scan_fallbacks_merged(buf, bw, bh, origin_x, origin_y, tmpl, tol, &mut is_excluded)
 }
 
+/// Precomputed anchor offsets for one scaled fallback size.
+struct ScaleScanPlan {
+    off: [(usize, (u8, u8, u8)); MAX_ANCHORS],
+    n: usize,
+    fast: usize,
+    max_misses: usize,
+    max_x: usize,
+    max_y: usize,
+    half_w: i32,
+    half_h: i32,
+}
+
+impl ScaleScanPlan {
+    fn new(bw: usize, bh: usize, tmpl: &ImageTemplate, scale_pct: usize) -> Option<Self> {
+        let sw = (tmpl.w * scale_pct + 50) / 100;
+        let sh = (tmpl.h * scale_pct + 50) / 100;
+        if sw < MIN_TEMPLATE_DIM || sh < MIN_TEMPLATE_DIM || bw < sw || bh < sh {
+            return None;
+        }
+        let n = tmpl.anchors.len().min(MAX_ANCHORS);
+        let mut off = [(0usize, (0u8, 0u8, 0u8)); MAX_ANCHORS];
+        for (i, &(dx, dy, rgb)) in tmpl.anchors.iter().take(n).enumerate() {
+            let sdx = ((dx * scale_pct + 50) / 100).min(sw - 1);
+            let sdy = ((dy * scale_pct + 50) / 100).min(sh - 1);
+            off[i] = (sdy * bw + sdx, rgb);
+        }
+        let fast = n.min(FAST_REJECT_ANCHORS);
+        let min_matches = (n * MATCH_PCT).div_ceil(100);
+        let max_misses = n - min_matches;
+        Some(Self {
+            off,
+            n,
+            fast,
+            max_misses,
+            max_x: bw - sw,
+            max_y: bh - sh,
+            half_w: (sw / 2) as i32,
+            half_h: (sh / 2) as i32,
+        })
+    }
+
+    #[inline]
+    fn fast_ok(&self, buf: &[u32], base: usize, tol: u8) -> bool {
+        for &(o, rgb) in &self.off[..self.fast] {
+            if !colors_match(unpack_rgb(buf[base + o]), rgb, tol) {
+                return false;
+            }
+        }
+        true
+    }
+
+    #[inline]
+    fn full_ok(&self, buf: &[u32], base: usize, tol: u8) -> bool {
+        let mut misses = 0usize;
+        for &(o, rgb) in &self.off[self.fast..self.n] {
+            if !colors_match(unpack_rgb(buf[base + o]), rgb, tol) {
+                misses += 1;
+                if misses > self.max_misses {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Refines a passing candidate within a small local window so we center on the
+    /// lowest-miss / lowest-error alignment.
+    fn refine(&self, buf: &[u32], bw: usize, x: usize, y: usize, tol: u8) -> (usize, usize) {
+        let (mut best_x, mut best_y, mut best_m, mut best_err) = (x, y, usize::MAX, u32::MAX);
+        for ry in y.saturating_sub(2)..=(y + 3).min(self.max_y) {
+            let rrow = ry * bw;
+            for rx in x.saturating_sub(2)..=(x + 3).min(self.max_x) {
+                let rbase = rrow + rx;
+                let mut rm = 0usize;
+                let mut err = 0u32;
+                for &(o, rgb) in &self.off[..self.n] {
+                    let p = unpack_rgb(buf[rbase + o]);
+                    if !colors_match(p, rgb, tol) {
+                        rm += 1;
+                        if rm > best_m {
+                            break;
+                        }
+                    }
+                    err += l1_diff(p, rgb);
+                }
+                if rm < best_m || (rm == best_m && err < best_err) {
+                    best_m = rm;
+                    best_err = err;
+                    best_x = rx;
+                    best_y = ry;
+                }
+            }
+        }
+        (best_x, best_y)
+    }
+}
+
+/// Precomputed anchor offsets for the brightness-adapted fallback.
+struct BrightnessScanPlan {
+    off: [(usize, (u8, u8, u8)); MAX_ANCHORS],
+    n: usize,
+    max_misses: usize,
+    max_x: usize,
+    max_y: usize,
+    half_w: i32,
+    half_h: i32,
+    tol: u8,
+    shift_lim: i16,
+}
+
+impl BrightnessScanPlan {
+    fn new(bw: usize, bh: usize, tmpl: &ImageTemplate, tol: u8) -> Option<Self> {
+        let n = tmpl.anchors.len().min(MAX_ANCHORS);
+        if n < 2 || bw < tmpl.w || bh < tmpl.h {
+            return None;
+        }
+        let mut off = [(0usize, (0u8, 0u8, 0u8)); MAX_ANCHORS];
+        for (i, &(dx, dy, rgb)) in tmpl.anchors.iter().take(n).enumerate() {
+            off[i] = (dy * bw + dx, rgb);
+        }
+        let min_matches = (n * MATCH_PCT).div_ceil(100);
+        let max_misses = n - min_matches;
+        let shift_lim = (tol as i16).saturating_add(30).min(64);
+        Some(Self {
+            off,
+            n,
+            max_misses,
+            max_x: bw - tmpl.w,
+            max_y: bh - tmpl.h,
+            half_w: (tmpl.w / 2) as i32,
+            half_h: (tmpl.h / 2) as i32,
+            tol,
+            shift_lim,
+        })
+    }
+
+    fn matches(&self, buf: &[u32], base: usize) -> bool {
+        let (o0, c0) = self.off[0];
+        let (o1, c1) = self.off[1];
+        let p0 = unpack_rgb(buf[base + o0]);
+        let dr = p0.0 as i16 - c0.0 as i16;
+        let dg = p0.1 as i16 - c0.1 as i16;
+        let db = p0.2 as i16 - c0.2 as i16;
+        // Require a mostly uniform brightness shift (not an arbitrary hue change).
+        let avg = (dr + dg + db) / 3;
+        let tol = self.tol as i16;
+        if avg.abs() > self.shift_lim
+            || (dr - avg).abs() > tol
+            || (dg - avg).abs() > tol
+            || (db - avg).abs() > tol
+        {
+            return false;
+        }
+        let adj = |c: (u8, u8, u8)| -> (u8, u8, u8) {
+            (
+                (c.0 as i16 + avg).clamp(0, 255) as u8,
+                (c.1 as i16 + avg).clamp(0, 255) as u8,
+                (c.2 as i16 + avg).clamp(0, 255) as u8,
+            )
+        };
+        if !colors_match(unpack_rgb(buf[base + o1]), adj(c1), self.tol) {
+            return false;
+        }
+        let mut misses = 0usize;
+        for &(o, rgb) in &self.off[2..self.n] {
+            if !colors_match(unpack_rgb(buf[base + o]), adj(rgb), self.tol) {
+                misses += 1;
+                if misses > self.max_misses {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
+
+/// Single-pass step-2 scan for all scaled fallbacks plus the brightness-adapted fallback.
+/// Tries each scale in the original priority order at each position and returns as soon as a
+/// candidate passes (with the same local refinement and exclusion checks as the separate scans).
 #[allow(clippy::too_many_arguments)]
-fn scan_brightness_adapted<F>(
+fn scan_fallbacks_merged<F>(
     buf: &[u32],
     bw: usize,
     bh: usize,
@@ -1118,71 +1352,67 @@ fn scan_brightness_adapted<F>(
 where
     F: FnMut(i32, i32) -> bool,
 {
-    let n = tmpl.anchors.len().min(MAX_ANCHORS);
-    if n < 2 || bw < tmpl.w || bh < tmpl.h {
+    let mut plans: [Option<ScaleScanPlan>; 6] = [None, None, None, None, None, None];
+    let mut plan_count = 0usize;
+    if tmpl.w >= 24 && tmpl.h >= 24 {
+        for scale_pct in [92, 108, 85, 115, 78, 124] {
+            if let Some(plan) = ScaleScanPlan::new(bw, bh, tmpl, scale_pct) {
+                plans[plan_count] = Some(plan);
+                plan_count += 1;
+            }
+        }
+    }
+    let bright = if tmpl.w >= 20 && tmpl.h >= 20 && tol >= 16 {
+        BrightnessScanPlan::new(bw, bh, tmpl, tol)
+    } else {
+        None
+    };
+    if plan_count == 0 && bright.is_none() {
         return None;
     }
-    let mut off = [(0usize, (0u8, 0u8, 0u8)); MAX_ANCHORS];
-    for (i, &(dx, dy, rgb)) in tmpl.anchors.iter().take(n).enumerate() {
-        off[i] = (dy * bw + dx, rgb);
+    let mut gx_max = 0usize;
+    let mut gy_max = 0usize;
+    for plan in plans[..plan_count].iter().flatten() {
+        gx_max = gx_max.max(plan.max_x);
+        gy_max = gy_max.max(plan.max_y);
     }
-    let min_matches = (n * MATCH_PCT).div_ceil(100);
-    let max_misses = n - min_matches;
-    let max_x = bw - tmpl.w;
-    let max_y = bh - tmpl.h;
-    let half_w = (tmpl.w / 2) as i32;
-    let half_h = (tmpl.h / 2) as i32;
-    let (o0, c0) = off[0];
-    let (o1, c1) = off[1];
-    let shift_lim = (tol as i16).saturating_add(30).min(64);
-    let step = 2usize;
+    if let Some(b) = &bright {
+        gx_max = gx_max.max(b.max_x);
+        gy_max = gy_max.max(b.max_y);
+    }
 
-    let mut y = 0;
-    while y <= max_y {
+    let mut y = 0usize;
+    while y <= gy_max {
         let row = y * bw;
-        let mut x = 0;
-        while x <= max_x {
+        let mut x = 0usize;
+        while x <= gx_max {
             let base = row + x;
-            let p0 = unpack_rgb(buf[base + o0]);
-            let dr = p0.0 as i16 - c0.0 as i16;
-            let dg = p0.1 as i16 - c0.1 as i16;
-            let db = p0.2 as i16 - c0.2 as i16;
-            // Require a mostly uniform brightness shift (not an arbitrary hue change).
-            let avg = (dr + dg + db) / 3;
-            if avg.abs() <= shift_lim
-                && (dr - avg).abs() <= tol as i16
-                && (dg - avg).abs() <= tol as i16
-                && (db - avg).abs() <= tol as i16
-            {
-                let adj = |c: (u8, u8, u8)| -> (u8, u8, u8) {
-                    (
-                        (c.0 as i16 + avg).clamp(0, 255) as u8,
-                        (c.1 as i16 + avg).clamp(0, 255) as u8,
-                        (c.2 as i16 + avg).clamp(0, 255) as u8,
-                    )
-                };
-                if colors_match(unpack_rgb(buf[base + o1]), adj(c1), tol) {
-                    let mut misses = 0usize;
-                    for &(o, rgb) in &off[2..n] {
-                        if !colors_match(unpack_rgb(buf[base + o]), adj(rgb), tol) {
-                            misses += 1;
-                            if misses > max_misses {
-                                break;
-                            }
-                        }
-                    }
-                    if misses <= max_misses {
-                        let rx = origin_x + x as i32;
-                        let ry = origin_y + y as i32;
-                        if !is_excluded(rx, ry) {
-                            return Some((rx + half_w, ry + half_h));
-                        }
+            for plan in plans[..plan_count].iter().flatten() {
+                if x > plan.max_x || y > plan.max_y || !plan.fast_ok(buf, base, tol) {
+                    continue;
+                }
+                if !plan.full_ok(buf, base, tol) {
+                    continue;
+                }
+                let (bx, by) = plan.refine(buf, bw, x, y, tol);
+                let rx = origin_x + bx as i32;
+                let ry = origin_y + by as i32;
+                if !is_excluded(rx, ry) {
+                    return Some((rx + plan.half_w, ry + plan.half_h));
+                }
+            }
+            if let Some(b) = &bright {
+                if x <= b.max_x && y <= b.max_y && b.matches(buf, base) {
+                    let rx = origin_x + x as i32;
+                    let ry = origin_y + y as i32;
+                    if !is_excluded(rx, ry) {
+                        return Some((rx + b.half_w, ry + b.half_h));
                     }
                 }
             }
-            x += step;
+            x += 2;
         }
-        y += step;
+        y += 2;
     }
     None
 }
@@ -1198,7 +1428,19 @@ pub fn save_template_to(path: &std::path::Path, tmpl: &ImageTemplate) -> Result<
     for &px in &tmpl.pixels {
         out.extend_from_slice(&px.to_le_bytes());
     }
-    std::fs::write(path, out).map_err(|e| format!("Couldn't save template: {e}"))
+    // Write to a sibling temp file and rename it into place, so a crash mid-write cannot
+    // leave a truncated color_template.bin that fails to load on the next start.
+    let mut tmp_name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    if tmp_name.is_empty() {
+        return std::fs::write(path, out).map_err(|e| format!("Couldn't save template: {e}"));
+    }
+    tmp_name.push(".tmp");
+    let tmp_path = path.with_file_name(tmp_name);
+    std::fs::write(&tmp_path, out).map_err(|e| format!("Couldn't save template: {e}"))?;
+    std::fs::rename(&tmp_path, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp_path);
+        format!("Couldn't save template: {e}")
+    })
 }
 
 pub fn save_template(tmpl: &ImageTemplate) -> Result<(), String> {
@@ -1211,6 +1453,10 @@ pub fn load_template_from(path: &std::path::Path) -> Option<ImageTemplate> {
         return None;
     }
     let bytes = std::fs::read(path).ok()?;
+    // Re-check after reading: the file may have shrunk or grown since metadata() ran.
+    if bytes.len() < 8 || bytes.len() as u64 > MAX_TEMPLATE_BYTES {
+        return None;
+    }
     let w = u32::from_le_bytes(bytes[0..4].try_into().ok()?) as usize;
     let h = u32::from_le_bytes(bytes[4..8].try_into().ok()?) as usize;
     if !(1..=MAX_TEMPLATE_DIM).contains(&w) || !(1..=MAX_TEMPLATE_DIM).contains(&h) {

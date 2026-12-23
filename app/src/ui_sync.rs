@@ -9,18 +9,38 @@ pub(crate) fn show_toast(ui: &MainWindow, st: &mut UiState, msg: impl Into<Strin
 /// Content used to tell whether the loaded macro differs from its saved copy.
 /// Hotkeys and floating bar layout are global settings and are not part of a macro.
 pub(crate) fn macro_signature(doc: &crate::types::MacroDoc) -> String {
-    #[derive(serde::Serialize)]
-    struct MacroSignature<'a> {
-        name: &'a str,
-        steps: &'a [crate::types::MacroStep],
-        playback: &'a crate::types::MacroPlayback,
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    doc.name.trim().hash(&mut h);
+    doc.steps.len().hash(&mut h);
+    for s in &doc.steps {
+        s.step_type.hash(&mut h);
+        s.enabled.hash(&mut h);
+        s.delay_ms.hash(&mut h);
+        s.max_delay_ms.hash(&mut h);
+        s.button.hash(&mut h);
+        s.x.hash(&mut h);
+        s.y.hash(&mut h);
+        s.scroll_delta.hash(&mut h);
+        s.vk_code.hash(&mut h);
+        s.modifiers.hash(&mut h);
+        s.text.hash(&mut h);
+        s.hold_ms.hash(&mut h);
+        s.delay_after_ms.hash(&mut h);
+        s.repeat_count.hash(&mut h);
+        s.name.hash(&mut h);
     }
-    serde_json::to_string(&MacroSignature {
-        name: doc.name.trim(),
-        steps: &doc.steps,
-        playback: &doc.playback,
-    })
-    .unwrap_or_default()
+    let pb = &doc.playback;
+    pb.repeat_mode.hash(&mut h);
+    pb.loop_count.hash(&mut h);
+    pb.duration_sec.hash(&mut h);
+    pb.speed_multiplier.to_bits().hash(&mut h);
+    pb.default_step_delay_ms.hash(&mut h);
+    pb.default_key_hold_ms.hash(&mut h);
+    pb.loop_delay_ms.hash(&mut h);
+    pb.min_safety_delay_ms.hash(&mut h);
+    pb.humanize.hash(&mut h);
+    format!("{:016x}", h.finish())
 }
 
 /// Why the Start button cannot run the clicker right now (None = it can run).
@@ -50,7 +70,6 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     let live = eng.live_stats();
 
     ui.set_hud_enabled(cfg.safety.hud_enabled);
-    ui.set_app_version(format!("v{}", updater::CURRENT_VERSION).into());
     ui.set_update_notify_enabled(cfg.safety.update_notifications);
     ui.set_whats_new_after_update(cfg.safety.show_whats_new_after_update);
     ui.set_windows_app_registered(cfg.safety.windows_app_registered);
@@ -60,16 +79,28 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     if let Ok(tmpl_guard) = eng.color_template.lock() {
         if let Some(ref tmpl) = *tmpl_guard {
             ui.set_color_image_captured(true);
-            ui.set_color_image_text(format!("Captured {}×{}", tmpl.w, tmpl.h).into());
-            ui.set_color_image_sub("Clicks center on match".into());
-            let rgba = tmpl.to_rgba8();
-            let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-                &rgba,
-                tmpl.w as u32,
-                tmpl.h as u32,
-            );
-            ui.set_color_image_preview(slint::Image::from_rgba8(buf));
+            // Converting the template to RGBA and uploading a Slint image is
+            // costly, so only redo it when the captured template changed.
+            let preview_changed = {
+                let cached = st.preview_tmpl.borrow();
+                !cached
+                    .as_ref()
+                    .is_some_and(|old| Arc::ptr_eq(old, tmpl))
+            };
+            if preview_changed {
+                ui.set_color_image_text(format!("Captured {}×{}", tmpl.w, tmpl.h).into());
+                ui.set_color_image_sub("Clicks center on match".into());
+                let rgba = tmpl.to_rgba8();
+                let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                    &rgba,
+                    tmpl.w as u32,
+                    tmpl.h as u32,
+                );
+                ui.set_color_image_preview(slint::Image::from_rgba8(buf));
+                *st.preview_tmpl.borrow_mut() = Some(Arc::clone(tmpl));
+            }
         } else {
+            *st.preview_tmpl.borrow_mut() = None;
             ui.set_color_image_captured(false);
             ui.set_color_image_text("No image captured".into());
             ui.set_color_image_sub("Capture any button or popup".into());
@@ -275,17 +306,6 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
                 if s.repeat_count > 1 {
                     m.push(format!("×{}", s.repeat_count));
                 }
-                let eff_hold = if s.hold_ms > 0 {
-                    s.hold_ms
-                } else {
-                    pb.default_key_hold_ms
-                };
-                let eff_after = if s.delay_after_ms >= 0 {
-                    s.delay_after_ms as u32
-                } else {
-                    pb.default_step_delay_ms
-                };
-                let _ = (eff_hold, eff_after); // shown in the step inspector, not in the row
                 m.join(" ")
             };
             StepRow {
@@ -470,7 +490,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
 
     if let Some(hud) = st.hud.as_ref() {
         hud.global::<Fx>().set_on(cfg.safety.effects);
-        apply_hud_layout(hud, &cfg.hud);
+        apply_hud_layout(hud, &cfg.hud, false);
         hud.set_hk_clicker(
             format_hotkey(
                 cfg.hotkeys.clicker_toggle.vk,
@@ -504,15 +524,13 @@ pub(crate) fn sync_update_ui(ui: &MainWindow, st: &UiState) {
             .unwrap_or("")
             .into(),
     );
-    ui.set_update_busy(st.update_busy);
+    ui.set_update_busy(st.update_checking || st.update_downloading);
     ui.set_update_confirm_armed(armed);
     ui.set_update_status_text(st.update_status.as_str().into());
-    let btn_label = if st.update_busy {
-        if has_upd {
-            "Downloading...".to_string()
-        } else {
-            "Checking...".to_string()
-        }
+    let btn_label = if st.update_downloading {
+        "Downloading...".to_string()
+    } else if st.update_checking {
+        "Checking...".to_string()
     } else if armed {
         "Confirm update?".to_string()
     } else if let Some(info) = st.update_available.as_ref() {
@@ -600,6 +618,11 @@ pub(crate) fn find_spot_near(spots: &[(i32, i32)], x: i32, y: i32, radius: i32) 
 }
 
 pub(crate) fn start_pick(u: &MainWindow, e: &Engine, s: &mut UiState, mode: PickMode) {
+    // A running clicker, macro, or color watcher injects input that the picker
+    // would read as real user clicks; stop everything before picking.
+    e.stop_all();
+    // Every picker also cancels key capture/rebind so typed keys cannot edit macro steps.
+    crate::callbacks_macro::cancel_capture(s, e);
     s.pick_mode = mode;
     s.pick_armed = false;
     s.pick_r_armed = false;
@@ -722,7 +745,38 @@ pub(crate) fn end_pick(u: &MainWindow, s: &mut UiState) {
 
 pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     let live = eng.live_stats();
-    let cfg = eng.config.lock().unwrap().clone();
+    // Copy only the fields this 25 ms tick needs instead of cloning all of
+    // AppConfig (which holds several Strings and Vecs) on every tick.
+    let (
+        clicker_eff,
+        clicker_button,
+        clicker_target_mode,
+        clicker_fixed_x,
+        clicker_fixed_y,
+        multi_len,
+        hk_click_bind,
+        hk_play_bind,
+        hk_rec_bind,
+        click_block,
+        hud_cfg,
+    ) = {
+        let c = eng.config.lock().unwrap();
+        let block = clicker_start_block_reason(&c);
+        let hud = if st.hud.is_some() { Some(c.hud) } else { None };
+        (
+            c.clicker.effective_cps(),
+            c.clicker.button,
+            c.clicker.target_mode,
+            c.clicker.fixed_x,
+            c.clicker.fixed_y,
+            c.clicker.multi_points.len(),
+            c.hotkeys.clicker_toggle,
+            c.hotkeys.macro_play,
+            c.hotkeys.macro_record,
+            block,
+            hud,
+        )
+    };
     let prev = st.last_live_state.replace(live.state);
     if prev != live.state {
         match (prev, live.state) {
@@ -767,24 +821,18 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     ui.set_clicker_footer_top(top_stats.into());
 
     // Clicker footer: live status, or the exact reason Start is disabled.
-    let cl = &cfg.clicker;
-    let eff = cl.effective_cps();
-    let tgt_name = match cl.target_mode {
-        2 => format!("{} spots", cl.multi_points.len()),
-        1 => format!("One spot ({}, {})", cl.fixed_x, cl.fixed_y),
+    let tgt_name = match clicker_target_mode {
+        2 => format!("{multi_len} spots"),
+        1 => format!("One spot ({clicker_fixed_x}, {clicker_fixed_y})"),
         _ => "At mouse".to_string(),
     };
     let details = format!(
         "{} click · {}/s · {}",
-        ["Left", "Right", "Middle"][cl.button.min(2) as usize],
-        format_cps_value(eff),
+        ["Left", "Right", "Middle"][(clicker_button as usize).min(2)],
+        format_cps_value(clicker_eff),
         tgt_name
     );
-    let click_block = clicker_start_block_reason(&cfg);
-    let hk_clicker = format_hotkey(
-        cfg.hotkeys.clicker_toggle.vk,
-        cfg.hotkeys.clicker_toggle.modifiers,
-    );
+    let hk_clicker = format_hotkey(hk_click_bind.vk, hk_click_bind.modifiers);
     let click_sub = if live.state == STATE_COUNTDOWN && live.countdown_is_macro {
         format!("Macro starts in {} s", live.countdown_sec)
     } else {
@@ -815,11 +863,8 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     ui.set_macro_play_label(if play { "Stop" } else { "Play" }.into());
 
     // Macro footer: live playback/recording status. Base text comes from sync_all.
-    let hk_play = format_hotkey(cfg.hotkeys.macro_play.vk, cfg.hotkeys.macro_play.modifiers);
-    let hk_record = format_hotkey(
-        cfg.hotkeys.macro_record.vk,
-        cfg.hotkeys.macro_record.modifiers,
-    );
+    let hk_play = format_hotkey(hk_play_bind.vk, hk_play_bind.modifiers);
+    let hk_record = format_hotkey(hk_rec_bind.vk, hk_rec_bind.modifiers);
     if macro_counting {
         ui.set_macro_footer_top(format!("Starting in {} s", live.countdown_sec).into());
         ui.set_macro_footer_sub(format!("Press {} to cancel", hk_play).into());
@@ -843,8 +888,7 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
         ui.set_macro_footer_sub(format!("Press {} to stop", hk_play).into());
     }
 
-    if let Some(hud) = st.hud.as_ref() {
-        let hud_cfg = eng.config.lock().unwrap().hud;
+    if let (Some(hud), Some(hud_cfg)) = (st.hud.as_ref(), hud_cfg) {
         let kind = match live.state {
             STATE_CLICKING | STATE_PLAYING | STATE_BURST => 1,
             STATE_RECORDING => 2,
@@ -876,10 +920,24 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     }
 }
 
-pub(crate) fn apply_hud_layout(hud: &FloatingBarWindow, cfg: &types::HudConfig) {
+pub(crate) fn apply_hud_layout(hud: &FloatingBarWindow, cfg: &types::HudConfig, force: bool) {
     let w = cfg.bar_width();
+    let show_metrics = cfg.show_clicks || cfg.show_cps;
+    // Re-applying size + DWM rounding on every sync_all is expensive and the
+    // layout only changes when a HUD widget toggles or on first creation.
+    let changed = force
+        || (hud.get_bar_width() - w).abs() > 0.01
+        || hud.get_show_status() != cfg.show_status
+        || hud.get_show_metrics() != show_metrics
+        || hud.get_show_clicker_btn() != cfg.show_clicker_btn
+        || hud.get_show_play_btn() != cfg.show_play_btn
+        || hud.get_show_rec_btn() != cfg.show_rec_btn
+        || hud.get_show_open_btn() != cfg.show_open_btn;
+    if !changed {
+        return;
+    }
     hud.set_show_status(cfg.show_status);
-    hud.set_show_metrics(cfg.show_clicks || cfg.show_cps);
+    hud.set_show_metrics(show_metrics);
     hud.set_show_clicker_btn(cfg.show_clicker_btn);
     hud.set_show_play_btn(cfg.show_play_btn);
     hud.set_show_rec_btn(cfg.show_rec_btn);
@@ -905,8 +963,12 @@ pub(crate) fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st:
                         m.invoke_toggle_macro_play();
                     }
                 });
-                let e2 = eng.clone();
-                hud.on_toggle_record(move || e2.toggle_macro_record());
+                let uw_rec = ui_weak.clone();
+                hud.on_toggle_record(move || {
+                    if let Some(m) = uw_rec.upgrade() {
+                        m.invoke_toggle_macro_record();
+                    }
+                });
                 let uw = ui_weak.clone();
                 hud.on_open_main(move || {
                     sfx::play(sfx::Sound::Tap);
@@ -959,7 +1021,7 @@ pub(crate) fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st:
                     (c.hud, c.safety.effects)
                 };
                 hud.global::<Fx>().set_on(fx_on);
-                apply_hud_layout(&hud, &hud_cfg);
+                apply_hud_layout(&hud, &hud_cfg, true);
                 let init_x = if hud_cfg.pos_x >= 0 {
                     hud_cfg.pos_x
                 } else {
@@ -981,7 +1043,7 @@ pub(crate) fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st:
                 (c.hud, c.safety.effects)
             };
             h.global::<Fx>().set_on(fx_on);
-            apply_hud_layout(h, &hud_cfg);
+            apply_hud_layout(h, &hud_cfg, true);
             let _ = h.show();
             apply_rounded_corners_to_own_windows();
         }

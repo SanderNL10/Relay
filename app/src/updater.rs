@@ -100,10 +100,15 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry(ChangeKind::New, "Smooth Speed Test is back", "Runs a quick check of your CPU, Windows timer, and current load. It finds the fastest click speed your PC can hold without stutter, then applies it in one click."),
+            entry(ChangeKind::Improved, "Faster and lighter", "Less CPU use while clicking and waiting, faster macro editing, and smoother screen picking."),
+            entry(ChangeKind::Fixed, "Picking and hotkeys", "The frozen screen picker no longer misses fast clicks. Hotkeys no longer stay stuck after you cancel a key capture."),
+            entry(ChangeKind::Fixed, "Safer macros and updates", "Settings and saved macros are written safely, macros with an invalid speed load again, and updates always verify the SHA-256 checksum."),
         ],
         advanced: vec![
-            entry(ChangeKind::New, "Live CPU speed probe", "Measures live CPU load, 1 ms sleep wake latency, and click-path cost, then verifies paced tiers before it recommends a smooth ceiling from 15 to 300 clicks/s. The check stops cleanly on app shutdown."),
+            entry(ChangeKind::Fixed, "Input engine", "Macro keys set the extended-key flag for arrows, Ins, Del, Home, End, PgUp, PgDn, RCtrl, RAlt and Win. Background-window mode applies modifiers, text and scroll to the target window. The corner failsafe works during long waits and holds."),
+            entry(ChangeKind::Improved, "Lower CPU overhead", "Interruptible waits no longer spin the last 3 ms of every sleep. The overlay caches its surface, fonts and vignette. Auto-select reuses its flood-fill memory. Fallback image matching scans the frame once instead of up to seven times."),
+            entry(ChangeKind::Improved, "UI hot paths", "Removed a dead per-keystroke disk write, cached the color template preview, replaced JSON macro signatures with a hash, and stopped cloning the config every 25 ms."),
+            entry(ChangeKind::Fixed, "Reliability", "Atomic config and macro saves with backup fallback, reserved device names and Unicode case handled, update busy state split between check and download, tray menu dismisses reliably, and the updater handles Unicode paths and refuses updates without a SHA-256 hash."),
         ],
     }
 }
@@ -617,19 +622,23 @@ pub fn check_latest_release() -> Result<Option<ReleaseInfo>, String> {
     if !is_allowed_download_url(&picked.download_url) {
         return Err("Blocked unexpected download URL".to_string());
     }
+    // Never advertise an update that the installer would refuse to apply.
+    let Some(sha256) = sha256 else {
+        return Err(format!("Release {tag} has no SHA-256 checksum"));
+    };
 
     let changelog = parse_release_changelog(&tag, body);
     Ok(Some(ReleaseInfo {
         tag,
         download_url: picked.download_url,
-        sha256,
+        sha256: Some(sha256),
         changelog,
     }))
 }
 
 /// Downloads the matching Relay executable from the official GitHub Release, reporting
-/// progress, verifies PE magic bytes and SHA-256 (when provided), and writes it beside
-/// the running binary as a staged `.exe.new` file.
+/// progress, requires a SHA-256 checksum, verifies PE magic bytes and the hash, and
+/// writes the file beside the running binary as a staged `.exe.new` file.
 pub fn download_and_stage_update<F>(
     info: &ReleaseInfo,
     mut on_progress: F,
@@ -640,6 +649,10 @@ where
     if !is_allowed_download_url(&info.download_url) {
         return Err("Blocked unexpected download URL".to_string());
     }
+    let expected = info
+        .sha256
+        .as_deref()
+        .ok_or_else(|| "Update has no SHA-256 checksum".to_string())?;
     let bytes =
         https_get_with_progress(&info.download_url, None, MAX_DOWNLOAD_BYTES, |dl, tot| {
             on_progress(dl, tot);
@@ -647,11 +660,9 @@ where
     if bytes.len() < 64 * 1024 || &bytes[0..2] != b"MZ" {
         return Err("Downloaded file is not a valid Windows executable".to_string());
     }
-    if let Some(expected) = info.sha256.as_deref() {
-        let actual = sha256_hex(&bytes)?;
-        if !actual.eq_ignore_ascii_case(expected) {
-            return Err("SHA-256 verification failed — update aborted".to_string());
-        }
+    let actual = sha256_hex(&bytes)?;
+    if !actual.eq_ignore_ascii_case(expected) {
+        return Err("SHA-256 verification failed — update aborted".to_string());
     }
     let exe_path = std::env::current_exe().map_err(|_| "Could not locate Relay.exe".to_string())?;
     let staged = exe_path.with_extension("exe.new");
@@ -662,12 +673,15 @@ where
 /// Spawns a hidden one-shot batch helper that waits for this PID to exit, atomically swaps
 /// `Relay.exe.new` over `Relay.exe`, relaunches Relay, and deletes itself.
 pub fn apply_staged_update_and_relaunch(staged: &Path) -> Result<(), String> {
+    if !staged.is_file() {
+        return Err("Staged update file is missing".to_string());
+    }
     let exe_path = std::env::current_exe().map_err(|_| "Could not locate Relay.exe".to_string())?;
     let pid = std::process::id();
     let script_path = std::env::temp_dir().join(format!("relay_update_{pid}.cmd"));
-    let staged_str = staged.to_string_lossy();
-    let exe_str = exe_path.to_string_lossy();
 
+    // Paths travel through the Unicode environment so spaces, '%', and non-ASCII
+    // characters in the install folder are not mangled by the batch parser.
     let script = format!(
         "@echo off\r\n\
          setlocal\r\n\
@@ -677,17 +691,22 @@ pub fn apply_staged_update_and_relaunch(staged: &Path) -> Result<(), String> {
            ping -n 1 -w 250 127.0.0.1 >nul\r\n\
            goto wait\r\n\
          )\r\n\
-         move /Y \"{staged_str}\" \"{exe_str}\" >nul\r\n\
-         if exist \"{exe_str}\" start \"\" \"{exe_str}\"\r\n\
+         move /Y \"%RELAY_STAGED%\" \"%RELAY_EXE%\" >nul\r\n\
+         if exist \"%RELAY_EXE%\" start \"\" \"%RELAY_EXE%\"\r\n\
          del \"%~f0\" >nul 2>&1\r\n"
     );
     fs::write(&script_path, script).map_err(|e| format!("Could not write updater script: {e}"))?;
 
     std::process::Command::new("cmd.exe")
         .args(["/C", &script_path.to_string_lossy()])
+        .env("RELAY_STAGED", staged)
+        .env("RELAY_EXE", &exe_path)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map_err(|e| format!("Could not launch updater helper: {e}"))?;
+        .map_err(|e| {
+            let _ = fs::remove_file(&script_path);
+            format!("Could not launch updater helper: {e}")
+        })?;
     Ok(())
 }
 
@@ -804,6 +823,20 @@ mod tests {
             h,
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn update_without_sha256_is_refused() {
+        let info = ReleaseInfo {
+            tag: "v9.9.9".to_string(),
+            download_url:
+                "https://github.com/SanderNL10/Relay/releases/download/v9.9.9/Relay.exe".to_string(),
+            sha256: None,
+            changelog: current_version_changelog(),
+        };
+        let err =
+            download_and_stage_update(&info, |_, _| {}).expect_err("missing hash must be refused");
+        assert_eq!(err, "Update has no SHA-256 checksum");
     }
 
     #[test]

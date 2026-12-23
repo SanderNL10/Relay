@@ -268,39 +268,42 @@ export component MacInput inherits Rectangle {
     border-color: ti.has-focus ? #FFFFFF : (Fx.on && hover-ta.has-hover) ? #FFFFFF32 : #FFFFFF16;
     animate background, border-color { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
+    // TouchArea is the parent of the placeholder and TextInput so has-hover covers the whole field.
     hover-ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
         mouse-cursor: MouseCursor.text;
         clicked => { ti.focus(); }
-    }
 
-    if root.text == "" && !ti.has-focus : Text {
-        x: (Fx.on && hover-ta.has-hover) ? 10px : 8px;
-        width: parent.width - 18px;
-        height: parent.height;
-        text: root.placeholder;
-        font-family: root.mono ? "Cascadia Mono" : "";
-        font-size: 13px;
-        font-weight: 600;
-        color: Mac.label-ter;
-        vertical-alignment: center;
-        overflow: elide;
-        animate x { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    }
+        if root.text == "" && !ti.has-focus : Text {
+            x: (Fx.on && hover-ta.has-hover) ? 10px : 8px;
+            width: parent.width - 18px;
+            height: parent.height;
+            text: root.placeholder;
+            font-family: root.mono ? "Cascadia Mono" : "";
+            font-size: 13px;
+            font-weight: 600;
+            color: Mac.label-ter;
+            vertical-alignment: center;
+            overflow: elide;
+            animate x { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        }
 
-    ti := TextInput {
-        x: (Fx.on && ti.has-focus) ? 10px : 8px;
-        width: parent.width - 18px;
-        height: parent.height;
-        text <=> root.text;
-        font-family: root.mono ? "Cascadia Mono" : "";
-        font-size: 13px;
-        font-weight: 600;
-        color: #FFFFFF;
-        vertical-alignment: center;
-        single-line: true;
-        animate x { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        edited => { root.edited(self.text); }
-        accepted => { root.accepted(self.text); }
+        ti := TextInput {
+            x: (Fx.on && ti.has-focus) ? 10px : 8px;
+            width: parent.width - 18px;
+            height: parent.height;
+            text <=> root.text;
+            font-family: root.mono ? "Cascadia Mono" : "";
+            font-size: 13px;
+            font-weight: 600;
+            color: #FFFFFF;
+            vertical-alignment: center;
+            single-line: true;
+            animate x { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(self.text); }
+        }
     }
 }
 

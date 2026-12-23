@@ -85,9 +85,11 @@ pub(crate) struct UiState {
     pub(crate) color_drag_cur: Option<(i32, i32)>,
     pub(crate) color_hover_pt: Option<(i32, i32)>,
     pub(crate) color_hover_rect: Option<(i32, i32, i32, i32)>,
+    pub(crate) preview_tmpl: RefCell<Option<Arc<color_scan::ImageTemplate>>>,
     pub(crate) hud: Option<FloatingBarWindow>,
     pub(crate) update_available: Option<ReleaseInfo>,
-    pub(crate) update_busy: bool,
+    pub(crate) update_checking: bool,
+    pub(crate) update_downloading: bool,
     pub(crate) update_confirm_until: Option<Instant>,
     pub(crate) update_status: String,
     pub(crate) update_tx: Sender<UpdateEvent>,
@@ -137,9 +139,11 @@ impl UiState {
             color_drag_cur: None,
             color_hover_pt: None,
             color_hover_rect: None,
+            preview_tmpl: RefCell::new(None),
             hud: None,
             update_available: None,
-            update_busy: false,
+            update_checking: false,
+            update_downloading: false,
             update_confirm_until: None,
             update_status: "You're up to date".to_string(),
             update_tx,
@@ -220,7 +224,7 @@ fn main() {
     if notify_updates_on_start {
         let tx = state.borrow().update_tx.clone();
         let _ = std::thread::Builder::new()
-            .stack_size(64 * 1024)
+            .stack_size(256 * 1024)
             .spawn(move || {
                 let res = updater::check_latest_release();
                 let _ = tx.send(UpdateEvent::CheckDone {

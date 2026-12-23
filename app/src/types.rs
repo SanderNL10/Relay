@@ -144,12 +144,26 @@ impl Default for MacroStep {
     }
 }
 
+/// Older builds could save `NaN` speeds, which serde_json writes as `null`.
+/// Treat null or any non-finite value as 1.0 so those macros load again.
+fn deserialize_speed_multiplier<'de, D>(deserializer: D) -> Result<f64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<f64>::deserialize(deserializer)?;
+    Ok(match value {
+        Some(v) if v.is_finite() => v,
+        _ => 1.0,
+    })
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MacroPlayback {
     pub repeat_mode: u8, // 0=Until stopped, 1=Loop times, 2=Timed (s)
     pub loop_count: u32,
     pub duration_sec: u32,
+    #[serde(deserialize_with = "deserialize_speed_multiplier")]
     pub speed_multiplier: f64,
     pub default_step_delay_ms: u32,
     pub default_key_hold_ms: u32,
@@ -281,7 +295,7 @@ pub struct ColorConfig {
     pub target_r: u8,
     pub target_g: u8,
     pub target_b: u8,
-    /// 0 = Exact (0), 1 = Close (18), 2 = Loose (42)
+    /// 0 = Exact (10), 1 = Close (26), 2 = Loose (48)
     pub tolerance_preset: u8,
     /// Watch spot mode: 0 = Matches (appears), 1 = Changes (disappears)
     pub watch_when: u8,
@@ -560,7 +574,11 @@ pub fn format_hotkey(vk: u32, mods: u32) -> String {
 
 pub fn compute_macro_cycle_ms(doc: &MacroDoc) -> (u32, Vec<(u8, f32)>) {
     let pb = &doc.playback;
-    let speed = pb.speed_multiplier.clamp(0.1, 10.0);
+    let speed = if pb.speed_multiplier.is_finite() {
+        pb.speed_multiplier.clamp(0.1, 10.0)
+    } else {
+        1.0
+    };
     let mut total_ms: f64 = 0.0;
     let mut segs: Vec<(u8, f32)> = Vec::new(); // 0=hold, 1=gap, 2=loop
 
@@ -626,4 +644,28 @@ pub fn compute_macro_cycle_ms(doc: &MacroDoc) -> (u32, Vec<(u8, f32)>) {
         }
     }
     (total_ms.round() as u32, segs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn null_or_missing_speed_multiplier_defaults_to_one() {
+        let doc: MacroDoc =
+            serde_json::from_str(r#"{"playback":{"speed_multiplier":null}}"#).unwrap();
+        assert_eq!(doc.playback.speed_multiplier, 1.0);
+        let doc: MacroDoc = serde_json::from_str(r#"{"playback":{}}"#).unwrap();
+        assert_eq!(doc.playback.speed_multiplier, 1.0);
+        let doc: MacroDoc =
+            serde_json::from_str(r#"{"playback":{"speed_multiplier":2.5}}"#).unwrap();
+        assert_eq!(doc.playback.speed_multiplier, 2.5);
+        let mut d = MacroDoc::default();
+        d.playback.speed_multiplier = f64::NAN;
+        let mut step = MacroStep::default();
+        step.hold_ms = 100;
+        d.steps.push(step);
+        let (cycle, _) = compute_macro_cycle_ms(&d);
+        assert!(cycle > 0, "NaN speed must not zero out macro timing");
+    }
 }

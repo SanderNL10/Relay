@@ -1,3 +1,4 @@
+use crate::callbacks_macro::cancel_capture;
 use crate::types::{format_cps_value, format_interval_ms, MAX_CPS, MIN_CPS};
 use crate::*;
 
@@ -189,7 +190,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         ui.on_set_fixed_x(move |s| {
             if let Ok(v) = s.trim().parse::<i32>() {
                 let mut c = e.config.lock().unwrap();
-                c.clicker.fixed_x = v;
+                c.clicker.fixed_x = v.clamp(-100_000, 100_000);
                 storage::save_config(&c);
             }
         });
@@ -199,7 +200,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         ui.on_set_fixed_y(move |s| {
             if let Ok(v) = s.trim().parse::<i32>() {
                 let mut c = e.config.lock().unwrap();
-                c.clicker.fixed_y = v;
+                c.clicker.fixed_y = v.clamp(-100_000, 100_000);
                 storage::save_config(&c);
             }
         });
@@ -212,6 +213,8 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
             sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
+                cancel_capture(&mut s, &e);
+                e.stop_all();
                 start_pick(&u, &e, &mut s, PickMode::FixedClick);
             }
         });
@@ -224,6 +227,8 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
             sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
+                cancel_capture(&mut s, &e);
+                e.stop_all();
                 start_pick(&u, &e, &mut s, PickMode::MultiClick);
             }
         });

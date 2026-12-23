@@ -1,3 +1,4 @@
+use crate::callbacks_macro::cancel_capture;
 use crate::*;
 
 pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
@@ -7,11 +8,13 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let st = state.clone();
         ui.on_capture_color_image(move || {
             sfx::play(sfx::Sound::Tap);
+            e.stop_all();
             if let Some(u) = uw.upgrade() {
                 u.set_color_macro_menu_open(false);
                 // Hide Relay & HUD first, then let winit/DWM pump for 120ms before freezing the screen.
                 {
                     let mut s = st.borrow_mut();
+                    cancel_capture(&mut s, &e);
                     s.pick_mode = PickMode::None;
                     s.pick_armed = false;
                     s.pick_r_armed = false;
@@ -82,6 +85,8 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
                 u.set_color_macro_menu_open(false);
+                cancel_capture(&mut s, &e);
+                e.stop_all();
                 start_pick(&u, &e, &mut s, PickMode::ColorArea);
             }
         });
@@ -130,7 +135,9 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             };
             let opening = !u.get_color_macro_menu_open();
             if opening {
-                st.borrow_mut().refresh_saved_macros();
+                if st.borrow().saved_macros.is_empty() {
+                    st.borrow_mut().refresh_saved_macros();
+                }
                 let (kind, target_name) = {
                     let c = e.config.lock().unwrap();
                     (c.color.macro_target_kind, c.color.macro_target_name.clone())
@@ -178,9 +185,9 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let st = state.clone();
         ui.on_browse_color_macro(move || {
             sfx::play(sfx::Sound::Tap);
-            e.suppress_hotkeys.store(true, Ordering::SeqCst);
+            let prev_suppress = e.suppress_hotkeys.swap(true, Ordering::SeqCst);
             let picked = win_app::open_macro_dialog();
-            e.suppress_hotkeys.store(false, Ordering::SeqCst);
+            e.suppress_hotkeys.store(prev_suppress, Ordering::SeqCst);
             let Some(path) = picked else {
                 return;
             };
@@ -262,11 +269,10 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 e.stop_all();
                 return;
             }
-            let (color_cfg, current_doc, has_tmpl) = {
+            let (color_cfg, has_tmpl) = {
                 let c = e.config.lock().unwrap();
-                let d = e.macro_doc.lock().unwrap().clone();
                 let t = e.color_template.lock().unwrap();
-                (c.color.clone(), d, t.is_some())
+                (c.color.clone(), t.is_some())
             };
             if !has_tmpl {
                 if let Some(u) = uw.upgrade() {
@@ -281,9 +287,22 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 return;
             }
             if color_cfg.action == 1 {
-                let valid = Engine::resolve_color_macro(&color_cfg, &current_doc)
-                    .map(|d| d.steps.iter().any(|s| s.enabled))
-                    .unwrap_or(false);
+                let valid = match color_cfg.macro_target_kind {
+                    0 => e
+                        .macro_doc
+                        .lock()
+                        .unwrap()
+                        .steps
+                        .iter()
+                        .any(|s| s.enabled),
+                    1 | 2 => {
+                        let empty = crate::types::MacroDoc::default();
+                        Engine::resolve_color_macro(&color_cfg, &empty)
+                            .map(|d| d.steps.iter().any(|s| s.enabled))
+                            .unwrap_or(false)
+                    }
+                    _ => false,
+                };
                 if !valid {
                     if let Some(u) = uw.upgrade() {
                         let msg = if color_cfg.macro_target_kind == 0 {

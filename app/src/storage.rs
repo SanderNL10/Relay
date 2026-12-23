@@ -23,6 +23,48 @@ pub fn data_dir() -> PathBuf {
     dir
 }
 
+/// Windows device names cannot be used as file stems: `macros\NUL.json` writes
+/// to the NUL device and never appears as a file.
+fn is_reserved_device_name(name: &str) -> bool {
+    let upper = name.trim_end_matches([' ', '.']).to_ascii_uppercase();
+    let prefix3 = upper.get(..3);
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    match prefix3 {
+        Some("COM" | "LPT") => {
+            let rest = &upper[3..];
+            rest.len() == 1 && matches!(rest.as_bytes()[0], b'1'..=b'9')
+        }
+        _ => false,
+    }
+}
+
+/// Writes bytes to a sibling temp file, then renames it over `path` so a crash
+/// or power loss mid-write never leaves a truncated file behind.
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("relay");
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = parent.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
+    let result = (|| -> std::io::Result<()> {
+        fs::write(&tmp, bytes)?;
+        fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
 pub fn sanitize_name(name: &str) -> String {
     let clean: String = name
         .chars()
@@ -32,6 +74,8 @@ pub fn sanitize_name(name: &str) -> String {
     let trimmed = clean.trim();
     if trimmed.is_empty() {
         "Untitled".to_string()
+    } else if is_reserved_device_name(trimmed) {
+        format!("{trimmed}_")
     } else {
         trimmed.to_string()
     }
@@ -39,7 +83,11 @@ pub fn sanitize_name(name: &str) -> String {
 
 pub fn unique_macro_name(base: &str, existing: &[String]) -> String {
     let clean = sanitize_name(base);
-    let taken = |cand: &str| existing.iter().any(|e| e.eq_ignore_ascii_case(cand));
+    // NTFS is case-insensitive for Unicode, so "ä" and "Ä" are the same file.
+    let taken = |cand: &str| {
+        let lower = cand.to_lowercase();
+        existing.iter().any(|e| e.to_lowercase() == lower)
+    };
     if !taken(&clean) {
         return clean;
     }
@@ -59,7 +107,7 @@ pub fn export_macro_to_path(path: &Path, doc: &MacroDoc) -> Result<(), String> {
     };
     let json = serde_json::to_string_pretty(&payload)
         .map_err(|e| format!("Failed to encode macro: {e}"))?;
-    fs::write(path, json).map_err(|e| format!("Couldn't save file: {e}"))
+    write_atomic(path, json.as_bytes()).map_err(|e| format!("Couldn't save file: {e}"))
 }
 
 pub fn import_macro_from_path(path: &Path) -> Result<MacroDoc, String> {
@@ -88,7 +136,7 @@ pub fn import_macro_from_path(path: &Path) -> Result<MacroDoc, String> {
             );
         }
     }
-    let mut doc = parse_macro_json(&raw)
+    let mut doc = parse_macro_value(val)
         .ok_or_else(|| "Couldn't read that file — pick a Relay macro .json file.".to_string())?;
     if doc.steps.is_empty() {
         return Err("That macro has no steps.".to_string());
@@ -122,7 +170,9 @@ pub fn import_macro_from_path(path: &Path) -> Result<MacroDoc, String> {
 
     for step in &mut doc.steps {
         step.step_type = step.step_type.min(4);
-        step.button = step.button.min(4);
+        step.button = step.button.min(2);
+        step.vk_code = step.vk_code.min(0xFF);
+        step.modifiers &= 0x7;
         if step.step_type == 0 {
             step.delay_ms = step.delay_ms.clamp(1, 60_000);
             step.max_delay_ms = if step.max_delay_ms > step.delay_ms {
@@ -143,17 +193,30 @@ pub fn import_macro_from_path(path: &Path) -> Result<MacroDoc, String> {
 }
 
 pub fn load_config() -> AppConfig {
-    let path = data_dir().join("config_rs.json");
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    load_config_from_dir(&data_dir())
+}
+
+fn load_config_from_dir(dir: &Path) -> AppConfig {
+    for name in ["config_rs.json", "config_rs.json.bak"] {
+        let path = dir.join(name);
+        if let Some(cfg) = fs::read_to_string(path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<AppConfig>(&s).ok())
+        {
+            return cfg;
+        }
+    }
+    AppConfig::default()
 }
 
 pub fn save_config(cfg: &AppConfig) {
-    let path = data_dir().join("config_rs.json");
+    let dir = data_dir();
     if let Ok(json) = serde_json::to_string_pretty(cfg) {
-        let _ = fs::write(path, json);
+        let bytes = json.as_bytes();
+        if write_atomic(&dir.join("config_rs.json"), bytes).is_ok() {
+            // Keep a last-known-good copy in case the main file is later damaged.
+            let _ = write_atomic(&dir.join("config_rs.json.bak"), bytes);
+        }
     }
 }
 
@@ -161,6 +224,10 @@ pub fn save_config(cfg: &AppConfig) {
 /// (which used `"type"`, `"delayMs"`, `"vkCode"`, `"scrollDelta"`).
 pub fn parse_macro_json(raw: &str) -> Option<MacroDoc> {
     let val: serde_json::Value = serde_json::from_str(raw).ok()?;
+    parse_macro_value(val)
+}
+
+fn parse_macro_value(val: serde_json::Value) -> Option<MacroDoc> {
     let is_legacy = val
         .get("steps")
         .and_then(|s| s.as_array())
@@ -180,16 +247,18 @@ pub fn parse_macro_json(raw: &str) -> Option<MacroDoc> {
     if let Some(arr) = val.get("steps").and_then(|s| s.as_array()) {
         for item in arr {
             let t = item.get("type").and_then(|v| v.as_u64()).unwrap_or(99);
-            let delay_ms = item.get("delayMs").and_then(|v| v.as_u64()).unwrap_or(50) as u32;
-            let x = item.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let y = item.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let button = item.get("button").and_then(|v| v.as_u64()).unwrap_or(0) as u8;
-            let scroll = item
-                .get("scrollDelta")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(0) as i32;
-            let vk = item.get("vkCode").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-            let mods = item.get("modifiers").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let clamp_i32 = |v: i64| v.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+            let delay_ms = item
+                .get("delayMs")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(50)
+                .min(60_000) as u32;
+            let x = clamp_i32(item.get("x").and_then(|v| v.as_i64()).unwrap_or(0));
+            let y = clamp_i32(item.get("y").and_then(|v| v.as_i64()).unwrap_or(0));
+            let button = item.get("button").and_then(|v| v.as_u64()).unwrap_or(0).min(2) as u8;
+            let scroll = clamp_i32(item.get("scrollDelta").and_then(|v| v.as_i64()).unwrap_or(0));
+            let vk = item.get("vkCode").and_then(|v| v.as_u64()).unwrap_or(0).min(0xFF) as u32;
+            let mods = (item.get("modifiers").and_then(|v| v.as_u64()).unwrap_or(0) as u32) & 0x7;
             let text = item
                 .get("text")
                 .and_then(|v| v.as_str())
@@ -259,23 +328,17 @@ pub fn parse_macro_json(raw: &str) -> Option<MacroDoc> {
     Some(doc)
 }
 
-pub fn save_last_macro(doc: &MacroDoc) {
-    let path = data_dir().join("last_macro_rs.json");
-    if let Ok(json) = serde_json::to_string_pretty(doc) {
-        let _ = fs::write(path, json);
-    }
-}
-
-pub fn save_named_macro(name: &str, doc: &MacroDoc) -> String {
+pub fn try_save_named_macro(name: &str, doc: &MacroDoc) -> Result<String, String> {
     let safe = sanitize_name(name);
     let dir = data_dir().join("macros");
-    let _ = fs::create_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|e| format!("Couldn't create macro folder: {e}"))?;
     let mut copy = doc.clone();
     copy.name = safe.clone();
-    if let Ok(json) = serde_json::to_string_pretty(&copy) {
-        let _ = fs::write(dir.join(format!("{safe}.json")), json);
-    }
-    safe
+    let json = serde_json::to_string_pretty(&copy)
+        .map_err(|e| format!("Failed to encode macro: {e}"))?;
+    write_atomic(&dir.join(format!("{safe}.json")), json.as_bytes())
+        .map_err(|e| format!("Couldn't save \"{safe}\": {e}"))?;
+    Ok(safe)
 }
 
 pub fn load_named_macro(name: &str) -> Option<MacroDoc> {
@@ -362,6 +425,35 @@ mod tests {
         assert_eq!(parsed.hud, cfg.hud);
         assert_eq!(parsed.hud.pos_x, 480);
         assert_eq!(parsed.hud.pos_y, 64);
+    }
+
+    #[test]
+    fn reserved_device_names_and_unicode_case_are_handled() {
+        assert_eq!(sanitize_name("CON"), "CON_");
+        assert_eq!(sanitize_name("nul"), "nul_");
+        assert_eq!(sanitize_name("com1"), "com1_");
+        assert_eq!(sanitize_name("LPT9"), "LPT9_");
+        assert_eq!(sanitize_name("Console"), "Console");
+        assert_eq!(sanitize_name("COM10"), "COM10");
+        let existing = vec!["Ä".to_string()];
+        assert_ne!(unique_macro_name("ä", &existing), "ä");
+    }
+
+    #[test]
+    fn load_config_falls_back_to_backup_when_primary_is_corrupt() {
+        let dir = std::env::temp_dir().join(format!("relay-cfg-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        fs::write(dir.join("config_rs.json"), "{broken").unwrap();
+        let mut good = AppConfig::default();
+        good.clicker.cps = 42.0;
+        fs::write(
+            dir.join("config_rs.json.bak"),
+            serde_json::to_string(&good).unwrap(),
+        )
+        .unwrap();
+        let loaded = load_config_from_dir(&dir);
+        assert_eq!(loaded.clicker.cps, 42.0);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

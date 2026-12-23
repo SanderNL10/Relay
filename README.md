@@ -39,7 +39,7 @@ On SourceForge, the main **Download** button gives the x64 file. ARM64 users: op
 
 Relay ships as one portable Rust executable for Windows 10 and 11 (x64, plus a native ARM64 build for Windows 11 on ARM). Click at high speed, record keyboard and mouse macros with real hold times, or freeze your screen to pick any button, popup, or object. Relay cuts it out from the background, then finds and clicks it or runs a macro whenever it appears.
 
-- **One portable file (~14.7 MB x64):** Run it from any folder or USB drive. Nothing installs, nothing lingers after you close it.
+- **One portable file (~14.9 MB x64):** Run it from any folder or USB drive. Nothing installs, nothing lingers after you close it.
 - **Zero telemetry or ads:** No accounts, no tracking, no bundled offers. Only optional `SHA-256`-verified update checks against GitHub Releases.
 - **Built for real tasks:** Fast enough for gaming, UI testing, and repetitive Windows desktop workflows.
 

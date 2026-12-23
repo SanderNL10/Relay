@@ -1,14 +1,13 @@
 use crate::clicker_engine::{ClickerRuntime, ClickerSettings, StopEvent};
-use crate::storage;
 use crate::types::{
     AppConfig, HotkeyBind, LiveStats, MacroDoc, MacroStep, STATE_BURST, STATE_CLICKING,
     STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING, STATE_WATCHING,
 };
 use crate::win32_input::{
-    current_modifiers, get_cursor_pos, is_point_in_own_window, is_vk_down, mouse_click, mouse_scroll,
-    move_mouse_abs, post_bg_click, post_bg_key, press_key_combo, sleep_interruptible,
-    system_cpu_times,
-    type_unicode_text, HighResTimerGuard,
+    current_modifiers, get_cursor_pos, in_failsafe_corner, is_point_in_own_window, is_vk_down,
+    mouse_click_checked, mouse_scroll, move_mouse_abs, post_bg_click, post_bg_key_combo,
+    post_bg_scroll, post_bg_text, press_key_combo_checked, sleep_interruptible,
+    sleep_interruptible_checked, system_cpu_times, type_unicode_text, HighResTimerGuard,
 };
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
@@ -291,13 +290,33 @@ impl Engine {
         self.actual_cps_x10.store(0, Ordering::Relaxed);
         self.countdown_sec.store(0, Ordering::Relaxed);
         self.countdown_is_macro.store(false, Ordering::Relaxed);
+        // Publish the initial state before the thread starts so a fast second
+        // toggle/Start press sees the run and stops it instead of restarting.
+        let initial_state = if settings.start_delay_sec > 0 {
+            self.countdown_sec.store(settings.start_delay_sec, Ordering::Relaxed);
+            STATE_COUNTDOWN
+        } else if settings.is_burst {
+            STATE_BURST
+        } else {
+            STATE_CLICKING
+        };
+        self.state.store(initial_state, Ordering::SeqCst);
+        self.dirty_ui.store(true, Ordering::Relaxed);
 
         let handle = std::thread::Builder::new()
             .stack_size(64 * 1024)
             .spawn(move || {
                 crate::clicker_engine::run_clicker_engine(settings, runtime);
             });
-        *worker_guard = handle.ok();
+        *worker_guard = match handle {
+            Ok(h) => Some(h),
+            Err(_) => {
+                self.state.store(STATE_IDLE, Ordering::SeqCst);
+                self.countdown_sec.store(0, Ordering::Relaxed);
+                self.dirty_ui.store(true, Ordering::Relaxed);
+                None
+            }
+        };
     }
 
     fn start_macro_worker(self: &Arc<Self>, min_delay_sec: u32) {
@@ -311,6 +330,9 @@ impl Engine {
             return;
         }
         self.stop_flag.store(false, Ordering::SeqCst);
+        if let Some(ev) = &self.stop_event {
+            ev.reset();
+        }
         self.countdown_is_macro.store(min_delay_sec > 0, Ordering::Relaxed);
         self.state.store(
             if min_delay_sec > 0 {
@@ -380,6 +402,9 @@ impl Engine {
             return;
         }
         self.stop_flag.store(false, Ordering::SeqCst);
+        if let Some(ev) = &self.stop_event {
+            ev.reset();
+        }
         self.state.store(STATE_RECORDING, Ordering::SeqCst);
         self.dirty_ui.store(true, Ordering::Relaxed);
 
@@ -429,7 +454,6 @@ impl Engine {
                                 continue;
                             }
                             let gap_ms = last_event.elapsed().as_millis() as u32;
-                            last_event = Instant::now();
 
                             let step = if matches!(vk, 0x01 | 0x02 | 0x04) {
                                 let (x, y) = get_cursor_pos();
@@ -437,6 +461,7 @@ impl Engine {
                                 if is_point_in_own_window(x, y) {
                                     continue;
                                 }
+                                last_event = Instant::now();
                                 let btn = match vk {
                                     0x02 => 1,
                                     0x04 => 2,
@@ -453,6 +478,7 @@ impl Engine {
                                     ..Default::default()
                                 }
                             } else {
+                                last_event = Instant::now();
                                 MacroStep {
                                     step_type: 2,
                                     enabled: true,
@@ -481,9 +507,6 @@ impl Engine {
                         }
                     }
                     std::thread::sleep(Duration::from_millis(8));
-                }
-                if let Ok(doc) = eng.macro_doc.lock() {
-                    storage::save_last_macro(&doc);
                 }
                 eng.state.store(STATE_IDLE, Ordering::SeqCst);
                 eng.dirty_ui.store(true, Ordering::Relaxed);
@@ -534,12 +557,13 @@ impl Engine {
     }
 
     fn start_color_worker(self: &Arc<Self>) {
-        let (color_cfg, safety, current_doc, tmpl) = {
+        // Take cheap snapshots first (no nested locks) and skip cloning the loaded
+        // macro unless the watch action actually runs a macro.
+        let (color_cfg, safety) = {
             let c = self.config.lock().unwrap();
-            let d = self.macro_doc.lock().unwrap().clone();
-            let t = self.color_template.lock().unwrap().clone();
-            (c.color.clone(), c.safety.clone(), d, t)
+            (c.color.clone(), c.safety.clone())
         };
+        let tmpl = self.color_template.lock().unwrap().clone();
         let Some(tmpl) = tmpl else {
             return;
         };
@@ -547,6 +571,7 @@ impl Engine {
             return;
         }
         let doc = if color_cfg.action == 1 {
+            let current_doc = self.macro_doc.lock().unwrap().clone();
             let Some(resolved) = Self::resolve_color_macro(&color_cfg, &current_doc) else {
                 return;
             };
@@ -555,7 +580,7 @@ impl Engine {
             }
             resolved
         } else {
-            current_doc
+            MacroDoc::default()
         };
 
         let mut worker_guard = self.worker.lock().unwrap();
@@ -563,6 +588,9 @@ impl Engine {
             return;
         }
         self.stop_flag.store(false, Ordering::SeqCst);
+        if let Some(ev) = &self.stop_event {
+            ev.reset();
+        }
         self.color_hits.store(0, Ordering::Relaxed);
         self.state.store(STATE_WATCHING, Ordering::SeqCst);
         self.dirty_ui.store(true, Ordering::Relaxed);
@@ -635,7 +663,12 @@ impl Engine {
                                 if !sleep_interruptible(15, &eng.stop_flag) {
                                     break;
                                 }
-                                mouse_click(color_cfg.button, 20, &eng.stop_flag);
+                                mouse_click_checked(
+                                    color_cfg.button,
+                                    20,
+                                    &eng.stop_flag,
+                                    safety.corner_flick_failsafe,
+                                );
                             }
                             if color_cfg.stop_after_match {
                                 break;
@@ -761,7 +794,11 @@ pub fn run_macro_loop(
     emit_input: bool,
 ) -> u32 {
     let pb = &doc.playback;
-    let speed = pb.speed_multiplier.clamp(0.1, 10.0);
+    let speed = if pb.speed_multiplier.is_finite() {
+        pb.speed_multiplier.clamp(0.1, 10.0)
+    } else {
+        1.0
+    };
     let start = Instant::now();
     let mut loops_done: u32 = 0;
     let mut rng: u64 = if emit_input {
@@ -826,7 +863,7 @@ pub fn run_macro_loop(
                     let jitter = ((rng % 21) as i64 - 10) * wait as i64 / 100;
                     wait = (wait as i64 + jitter).max(1) as u64;
                 }
-                if !sleep_interruptible(wait, stop) {
+                if !sleep_interruptible_checked(wait, stop, corner_failsafe) {
                     break;
                 }
                 continue;
@@ -868,6 +905,10 @@ pub fn run_macro_loop(
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
+                if corner_failsafe && in_failsafe_corner() {
+                    stop.store(true, Ordering::SeqCst);
+                    break;
+                }
                 if emit_input {
                     match s.step_type {
                         1 => {
@@ -875,27 +916,48 @@ pub fn run_macro_loop(
                                 post_bg_click(hwnd, s.button, s.x, s.y);
                             } else {
                                 move_mouse_abs(s.x, s.y);
-                                mouse_click(s.button, hold_scaled, stop);
+                                mouse_click_checked(s.button, hold_scaled, stop, corner_failsafe);
                             }
                         }
                         2 => {
                             if let Some(hwnd) = bg_hwnd {
-                                post_bg_key(hwnd, s.vk_code);
+                                post_bg_key_combo(hwnd, s.vk_code, s.modifiers);
                             } else {
-                                press_key_combo(s.vk_code, s.modifiers, hold_scaled, stop);
+                                press_key_combo_checked(
+                                    s.vk_code,
+                                    s.modifiers,
+                                    hold_scaled,
+                                    stop,
+                                    corner_failsafe,
+                                );
                             }
                         }
-                        3 => type_unicode_text(&s.text, stop),
-                        4 => mouse_scroll(s.scroll_delta),
+                        3 => {
+                            if let Some(hwnd) = bg_hwnd {
+                                post_bg_text(hwnd, &s.text, stop);
+                            } else {
+                                type_unicode_text(&s.text, stop);
+                            }
+                        }
+                        4 => {
+                            if let Some(hwnd) = bg_hwnd {
+                                let (sx, sy) = get_cursor_pos();
+                                post_bg_scroll(hwnd, s.scroll_delta, sx, sy);
+                            } else {
+                                mouse_scroll(s.scroll_delta);
+                            }
+                        }
                         _ => {}
                     }
-                } else if hold_scaled > 0 && !sleep_interruptible(hold_scaled as u64, stop) {
+                } else if hold_scaled > 0
+                    && !sleep_interruptible_checked(hold_scaled as u64, stop, corner_failsafe)
+                {
                     break;
                 }
 
                 if gap_scaled > 0
                     && (r + 1 < reps || !next_is_delay)
-                    && !sleep_interruptible(gap_scaled, stop)
+                    && !sleep_interruptible_checked(gap_scaled, stop, corner_failsafe)
                 {
                     break;
                 }
@@ -914,7 +976,7 @@ pub fn run_macro_loop(
             let elapsed_loop = loop_start.elapsed().as_millis() as u64;
             let safety_floor = pb.min_safety_delay_ms as u64;
             let wait = loop_gap.max(safety_floor.saturating_sub(elapsed_loop));
-            if wait > 0 && !sleep_interruptible(wait, stop) {
+            if wait > 0 && !sleep_interruptible_checked(wait, stop, corner_failsafe) {
                 break;
             }
         }
