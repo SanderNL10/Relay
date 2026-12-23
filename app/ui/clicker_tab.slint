@@ -3,6 +3,10 @@ import { SectionLabel, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSeg
 import { SubTabPane } from "nav.slint";
 
 export component ClickerTab inherits VerticalLayout {
+    in property <string> bench-btn-label;
+    in property <int> bench-rec-cps;
+    in property <bool> bench-running;
+    in property <string> bench-status-text;
     in-out property <string> burst-count-text;
     in property <int> click-act;
     in property <int> click-btn;
@@ -28,11 +32,13 @@ export component ClickerTab inherits VerticalLayout {
     in property <string> multi-points-label;
     in-out property <string> speed-cap-text;
     in-out property <string> start-delay-text;
+    callback apply-recommended-cps();
     callback clear-multi();
     callback normalize-inputs();
     callback pick-fixed();
     callback pick-multi();
     callback remove-multi(int);
+    callback run-cpu-bench();
     callback set-burst-count(string);
     callback set-click-act(int);
     callback set-click-btn(int);
@@ -137,6 +143,51 @@ export component ClickerTab inherits VerticalLayout {
                                 MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "20"; selected: root.cps-preset == 20; clicked => { root.set-cps-preset(20); } }
                                 MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "50"; selected: root.cps-preset == 50; clicked => { root.set-cps-preset(50); } }
                                 MacBtn { width: 42px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "100"; selected: root.cps-preset == 100; clicked => { root.set-cps-preset(100); } }
+                            }
+                        }
+                        MacDivider {}
+
+                        HorizontalLayout {
+                            height: 48px;
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 8px;
+                            alignment: space-between;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 1px;
+                                Text { text: "Smooth Speed Test"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                                Text { text: root.bench-status-text; font-size: 13px; font-weight: 500; color: Mac.label-sec; overflow: elide; }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: end;
+                                if root.bench-rec-cps > 0 : MacBtn {
+                                    width: 78px; height: 26px; compact: true; mono: true; font-sz: 12px;
+                                    y: (parent.height - self.height) / 2;
+                                    text: "Use " + root.bench-rec-cps + "/s";
+                                    clicked => { root.apply-recommended-cps(); }
+                                }
+                                MacBtn {
+                                    width: 86px; height: 26px; compact: true; font-sz: 12px;
+                                    y: (parent.height - self.height) / 2;
+                                    text: root.bench-btn-label;
+                                    selected: root.bench-running;
+                                    clicked => { root.run-cpu-bench(); }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            padding-bottom: 10px;
+                            spacing: 0px;
+                            Text {
+                                text: "Smooth Speed Test checks your CPU, Windows timer, and current load. It finds the fastest click speed your PC can hold without stutter.";
+                                font-size: 12px;
+                                font-weight: 400;
+                                color: Mac.label-sec;
+                                wrap: word-wrap;
                             }
                         }
                     }

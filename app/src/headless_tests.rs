@@ -102,6 +102,13 @@
         });
 
         let eng = Engine::new(cfg, doc);
+        {
+            let mut b = eng.bench.lock().unwrap();
+            b.done = true;
+            b.recommended_cps = 65.0;
+            b.avg_jitter_ms = 0.54;
+            b.threads = 12;
+        }
         let ui = MainWindow::new().unwrap();
         win.dispatch_event(WindowEvent::ScaleFactorChanged {
             scale_factor: hs as f32,
@@ -440,7 +447,7 @@
             ui.set_clicker_footer_sub("Clicking · Left click · 10.0/s · 2 spots".into());
             ui.set_click_humanize(true);
             ui.set_hud_enabled(true);
-            ui.set_toast_text("Applied recommended 65 CPS".into());
+            ui.set_toast_text("Applied 65 clicks/s".into());
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("mac_04_clicker_running.bmp"), hw, hh, &buf);
 

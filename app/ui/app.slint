@@ -41,6 +41,10 @@ export component MainWindow inherits Window {
     in-out property <string> interval-ms-text: "100";
     in-out property <int> cps-preset: 10;
     in-out property <string> speed-cap-text: "";
+    in-out property <bool> bench-running: false;
+    in-out property <string> bench-btn-label: "Run test";
+    in-out property <string> bench-status-text: "Find your fastest smooth clicks/s";
+    in-out property <int> bench-rec-cps: 0;
     in-out property <int> click-btn: 0;
     in-out property <int> click-act: 0;
     in-out property <int> click-rep-mode: 0;
@@ -112,7 +116,7 @@ export component MainWindow inherits Window {
     in-out property <bool> clear-macro-armed: false;
 
     // Settings & Updates Properties
-    in-out property <string> app-version: "v2.8.0";
+    in-out property <string> app-version: "v2.9.0";
     in-out property <bool> update-notify-enabled: true;
     in-out property <bool> whats-new-after-update: true;
     in-out property <bool> windows-app-registered: true;
@@ -124,10 +128,10 @@ export component MainWindow inherits Window {
     in-out property <string> update-status-text: "No update checked yet";
     in-out property <string> update-btn-label: "Check for updates";
     in-out property <int> changelog-detail-mode: 0; // 0=Simple, 1=Advanced
-    in-out property <string> changelog-heading: "What's new in v2.8.0";
+    in-out property <string> changelog-heading: "What's new in v2.9.0";
     in-out property <[ChangelogItem]> changelog-items: [];
     in-out property <bool> whats-new-open: false;
-    in-out property <string> whats-new-version: "v2.8.0";
+    in-out property <string> whats-new-version: "v2.9.0";
     in-out property <string> hk-clicker: "F6";
     in-out property <string> hk-record: "F7";
     in-out property <string> hk-play: "F8";
@@ -156,6 +160,8 @@ export component MainWindow inherits Window {
     callback window-minimize();
     callback window-close();
     callback toggle-hud();
+    callback run-cpu-bench();
+    callback apply-recommended-cps();
     callback set-cps(string);
     callback set-interval-ms(string);
     callback set-cps-preset(int);
@@ -457,6 +463,10 @@ export component MainWindow inherits Window {
             if active-tab == 0 : ClickerTab {
                 width: parent.width;
                 height: parent.height;
+                bench-btn-label : root.bench-btn-label;
+                bench-rec-cps : root.bench-rec-cps;
+                bench-running : root.bench-running;
+                bench-status-text : root.bench-status-text;
                 burst-count-text <=> root.burst-count-text;
                 click-act : root.click-act;
                 click-btn : root.click-btn;
@@ -482,11 +492,13 @@ export component MainWindow inherits Window {
                 multi-points-label : root.multi-points-label;
                 speed-cap-text <=> root.speed-cap-text;
                 start-delay-text <=> root.start-delay-text;
+                apply-recommended-cps() => { root.apply-recommended-cps(); }
                 clear-multi() => { root.clear-multi(); }
                 normalize-inputs() => { root.normalize-inputs(); }
                 pick-fixed() => { root.pick-fixed(); }
                 pick-multi() => { root.pick-multi(); }
                 remove-multi(a0) => { root.remove-multi(a0); }
+                run-cpu-bench() => { root.run-cpu-bench(); }
                 set-burst-count(a0) => { root.set-burst-count(a0); }
                 set-click-act(a0) => { root.set-click-act(a0); }
                 set-click-btn(a0) => { root.set-click-btn(a0); }

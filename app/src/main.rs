@@ -292,6 +292,48 @@ fn main() {
         });
     }
 
+    // Wire Smooth Speed Test & Apply Recommended Speed
+    {
+        let e = eng.clone();
+        ui.on_run_cpu_bench(move || {
+            let was_running = e.bench.lock().unwrap().running;
+            if !was_running {
+                sfx::play(sfx::Sound::Start);
+            }
+            e.start_cpu_bench();
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_apply_recommended_cps(move || {
+            let rec = e.bench.lock().unwrap().recommended_cps;
+            if rec >= 1.0 {
+                sfx::play(sfx::Sound::Success);
+                let cap_cleared = {
+                    let mut c = e.config.lock().unwrap();
+                    c.clicker.cps = rec;
+                    let cleared = c.clicker.speed_cap_cps > 0.0 && c.clicker.speed_cap_cps < rec;
+                    if cleared {
+                        c.clicker.speed_cap_cps = 0.0;
+                    }
+                    storage::save_config(&c);
+                    cleared
+                };
+                if let Some(u) = uw.upgrade() {
+                    let msg = if cap_cleared {
+                        format!("Applied {:.0} clicks/s (cleared lower speed cap)", rec)
+                    } else {
+                        format!("Applied {:.0} clicks/s", rec)
+                    };
+                    show_toast(&u, &mut st.borrow_mut(), msg);
+                    sync_all(&u, &e, &st.borrow(), true);
+                }
+            }
+        });
+    }
+
     // Wire Floating Bar
     {
         let uw = ui.as_weak();

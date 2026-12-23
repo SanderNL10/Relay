@@ -100,19 +100,10 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry(ChangeKind::New, "Clearer buttons and footer", "Start and Play are disabled when they cannot run. The footer says why and shows live status."),
-            entry(ChangeKind::New, "Honest saved macros", "Edited saved macros show · Edited, with Update <name> and Save as new. New macro and Open ask before edits are discarded."),
-            entry(ChangeKind::New, "Settings shortcuts", "All hotkeys and the floating bar editor now live in Settings: General, Hotkeys, and Updates. Saved macros never change them."),
-            entry(ChangeKind::New, "Native ARM64 build", "Every release ships Relay.exe for x64 and Relay-arm64.exe for Windows 11 on ARM64. The updater downloads and verifies the file for your PC."),
-            entry(ChangeKind::Improved, "Smaller Auto Clicker page", "Removed the Click Test Pad, PC speed check, and CPU hint. The Speed cap setting stays optional in Options."),
+            entry(ChangeKind::New, "Smooth Speed Test is back", "Runs a quick check of your CPU, Windows timer, and current load. It finds the fastest click speed your PC can hold without stutter, then applies it in one click."),
         ],
         advanced: vec![
-            entry(ChangeKind::New, "Macro edit tracking", "Macro dirty state compares name, steps, and playback with the saved copy; hotkeys and HUD layout are excluded from macro saves and loads."),
-            entry(ChangeKind::New, "Live footer sync", "Clicker and macro countdowns are separate. Clicker and macro footers update with live countdown, playback, and recording status."),
-            entry(ChangeKind::Improved, "Settings layout", "The Hotkeys tab holds all five global shortcuts. General holds the single FloatingBarEditor and a docked Target window menu."),
-            entry(ChangeKind::New, "Target-aware updater", "check_latest_release selects Relay-x64.exe or Relay.exe for x86_64 and Relay-arm64.exe for aarch64, verifies each asset digest or named SHA-256 note line, and rejects mismatched URLs."),
-            entry(ChangeKind::Improved, "CPS test removal", "Deleted the click test pad state, timer, callbacks, and tests, plus the CPU benchmark engine, probe helpers, UI wiring, and tests."),
-            entry(ChangeKind::Improved, "Dual-architecture builds", "build.bat builds x64, arm64, or both into dist, and release.ps1 publishes Relay.exe and Relay-arm64.exe with x64 first."),
+            entry(ChangeKind::New, "Live CPU speed probe", "Measures live CPU load, 1 ms sleep wake latency, and click-path cost, then verifies paced tiers before it recommends a smooth ceiling from 15 to 300 clicks/s. The check stops cleanly on app shutdown."),
         ],
     }
 }

@@ -106,6 +106,24 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
 
     sync_update_ui(ui, st);
 
+    // Smooth Speed Test
+    let bench = *eng.bench.lock().unwrap();
+    ui.set_bench_running(bench.running);
+    if bench.running {
+        let rem = bench.live_remaining_sec();
+        ui.set_bench_btn_label(format!("{:.1}s...", rem).into());
+        ui.set_bench_status_text(format!("Testing your CPU ({:.1}s left)", rem).into());
+        ui.set_bench_rec_cps(0);
+    } else if bench.done {
+        ui.set_bench_btn_label("Run test".into());
+        ui.set_bench_status_text(format!("Smooth max {:.0} clicks/s", bench.recommended_cps).into());
+        ui.set_bench_rec_cps(bench.recommended_cps as i32);
+    } else {
+        ui.set_bench_btn_label("Run test".into());
+        ui.set_bench_status_text("Find your fastest smooth clicks/s".into());
+        ui.set_bench_rec_cps(0);
+    }
+
     // Clicker
     let cl = &cfg.clicker;
     let eff = cl.effective_cps();
@@ -711,6 +729,14 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
             (_, STATE_IDLE) => sfx::play(sfx::Sound::Stop),
             (STATE_IDLE, _) => sfx::play(sfx::Sound::Start),
             _ => {}
+        }
+    }
+
+    if let Ok(bench) = eng.bench.lock() {
+        if bench.running {
+            let rem = bench.live_remaining_sec();
+            ui.set_bench_btn_label(format!("{:.1}s...", rem).into());
+            ui.set_bench_status_text(format!("Testing your CPU ({:.1}s left)", rem).into());
         }
     }
 

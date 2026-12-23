@@ -527,15 +527,16 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
 
             // 4. Live stats & engine dirty updates
             let active = e.state.load(Ordering::Relaxed) != STATE_IDLE;
+            let bench_running = e.bench.lock().map(|b| b.running).unwrap_or(false);
             let dirty = e.dirty_ui.swap(false, Ordering::Relaxed);
             if dirty {
                 sync_all(&u, &e, &s, false);
-            } else if active {
+            } else if active || bench_running {
                 sync_live(&u, &e, &s);
             }
 
             // Idle in the tray: wake 10x/s instead of 40x/s (tray clicks still feel instant).
-            let want = if active || u.window().is_visible() {
+            let want = if active || bench_running || u.window().is_visible() {
                 25
             } else {
                 100
