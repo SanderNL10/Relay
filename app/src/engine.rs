@@ -1318,8 +1318,8 @@ mod tests {
     }
 
     #[test]
-    fn cps_is_sanitized_and_clamped_to_safe_max() {
-        use crate::types::{format_cps_value, format_interval_ms, ClickerConfig, MAX_CPS};
+    fn cps_has_no_upper_cap() {
+        use crate::types::{format_cps_value, format_interval_ms, ClickerConfig, FALLBACK_CPS};
         let mut cfg = ClickerConfig {
             cps: 500.0,
             ..Default::default()
@@ -1328,24 +1328,42 @@ mod tests {
         assert_eq!(format_cps_value(500.0), "500");
         assert_eq!(format_interval_ms(500.0), "2.0");
 
-        // Legacy uncapped value (0) maps to the safe maximum rate, never infinity.
-        cfg.cps = 0.0;
-        assert_eq!(cfg.effective_cps(), MAX_CPS);
+        // Legacy 0, negative, and non-finite stored rates fall back to 2000.
+        for raw in [0.0, -5.0, f64::NAN, f64::INFINITY] {
+            cfg.cps = raw;
+            assert_eq!(cfg.effective_cps(), FALLBACK_CPS);
+        }
         assert_eq!(format_cps_value(0.0), "2000");
         assert_eq!(format_interval_ms(0.0), "0.50");
 
-        // Extreme input clamps to the safe maximum rate.
+        // There is no upper cap: any positive rate is kept as entered.
         cfg.cps = 5000.0;
-        assert_eq!(cfg.effective_cps(), MAX_CPS);
-        assert_eq!(format_cps_value(5000.0), "2000");
-        assert_eq!(format_interval_ms(5000.0), "0.50");
+        assert!((cfg.effective_cps() - 5000.0).abs() < 1e-6);
+        assert_eq!(format_cps_value(5000.0), "5000");
+        assert_eq!(format_interval_ms(5000.0), "0.20");
 
-        // Speed cap still applies below the maximum.
+        cfg.cps = 100_000.0;
+        assert!((cfg.effective_cps() - 100_000.0).abs() < 1e-6);
+        assert_eq!(format_cps_value(100_000.0), "100000");
+        assert_eq!(format_interval_ms(100_000.0), "0.01");
+
+        cfg.cps = 1_000_000.0;
+        assert_eq!(format_interval_ms(1_000_000.0), "0.001");
+        cfg.cps = 100_000_000.0;
+        assert_eq!(format_interval_ms(100_000_000.0), "<0.0001");
+
+        // The lowest rate is still clamped to MIN_CPS.
+        cfg.cps = 0.01;
+        assert!((cfg.effective_cps() - 0.1).abs() < 1e-9);
+
+        // An optional Speed cap limits any rate, and can be set above 2000 too.
         cfg.cps = 5000.0;
         cfg.speed_cap_cps = 800.0;
         assert!((cfg.effective_cps() - 800.0).abs() < 1e-6);
         cfg.speed_cap_cps = 2500.0;
-        assert_eq!(cfg.effective_cps(), MAX_CPS);
+        assert!((cfg.effective_cps() - 2500.0).abs() < 1e-6);
+        cfg.speed_cap_cps = 10_000.0;
+        assert!((cfg.effective_cps() - 5000.0).abs() < 1e-6);
     }
 
     #[test]

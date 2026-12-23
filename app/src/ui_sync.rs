@@ -1,4 +1,4 @@
-use crate::types::{format_cps_value, format_interval_ms, MAX_CPS, MIN_CPS};
+use crate::types::{format_cps_value, format_interval_ms};
 use crate::*;
 
 pub(crate) fn show_toast(ui: &MainWindow, st: &mut UiState, msg: impl Into<String>) {
@@ -177,7 +177,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         ui.set_interval_ms_text(format_interval_ms(cl.cps).into());
         ui.set_speed_cap_text(
             if cl.speed_cap_cps > 0.0 {
-                format!("{:.0}", cl.speed_cap_cps.clamp(MIN_CPS, MAX_CPS))
+                format_cps_value(cl.speed_cap_cps)
             } else {
                 String::new()
             }

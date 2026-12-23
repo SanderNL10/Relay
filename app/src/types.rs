@@ -52,30 +52,31 @@ impl Default for ClickerConfig {
 
 /// Lowest settable click rate.
 pub const MIN_CPS: f64 = 0.1;
-/// Highest settable click rate. Windows input queues stay responsive up to
-/// about 2,000 clicks/s at one click per `SendInput`; higher rates saturate the
-/// queue and freeze mouse and keyboard input on the desktop.
-pub const MAX_CPS: f64 = 2000.0;
+/// Starting rate for legacy or invalid stored speeds (older builds used `0` for
+/// their old uncapped mode). This is not an upper limit.
+pub const FALLBACK_CPS: f64 = 2000.0;
 
+/// Normalizes a stored click rate. A positive finite value is kept as-is: there
+/// is no upper cap.
 fn normalize_cps(cps: f64) -> f64 {
     if cps.is_finite() && cps > 0.0 {
-        cps.clamp(MIN_CPS, MAX_CPS)
+        cps.max(MIN_CPS)
     } else {
-        MAX_CPS
+        FALLBACK_CPS
     }
 }
 
 impl ClickerConfig {
-    /// Returns the effective CPS, always a finite value in `MIN_CPS..=MAX_CPS`.
-    /// Legacy uncapped configs (`cps <= 0`) map to the safe maximum rate.
+    /// Returns the effective CPS with no upper cap. An optional positive Speed
+    /// cap limits any set rate.
     pub fn effective_cps(&self) -> f64 {
         let base = normalize_cps(self.cps);
         let cap = if self.speed_cap_cps.is_finite() && self.speed_cap_cps > 0.0 {
-            self.speed_cap_cps.clamp(MIN_CPS, MAX_CPS)
+            self.speed_cap_cps.max(MIN_CPS)
         } else {
-            MAX_CPS
+            f64::INFINITY
         };
-        base.min(cap).clamp(MIN_CPS, MAX_CPS)
+        base.min(cap).max(MIN_CPS)
     }
 }
 
@@ -91,12 +92,18 @@ pub fn format_cps_value(cps: f64) -> String {
 pub fn format_interval_ms(cps: f64) -> String {
     let cps = normalize_cps(cps);
     let ms = 1000.0 / cps;
-    if ms < 1.0 {
-        format!("{:.2}", ms)
-    } else if ms < 10.0 {
-        format!("{:.1}", ms)
-    } else {
+    if ms >= 10.0 {
         format!("{:.0}", ms)
+    } else if ms >= 1.0 {
+        format!("{:.1}", ms)
+    } else if ms >= 0.01 {
+        format!("{:.2}", ms)
+    } else if ms >= 0.001 {
+        format!("{:.3}", ms)
+    } else if ms >= 0.0001 {
+        format!("{:.4}", ms)
+    } else {
+        "<0.0001".to_string()
     }
 }
 

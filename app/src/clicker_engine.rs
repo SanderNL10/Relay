@@ -881,7 +881,7 @@ mod tests {
         assert_eq!(s.multi_points, vec![(10, 20), (30, 40)]);
         assert!(s.is_burst);
         assert_eq!(s.burst_limit, 7);
-        // Legacy uncapped value (0) now runs at the safe maximum pace.
+        // Legacy 0, NaN, and negative values fall back to 2000 clicks/s.
         assert_eq!(s.interval_ns, 500_000);
 
         cfg.cps = f64::NAN;
@@ -902,24 +902,29 @@ mod tests {
         let s = ClickerSettings::from_config(&cfg, &safety);
         assert_eq!(s.interval_ns, 1_000_000);
 
-        // Rates above the safe maximum clamp so the input queue cannot saturate
-        // and freeze desktop input.
+        // There is no upper CPS cap: high rates keep their exact interval.
         cfg.cps = 5000.0;
         let s = ClickerSettings::from_config(&cfg, &safety);
-        assert_eq!(s.interval_ns, 500_000);
+        assert_eq!(s.interval_ns, 200_000);
 
+        cfg.cps = 100_000.0;
+        let s = ClickerSettings::from_config(&cfg, &safety);
+        assert_eq!(s.interval_ns, 10_000);
+
+        // Extreme values floor at 1 ns instead of overflowing.
         cfg.cps = f64::MAX;
         let s = ClickerSettings::from_config(&cfg, &safety);
-        assert_eq!(s.interval_ns, 500_000);
+        assert_eq!(s.interval_ns, 1);
 
         cfg.cps = 5000.0;
         cfg.speed_cap_cps = 800.0;
         let s = ClickerSettings::from_config(&cfg, &safety);
         assert_eq!(s.interval_ns, 1_250_000);
 
+        // A Speed cap above 2000 is honored too.
         cfg.speed_cap_cps = 2500.0;
         let s = ClickerSettings::from_config(&cfg, &safety);
-        assert_eq!(s.interval_ns, 500_000);
+        assert_eq!(s.interval_ns, 400_000);
     }
 
     #[test]

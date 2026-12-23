@@ -1,5 +1,5 @@
 use crate::callbacks_macro::cancel_capture;
-use crate::types::{format_cps_value, format_interval_ms, MAX_CPS, MIN_CPS};
+use crate::types::{format_cps_value, format_interval_ms, MIN_CPS};
 use crate::*;
 
 pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
@@ -17,7 +17,8 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
             else {
                 return;
             };
-            let cps = v.clamp(MIN_CPS, MAX_CPS);
+            // No upper cap: keep any positive rate as entered.
+            let cps = v.max(MIN_CPS);
             {
                 let mut c = e.config.lock().unwrap();
                 c.clicker.cps = cps;
@@ -38,7 +39,11 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                 if !ms.is_finite() || ms <= 0.0 {
                     return;
                 }
-                let cps = (1000.0 / ms).clamp(MIN_CPS, MAX_CPS);
+                let cps = 1000.0 / ms;
+                if !cps.is_finite() {
+                    return;
+                }
+                let cps = cps.max(MIN_CPS);
                 {
                     let mut c = e.config.lock().unwrap();
                     c.clicker.cps = cps;
@@ -62,7 +67,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
             sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
-                c.clicker.cps = (v as f64).clamp(MIN_CPS, MAX_CPS);
+                c.clicker.cps = (v as f64).max(MIN_CPS);
                 storage::save_config(&c);
             }
             if let Some(u) = uw.upgrade() {
@@ -82,7 +87,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                 match trimmed.parse::<f64>() {
                     Ok(v) if v.is_finite() && v >= 0.0 => {
                         if v > 0.0 {
-                            v.clamp(MIN_CPS, MAX_CPS)
+                            v.max(MIN_CPS)
                         } else {
                             0.0
                         }

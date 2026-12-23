@@ -49,7 +49,7 @@ Relay ships as one portable Rust executable for Windows 10 and 11 (x64, plus a n
 
 | Feature | What it does |
 | :--- | :--- |
-| **Auto Clicker** | Custom clicks/s or sub-millisecond intervals up to 2000 clicks/s (`1`, `10`, `20`, `50`, `100` presets), with an optional Speed cap. Left, right, or middle button. Single, double, or hold clicks. On/Off, Hold-key, or Burst triggers; infinite, count, or timed repeat; humanize jitter and start delay. |
+| **Auto Clicker** | Any click speed with **no CPS cap**: type a custom rate or pick a `1`, `10`, `20`, `50`, or `100` preset. Optional Speed cap. Left, right, or middle button. Single, double, or hold clicks. On/Off, Hold-key, or Burst triggers; infinite, count, or timed repeat; humanize jitter and start delay. |
 | **Smooth Speed Test** | Runs a 2.4 s test of live CPU load, Windows timer latency, and click-path cost, then finds the fastest click speed your PC can hold without stutter and applies it in one click (15-300 clicks/s). |
 | **Multi-Spot Overlay** | Click at your cursor, lock one coordinate, or chain multiple spots on a dimmed overlay. Right-click any spot to remove it. |
 | **On-Screen Object Picker** | Freeze your screen like a screenshot, click any button or popup to auto-select it (or drag a box), and Relay cuts it out from solid or 3D backgrounds to find and click it—or run a macro—whenever it appears on screen or in a picked area. |

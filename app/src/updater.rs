@@ -100,15 +100,11 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry(ChangeKind::Improved, "Faster and lighter", "Less CPU use while clicking and waiting, faster macro editing, and smoother screen picking."),
-            entry(ChangeKind::Fixed, "Picking and hotkeys", "The frozen screen picker no longer misses fast clicks. Hotkeys no longer stay stuck after you cancel a key capture."),
-            entry(ChangeKind::Fixed, "Safer macros and updates", "Settings and saved macros are written safely, macros with an invalid speed load again, and updates always verify the SHA-256 checksum."),
+            entry(ChangeKind::Improved, "No CPS cap", "Removed the 2000 clicks/s limit. Type any click speed."),
         ],
         advanced: vec![
-            entry(ChangeKind::Fixed, "Input engine", "Macro keys set the extended-key flag for arrows, Ins, Del, Home, End, PgUp, PgDn, RCtrl, RAlt and Win. Background-window mode applies modifiers, text and scroll to the target window. The corner failsafe works during long waits and holds."),
-            entry(ChangeKind::Improved, "Lower CPU overhead", "Interruptible waits no longer spin the last 3 ms of every sleep. The overlay caches its surface, fonts and vignette. Auto-select reuses its flood-fill memory. Fallback image matching scans the frame once instead of up to seven times."),
-            entry(ChangeKind::Improved, "UI hot paths", "Removed a dead per-keystroke disk write, cached the color template preview, replaced JSON macro signatures with a hash, and stopped cloning the config every 25 ms."),
-            entry(ChangeKind::Fixed, "Reliability", "Atomic config and macro saves with backup fallback, reserved device names and Unicode case handled, update busy state split between check and download, tray menu dismisses reliably, and the updater handles Unicode paths and refuses updates without a SHA-256 hash."),
+            entry(ChangeKind::Improved, "Uncapped clicking", "Speeds above 2000 clicks/s are no longer clamped. The optional Speed cap still limits any rate."),
+            entry(ChangeKind::Improved, "Speed display", "Very fast sub-millisecond intervals show extra decimals, and the Speed cap accepts values above 2000 too."),
         ],
     }
 }
