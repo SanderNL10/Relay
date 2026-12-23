@@ -26,6 +26,5 @@ dist/
 .antigravityignore
 release.ps1
 
-docs/trailer-project/.hyperframes/
-docs/trailer-project/node_modules/
+docs/trailer-project/
 
