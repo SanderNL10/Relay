@@ -91,20 +91,22 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
+            entry(ChangeKind::New, "Speed hint", "A small note under Click speed explains that more clicks/s can slow down your system and that a better CPU can click smoothly at higher speeds"),
             entry(ChangeKind::Improved, "Faster, steadier clicking", "Rebuilt click timing with a high-precision timer and drift correction gets closer to your set rate, up to 2000 clicks/s, with less lag"),
-            entry(ChangeKind::Improved, "2000 CPS speed limit", "The uncapped Max mode is removed so clicking cannot freeze Windows input; old Max setups now run at the 2000 clicks/s cap"),
+            entry(ChangeKind::Improved, "2000 clicks/s speed limit", "The uncapped Max mode is removed so clicking cannot freeze Windows input; old Max setups now run at the 2000 clicks/s cap"),
             entry(ChangeKind::Improved, "Lighter test pad and CPU test", "The click test pad updates from the UI timer instead of every click, and the CPU speed test no longer redraws the whole interface while it runs"),
             entry(ChangeKind::Improved, "Safer stop and release", "Background clicks retry the mouse-up release, emergency stop no longer blocks the interface, and loading or importing a macro stops the old run first"),
             entry(ChangeKind::Improved, "Speed controls", "Speed cap ignores invalid text instead of switching off, and start delay is limited to 60 seconds"),
             entry(ChangeKind::Fixed, "Stability fixes", "Fixed a Hold-hotkey release race, macro clear/load/import races with a running worker, worker start failures that could leave the app stuck, and test-pad timing glitches after long runs"),
         ],
         advanced: vec![
+            entry(ChangeKind::New, "Click speed hint row", "Added a wrapped 12px hint row under the Click speed controls in clicker_tab.slint; timing and speed logic are unchanged"),
             entry(ChangeKind::Improved, "Hybrid click scheduler", "New clicker_engine loop combines a high-resolution waitable timer with a 150 µs spin margin, spins waits under 550 µs, recovers wake lateness up to half the click interval, resyncs after stalls, adds a 250 µs overrun cooldown, and stops timed runs at the limit"),
             entry(ChangeKind::Improved, "Lean SendInput path", "One click per SendInput call: combined absolute MOVE+DOWN (or DOWN) then UP, two INPUT events per click; above-normal thread priority and power-throttling opt-out; settings snapshot with no config locks in the hot loop"),
             entry(ChangeKind::Improved, "Background click safety", "post_bg_click now checks PostMessage results, maps X1/X2 messages, retries UP up to 8 times, and sends WM_CANCELMODE if release still fails"),
             entry(ChangeKind::Improved, "Worker lifecycle", "Non-blocking finished-worker cleanup, 20 ms start wait, stop_all_and_wait before macro clear/load/import, Hold hotkey release only stops runs it started, and spawn errors reset state"),
             entry(ChangeKind::Improved, "UI and benchmark overhead", "Test pad updates at the 25 ms timer rate with underflow-safe math and a single flash write; CPU benchmark drops per-phase full UI syncs and cuts final spin from 1.5 ms to 250 µs; removed forced working-set trimming"),
-            entry(ChangeKind::Improved, "CPS clamp and Max removal", "Removed the uncapped Max preset and config path; CPS clamps to 0.1-2000 via MIN_CPS/MAX_CPS, legacy cps <= 0 maps to 2000, and invalid speed-cap text is rejected"),
+            entry(ChangeKind::Improved, "Click speed clamp and Max removal", "Removed the uncapped Max preset and config path; clicks/s clamps to 0.1-2000 via MIN_CPS/MAX_CPS, legacy cps <= 0 maps to 2000, and invalid speed-cap text is rejected"),
             entry(ChangeKind::Fixed, "Edge-case fixes", "Timed-repeat waits in tap modes stop at the limit (Hold polls every 8 ms), corner-failsafe waits poll every 25 ms, start delay clamps to 60 s, force_button_up backs off with 1 ms sleeps, and partial sends track button-down state"),
         ],
     }

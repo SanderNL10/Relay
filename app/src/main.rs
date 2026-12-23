@@ -333,9 +333,9 @@ fn main() {
                 };
                 if let Some(u) = uw.upgrade() {
                     let msg = if cap_cleared {
-                        format!("Applied {:.0} CPS (cleared lower speed cap)", rec)
+                        format!("Applied {:.0} clicks/s (cleared lower speed cap)", rec)
                     } else {
-                        format!("Applied recommended {:.0} CPS", rec)
+                        format!("Applied recommended {:.0} clicks/s", rec)
                     };
                     show_toast(&u, &mut st.borrow_mut(), msg);
                     sync_all(&u, &e, &st.borrow(), true);

@@ -36,14 +36,14 @@ Relay ships as one portable Rust executable for Windows 10 and 11. Click at high
 
 | Feature | What it does |
 | :--- | :--- |
-| **Auto Clicker** | Custom CPS or sub-millisecond intervals up to 2000 clicks/s (`1`, `10`, `20`, `50`, `100` presets), with an optional Speed cap. Left, right, or middle button. Single, double, or hold clicks. On/Off, Hold-key, or Burst triggers; infinite, count, or timed repeat; humanize jitter and start delay. |
+| **Auto Clicker** | Custom clicks/s or sub-millisecond intervals up to 2000 clicks/s (`1`, `10`, `20`, `50`, `100` presets), with an optional Speed cap. Left, right, or middle button. Single, double, or hold clicks. On/Off, Hold-key, or Burst triggers; infinite, count, or timed repeat; humanize jitter and start delay. |
 | **Click Test Pad** | Built-in pad measures your real click rate and click interval. It updates from the UI timer so it does not slow the click loop. |
 | **Multi-Spot Overlay** | Click at your cursor, lock one coordinate, or chain multiple spots on a dimmed overlay. Right-click any spot to remove it. |
 | **On-Screen Object Picker** | Freeze your screen like a screenshot, click any button or popup to auto-select it (or drag a box), and Relay cuts it out from solid or 3D backgrounds to find and click it—or run a macro—whenever it appears on screen or in a picked area. |
 | **Macro Recorder &amp; Editor** | Record mouse and keyboard input (keeps real key hold durations). Edit steps in plain language (`Press E`, `Click "Buy"`, `Wait 150 ms`, `Type text`) with random wait ranges. |
 | **JSON Macro Export / Import** | Save macros as presets with per-macro hotkeys, or export and import them as clean `.json` files to share or back up. |
 | **Background Window Mode** | Target any open window in **Settings → General** to send clicks and macros without stealing focus. |
-| **CPU Speed Test** | Measures live CPU load, Windows 1 ms timer jitter, and click-path overhead to estimate your PC's fastest safe CPS. |
+| **CPU Speed Test** | Measures live CPU load, Windows 1 ms timer jitter, and click-path overhead to estimate your PC's fastest safe clicks/s. |
 | **Floating Mini Bar** | Always-on-top draggable bar with toggleable widgets (`Status`, `Clicks`, `Speed`, `Click`, `Play`, `Rec`, `Open`). |
 | **Optional Safety Controls** | Emergency stop, corner-flick failsafe, and Sounds / Effects toggles you can turn on or off anytime. |
 

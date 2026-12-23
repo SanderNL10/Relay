@@ -43,7 +43,7 @@ export component MainWindow inherits Window {
     in-out property <string> speed-cap-text: "";
     in-out property <bool> bench-running: false;
     in-out property <string> bench-btn-label: "CPU test";
-    in-out property <string> bench-status-text: "Test CPU to find safe max CPS";
+    in-out property <string> bench-status-text: "Test CPU to find safe max clicks/s";
     in-out property <int> bench-rec-cps: 0;
     in-out property <int> click-btn: 0;
     in-out property <int> click-act: 0;
@@ -61,7 +61,7 @@ export component MainWindow inherits Window {
     in-out property <bool> click-humanize: false;
     in-out property <bool> clicker-running: false;
     in-out property <string> clicker-footer-top: "0 clicks, 0.0/s";
-    in-out property <string> clicker-footer-sub: "Left · 10.0 CPS · Current cursor";
+    in-out property <string> clicker-footer-sub: "Left · 10.0 clicks/s · Current cursor";
     in-out property <string> clicker-cta-label: "Start";
     in-out property <int> test-pad-clicks: 0;
     in-out property <string> test-pad-cps: "0.0";
@@ -114,7 +114,7 @@ export component MainWindow inherits Window {
     in-out property <bool> clear-macro-armed: false;
 
     // Settings & Updates Properties
-    in-out property <string> app-version: "v2.7.0";
+    in-out property <string> app-version: "v2.7.1";
     in-out property <bool> update-notify-enabled: true;
     in-out property <bool> whats-new-after-update: true;
     in-out property <bool> windows-app-registered: true;
@@ -126,10 +126,10 @@ export component MainWindow inherits Window {
     in-out property <string> update-status-text: "No update checked yet";
     in-out property <string> update-btn-label: "Check for updates";
     in-out property <int> changelog-detail-mode: 0; // 0=Simple, 1=Advanced
-    in-out property <string> changelog-heading: "What's new in v2.7.0";
+    in-out property <string> changelog-heading: "What's new in v2.7.1";
     in-out property <[ChangelogItem]> changelog-items: [];
     in-out property <bool> whats-new-open: false;
-    in-out property <string> whats-new-version: "v2.7.0";
+    in-out property <string> whats-new-version: "v2.7.1";
     in-out property <string> hk-clicker: "F6";
     in-out property <string> hk-record: "F7";
     in-out property <string> hk-play: "F8";
