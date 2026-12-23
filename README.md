@@ -22,6 +22,19 @@
 
 ---
 
+## Download for your PC
+
+Relay is available for both **Windows x64** (Intel/AMD) and **Windows ARM64** (Snapdragon and other ARM PCs). Pick the file that matches your PC:
+
+| Your PC | File | GitHub Releases | SourceForge |
+| :--- | :--- | :--- | :--- |
+| Windows 10/11 x64 | `Relay.exe` | [Latest release](https://github.com/SanderNL10/Relay/releases/latest) | [Download](https://sourceforge.net/projects/relay/files/latest/download) (default) |
+| Windows 11 on ARM64 | `Relay-arm64.exe` | [Latest release](https://github.com/SanderNL10/Relay/releases/latest) | [Files → latest version](https://sourceforge.net/projects/relay/files/) |
+
+On SourceForge, the main **Download** button gives the x64 file. ARM64 users: open **Files**, enter the latest version folder, and download `Relay-arm64.exe`. Both builds are also attached to every GitHub release.
+
+---
+
 ## Why people pick Relay
 
 Relay ships as one portable Rust executable for Windows 10 and 11 (x64, plus a native ARM64 build for Windows 11 on ARM). Click at high speed, record keyboard and mouse macros with real hold times, or freeze your screen to pick any button, popup, or object. Relay cuts it out from the background, then finds and clicks it or runs a macro whenever it appears.
@@ -53,9 +66,9 @@ Relay ships as one portable Rust executable for Windows 10 and 11 (x64, plus a n
 
 ## Quick Start
 
-1. Download Relay from **[GitHub Releases](https://github.com/SanderNL10/Relay/releases/latest)** or **[SourceForge](https://sourceforge.net/projects/relay/)**.
-   - `Relay.exe` — Windows 10/11 x64 (the default download)
-   - `Relay-arm64.exe` — Windows 11 on ARM64
+1. Download Relay for your PC from the table above, **[GitHub Releases](https://github.com/SanderNL10/Relay/releases/latest)**, or **[SourceForge](https://sourceforge.net/projects/relay/)**.
+   - `Relay.exe` — Windows 10/11 x64 (default download on both sites)
+   - `Relay-arm64.exe` — Windows 11 on ARM64 (same release page or SourceForge Files folder)
 2. Run the file for your PC (no installer needed).
 3. Pick a speed preset, record a macro, or set a screen trigger.
 
