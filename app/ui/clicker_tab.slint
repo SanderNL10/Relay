@@ -206,6 +206,19 @@ export component ClickerTab inherits VerticalLayout {
                                 Text { text: "ms apart"; font-size: 13px; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
                             }
                         }
+                        VerticalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            padding-bottom: 10px;
+                            spacing: 0px;
+                            Text {
+                                text: "More clicks/s can slow down your system. A better CPU can click smoothly at higher speeds.";
+                                font-size: 12px;
+                                font-weight: 400;
+                                color: Mac.label-sec;
+                                wrap: word-wrap;
+                            }
+                        }
                         MacDivider {}
 
                         HorizontalLayout {
