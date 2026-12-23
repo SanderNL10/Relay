@@ -12,6 +12,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
 };
 
+/// Camera-ready grid candidate: `(x, y, rgb, local_gradient, r2_from_center)`.
+type AnchorCandidate = (usize, usize, (u8, u8, u8), u32, f32);
+/// Best anchor per grid cell: `(x, y, rgb, grad, stable_flag, salience, dist)`.
+type BestAnchor = (usize, usize, (u8, u8, u8), u32, bool, u8, usize);
+
 #[inline]
 pub fn unpack_rgb(px: u32) -> (u8, u8, u8) {
     (
@@ -355,11 +360,11 @@ pub fn auto_trim_bounds(pixels: &[u32], w: usize, h: usize) -> (usize, usize, us
 
     let mut row_fg = vec![0usize; h];
     let mut col_fg = vec![0usize; w];
-    for y in 0..h {
+    for (y, row_fg_y) in row_fg.iter_mut().enumerate() {
         let row = y * w;
         for x in 0..w {
             if channel_max_diff(unpack_rgb(pixels[row + x]), bg) > FG_TOL {
-                row_fg[y] += 1;
+                *row_fg_y += 1;
                 col_fg[x] += 1;
             }
         }
@@ -794,7 +799,7 @@ fn build_anchors(w: usize, h: usize, pixels: &[u32]) -> Vec<(usize, usize, (u8, 
 
     let cols = ((MAX_ANCHORS as f64 * w as f64 / h as f64).sqrt().round() as usize)
         .clamp(1, w.min(8));
-    let rows = ((MAX_ANCHORS + cols - 1) / cols).clamp(1, h.min(8));
+    let rows = MAX_ANCHORS.div_ceil(cols).clamp(1, h.min(8));
 
     // Estimate dominant template foreground color (channel-wise median) so each grid cell
     // prefers flat/stable pixels that stand out from the dominant color (icons/text), not sharp 1px edges.
@@ -826,8 +831,7 @@ fn build_anchors(w: usize, h: usize, pixels: &[u32]) -> Vec<(usize, usize, (u8, 
         }
     };
 
-    // (x, y, rgb, local_gradient, r2_from_center)
-    let mut cands: Vec<(usize, usize, (u8, u8, u8), u32, f32)> = Vec::with_capacity(cols * rows);
+    let mut cands: Vec<AnchorCandidate> = Vec::with_capacity(cols * rows);
     for gy in 0..rows {
         let y0 = gy * h / rows;
         let y1 = ((gy + 1) * h / rows).max(y0 + 1).min(h);
@@ -836,8 +840,7 @@ fn build_anchors(w: usize, h: usize, pixels: &[u32]) -> Vec<(usize, usize, (u8, 
             let x0 = gx * w / cols;
             let x1 = ((gx + 1) * w / cols).max(x0 + 1).min(w);
             let cx = (x0 + x1) / 2;
-            // (x, y, rgb, grad, stable_flag, salience_from_dom, dist_to_center)
-            let mut best: Option<(usize, usize, (u8, u8, u8), u32, bool, u8, usize)> = None;
+            let mut best: Option<BestAnchor> = None;
             for y in y0..y1 {
                 let ym = y.saturating_sub(1);
                 let yp = (y + 1).min(h - 1);
@@ -950,6 +953,7 @@ fn build_anchors(w: usize, h: usize, pixels: &[u32]) -> Vec<(usize, usize, (u8, 
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn scan_scaled_anchors<F>(
     buf: &[u32],
     bw: usize,
@@ -978,7 +982,7 @@ where
         off[i] = (sdy * bw + sdx, rgb);
     }
     let fast = n.min(FAST_REJECT_ANCHORS);
-    let min_matches = (n * MATCH_PCT + 99) / 100;
+    let min_matches = (n * MATCH_PCT).div_ceil(100);
     let max_misses = n - min_matches;
     let max_x = bw - sw;
     let max_y = bh - sh;
@@ -1049,6 +1053,7 @@ where
     None
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn find_template_in_buffer<F>(
     buf: &[u32],
     bw: usize,
@@ -1099,6 +1104,7 @@ where
     None
 }
 
+#[allow(clippy::too_many_arguments)]
 fn scan_brightness_adapted<F>(
     buf: &[u32],
     bw: usize,
@@ -1120,7 +1126,7 @@ where
     for (i, &(dx, dy, rgb)) in tmpl.anchors.iter().take(n).enumerate() {
         off[i] = (dy * bw + dx, rgb);
     }
-    let min_matches = (n * MATCH_PCT + 99) / 100;
+    let min_matches = (n * MATCH_PCT).div_ceil(100);
     let max_misses = n - min_matches;
     let max_x = bw - tmpl.w;
     let max_y = bh - tmpl.h;
@@ -1216,8 +1222,10 @@ pub fn load_template_from(path: &std::path::Path) -> Option<ImageTemplate> {
         return None;
     }
     let pixels: Vec<u32> = bytes[8..]
-        .chunks_exact(4)
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| u32::from_le_bytes(*c))
         .collect();
     ImageTemplate::from_pixels(w, h, pixels)
 }
@@ -1526,7 +1534,7 @@ mod tests {
         // Legacy 0x00RRGGBB template (no alpha byte) stays fully opaque in to_rgba8()
         let legacy = ImageTemplate::from_pixels(w, h, flat).unwrap();
         let rgba = legacy.to_rgba8();
-        assert!(rgba.chunks_exact(4).all(|c| c[3] == 255));
+        assert!(rgba.as_chunks::<4>().0.iter().all(|c| c[3] == 255));
     }
 
     #[test]

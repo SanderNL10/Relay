@@ -83,11 +83,56 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                     sync_update_ui(&u, &s);
                 }
             }
-            if let Some(until) = s.test_pad_flash_until {
-                if now_t >= until {
-                    s.test_pad_flash_until = None;
-                    u.set_test_pad_flash(false);
+            // Test pad stats are refreshed here at timer rate instead of per click.
+            if s.test_pad_live {
+                let cutoff = now_t
+                    .checked_sub(Duration::from_secs(1))
+                    .unwrap_or(now_t);
+                while matches!(s.test_pad_times.front(), Some(&t) if t < cutoff) {
+                    s.test_pad_times.pop_front();
                 }
+                let clicks = s.test_pad_clicks;
+                let cps = s.test_pad_times.len() as f64;
+                u.set_test_pad_clicks(clicks.min(i32::MAX as u32) as i32);
+                u.set_test_pad_cps(format!("{:.1}", cps).into());
+                let n = s.test_pad_times.len();
+                if n >= 2 {
+                    let last = s.test_pad_times[n - 1];
+                    let prev = s.test_pad_times[n - 2];
+                    let ms = last.duration_since(prev).as_secs_f64() * 1000.0;
+                    let ms_str = if ms >= 100.0 {
+                        format!("{:.0} ms", ms)
+                    } else {
+                        format!("{:.1} ms", ms)
+                    };
+                    u.set_test_pad_ms(ms_str.into());
+                    s.test_pad_ms_shown = true;
+                } else if n == 1 && s.test_pad_ms_shown {
+                    s.test_pad_ms_shown = false;
+                    u.set_test_pad_ms("".into());
+                }
+                if s.test_pad_times.is_empty() {
+                    s.test_pad_live = false;
+                    u.set_test_pad_cps("0.0".into());
+                    if s.test_pad_ms_shown {
+                        s.test_pad_ms_shown = false;
+                        u.set_test_pad_ms("".into());
+                    }
+                }
+            }
+            let flash_active = s
+                .test_pad_flash_until
+                .map(|until| now_t < until)
+                .unwrap_or(false);
+            if flash_active {
+                if !s.test_pad_flash_shown && u.global::<Fx>().get_on() {
+                    s.test_pad_flash_shown = true;
+                    u.set_test_pad_flash(true);
+                }
+            } else if s.test_pad_flash_shown || s.test_pad_flash_until.take().is_some() {
+                s.test_pad_flash_shown = false;
+                s.test_pad_flash_until = None;
+                u.set_test_pad_flash(false);
             }
 
             // 1b. Updater background events

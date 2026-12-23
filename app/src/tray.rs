@@ -85,7 +85,7 @@ impl TrayHandle {
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(boxed) as isize);
 
                 let icon = {
-                    let i = LoadIconW(hinst, 1usize as *const u16);
+                    let i = LoadIconW(hinst, std::ptr::without_provenance::<u16>(1));
                     if !i.is_null() {
                         i
                     } else {

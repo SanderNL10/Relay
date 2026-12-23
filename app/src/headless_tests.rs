@@ -25,7 +25,7 @@
     }
 
     fn save_rgb_bmp(path: &std::path::Path, w: u32, h: u32, pixels: &[Rgb8Pixel]) {
-        let row_stride = ((w * 3 + 3) / 4) * 4;
+        let row_stride = (w * 3).div_ceil(4) * 4;
         let img_bytes = row_stride * h;
         let file_size = 54 + img_bytes;
         let mut out = Vec::with_capacity(file_size as usize);
@@ -52,9 +52,7 @@
                 out.push(p.g);
                 out.push(p.r);
             }
-            for _ in (w * 3)..row_stride {
-                out.push(0);
-            }
+            out.resize(out.len() + (row_stride - w * 3) as usize, 0);
         }
         std::fs::write(path, out).unwrap();
     }

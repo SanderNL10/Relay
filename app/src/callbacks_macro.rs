@@ -206,7 +206,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 }
                 return;
             }
-            e.stop_all();
+            e.stop_all_and_wait(Duration::from_millis(250));
             {
                 let mut d = e.macro_doc.lock().unwrap();
                 d.steps.clear();

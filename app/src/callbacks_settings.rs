@@ -320,7 +320,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if idx < 0 {
-                e.stop_all();
+                e.stop_all_and_wait(Duration::from_millis(250));
                 let blank = types::MacroDoc::default();
                 *e.macro_doc.lock().unwrap() = blank;
                 s.selected_step = None;
@@ -332,6 +332,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             }
             if let Some((name, ..)) = s.saved_macros.get(idx as usize).cloned() {
                 if let Some(loaded) = storage::load_named_macro(&name) {
+                    e.stop_all_and_wait(Duration::from_millis(250));
                     if loaded.hotkeys.is_some() || loaded.hud.is_some() {
                         let mut c = e.config.lock().unwrap();
                         if let Some(mh) = loaded.hotkeys {
@@ -476,6 +477,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     doc.name = saved_name.clone();
                     storage::save_named_macro(&saved_name, &doc);
                     storage::save_last_macro(&doc);
+                    e.stop_all_and_wait(Duration::from_millis(250));
                     *e.macro_doc.lock().unwrap() = doc;
                     let mut s = st.borrow_mut();
                     s.selected_step = None;

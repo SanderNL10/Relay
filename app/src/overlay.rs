@@ -174,6 +174,7 @@ impl PickOverlay {
 
 /// Draws the overlay for the virtual-screen box (`ox`, `oy`, `w`, `h`) into an offscreen
 /// premultiplied DIB, then hands the screen DC and the memory DC to `present`.
+#[allow(clippy::too_many_arguments)]
 fn render(
     ox: i32,
     oy: i32,
@@ -453,6 +454,7 @@ fn sd_round_rect(x: f32, y: f32, (l, t, r, b): (f32, f32, f32, f32), rad: f32) -
 
 /// Composites `f(x, y)` (two layers of sRGB 0xRRGGBB + coverage, lower first) over the
 /// premultiplied BGRA buffer inside the clipped box.
+#[allow(clippy::too_many_arguments)]
 fn shade(
     px: &mut [u32],
     w: i32,

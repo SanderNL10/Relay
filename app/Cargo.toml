@@ -1,6 +1,6 @@
 [package]
 name = "relay"
-version = "2.6.4"
+version = "2.7.0"
 edition = "2021"
 
 [[bin]]
@@ -26,8 +26,6 @@ windows-sys = { version = "0.59", features = [
     "Win32_Security_Cryptography",
     "Win32_System_Com",
     "Win32_System_LibraryLoader",
-    "Win32_System_Performance",
-    "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_UI_Controls_Dialogs",
@@ -42,20 +40,21 @@ slint-build = "1.9"
 winresource = "0.1"
 
 [profile.release]
-opt-level = "s"
+opt-level = 3
 lto = "fat"
 codegen-units = 1
 incremental = false
 strip = true
 panic = "abort"
+debug = false
 
 [profile.release-fast]
 inherits = "release"
 opt-level = 1
 lto = false
 codegen-units = 32
-incremental = true
+incremental = false
 
-# Keep heavy rendering/text dependencies fast in release-fast while release uses full LTO + opt-level = "s".
+# Keep heavy rendering/text dependencies fast in release-fast while release uses full LTO + opt-level = 3.
 [profile.release-fast.package."*"]
 opt-level = 3

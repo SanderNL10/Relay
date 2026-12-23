@@ -10,6 +10,7 @@ mod types;
 mod updater;
 mod win32_input;
 mod callbacks_clicker;
+mod clicker_engine;
 mod callbacks_color;
 mod callbacks_macro;
 mod callbacks_settings;
@@ -42,7 +43,7 @@ use types::{
 use updater::{ReleaseInfo, UpdateEvent};
 use win32_input::{
     apply_rounded_corners_to_own_windows, current_modifiers, enumerate_windows, get_cursor_pos,
-    is_point_in_own_window, is_vk_down, trim_working_set,
+    is_point_in_own_window, is_vk_down,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -85,8 +86,10 @@ pub(crate) struct UiState {
     pub(crate) hud: Option<FloatingBarWindow>,
     pub(crate) test_pad_clicks: u32,
     pub(crate) test_pad_times: std::collections::VecDeque<Instant>,
-    pub(crate) test_pad_last_click: Option<Instant>,
     pub(crate) test_pad_flash_until: Option<Instant>,
+    pub(crate) test_pad_flash_shown: bool,
+    pub(crate) test_pad_ms_shown: bool,
+    pub(crate) test_pad_live: bool,
     pub(crate) update_available: Option<ReleaseInfo>,
     pub(crate) update_busy: bool,
     pub(crate) update_confirm_until: Option<Instant>,
@@ -142,9 +145,12 @@ impl UiState {
             color_hover_rect: None,
             hud: None,
             test_pad_clicks: 0,
-            test_pad_times: std::collections::VecDeque::with_capacity(64),
-            test_pad_last_click: None,
+            // Holds one second of click timestamps at max CPS without reallocating.
+            test_pad_times: std::collections::VecDeque::with_capacity(8192),
             test_pad_flash_until: None,
+            test_pad_flash_shown: false,
+            test_pad_ms_shown: false,
+            test_pad_live: false,
             update_available: None,
             update_busy: false,
             update_confirm_until: None,
@@ -165,8 +171,8 @@ impl UiState {
     }
 
     fn snapshot_keys(&mut self) {
-        for vk in 1..255 {
-            self.prev_keys[vk] = is_vk_down(vk as i32);
+        for (vk, key) in self.prev_keys.iter_mut().enumerate().take(255).skip(1) {
+            *key = is_vk_down(vk as i32);
         }
     }
 
@@ -256,7 +262,6 @@ fn main() {
         ui.on_window_minimize(move || {
             if let Some(u) = uw.upgrade() {
                 u.window().set_minimized(true);
-                trim_working_set();
             }
         });
     }
@@ -270,9 +275,7 @@ fn main() {
             if let Some(u) = uw.upgrade() {
                 let _ = u.hide();
             }
-            if to_tray {
-                trim_working_set();
-            } else {
+            if !to_tray {
                 if let Some(h) = st.borrow().hud.as_ref() {
                     let _ = h.hide();
                 }
@@ -290,7 +293,6 @@ fn main() {
         ui.window().on_close_requested(move || {
             let to_tray = e.config.lock().unwrap().safety.minimize_to_tray;
             if to_tray {
-                trim_working_set();
                 CloseRequestResponse::HideWindow
             } else {
                 if let Some(h) = st.borrow().hud.as_ref() {
@@ -411,12 +413,6 @@ fn main() {
     let round_timer = Timer::default();
     round_timer.start(TimerMode::SingleShot, Duration::from_millis(60), || {
         apply_rounded_corners_to_own_windows();
-    });
-
-    // Trim unused startup working-set pages after initial paint settles
-    let trim_timer = Timer::default();
-    trim_timer.start(TimerMode::SingleShot, Duration::from_millis(1200), || {
-        trim_working_set();
     });
 
     if ui.global::<Fx>().get_on() {

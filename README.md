@@ -2,7 +2,7 @@
   <img src="app/assets/logo.svg" width="80" height="80" alt="Relay icon" />
   <h1>Relay</h1>
   <p><strong>Portable auto clicker and macro recorder for Windows 10 &amp; 11. Freeze your screen, pick any button or object, and Relay clicks it when it appears.</strong><br />
-  Single ~11 MB <code>Relay.exe</code>. Portable executable, no installer.</p>
+  Single ~14.7 MB <code>Relay.exe</code>. Portable executable, no installer.</p>
 
   <p>
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/badge/Download-GitHub_Releases-111111?style=flat-square&logo=github&logoColor=white" alt="Download Relay from GitHub Releases" /></a>
@@ -26,7 +26,7 @@
 
 Relay ships as one portable Rust executable for Windows 10 and 11. Click at high speed, record keyboard and mouse macros with real hold times, or freeze your screen to pick any button, popup, or object. Relay cuts it out from the background, then finds and clicks it or runs a macro whenever it appears.
 
-- **One portable file (~10.9 MB):** Run it from any folder or USB drive. Nothing installs, nothing lingers after you close it.
+- **One portable file (~14.7 MB):** Run it from any folder or USB drive. Nothing installs, nothing lingers after you close it.
 - **Zero telemetry or ads:** No accounts, no tracking, no bundled offers. Only optional `SHA-256`-verified update checks against GitHub Releases.
 - **Built for real tasks:** Fast enough for gaming, UI testing, and repetitive Windows desktop workflows.
 
@@ -36,7 +36,8 @@ Relay ships as one portable Rust executable for Windows 10 and 11. Click at high
 
 | Feature | What it does |
 | :--- | :--- |
-| **Auto Clicker** | Uncapped `Max` hardware CPS (`0 ms`), custom CPS, or sub-millisecond intervals (`1`, `10`, `20`, `50`, `100`, `Max` presets). Left, right, or middle button. Single, double, or hold. Toggle, hold-key, or burst modes. |
+| **Auto Clicker** | Custom CPS or sub-millisecond intervals up to 2000 clicks/s (`1`, `10`, `20`, `50`, `100` presets), with an optional Speed cap. Left, right, or middle button. Single, double, or hold clicks. On/Off, Hold-key, or Burst triggers; infinite, count, or timed repeat; humanize jitter and start delay. |
+| **Click Test Pad** | Built-in pad measures your real click rate and click interval. It updates from the UI timer so it does not slow the click loop. |
 | **Multi-Spot Overlay** | Click at your cursor, lock one coordinate, or chain multiple spots on a dimmed overlay. Right-click any spot to remove it. |
 | **On-Screen Object Picker** | Freeze your screen like a screenshot, click any button or popup to auto-select it (or drag a box), and Relay cuts it out from solid or 3D backgrounds to find and click it—or run a macro—whenever it appears on screen or in a picked area. |
 | **Macro Recorder &amp; Editor** | Record mouse and keyboard input (keeps real key hold durations). Edit steps in plain language (`Press E`, `Click "Buy"`, `Wait 150 ms`, `Type text`) with random wait ranges. |
@@ -68,18 +69,50 @@ Relay ships as one portable Rust executable for Windows 10 and 11. Click at high
 
 ```text
 ├── app/
-│   ├── src/          # Rust engine (engine, color_scan, overlay, callbacks_*, storage, updater)
+│   ├── src/          # Rust engine (clicker_engine, engine, color_scan, overlay, callbacks_*, storage, updater)
 │   ├── ui/           # Slint UI (clicker_tab, macro_tab, color_tab, settings_tab, floating_bar)
 │   └── assets/       # Icon, screenshots, and trailer media
-├── build.bat         # Runs 28 tests and builds Relay.exe in repo root
+├── build.bat         # Runs the test suite and builds Relay.exe in repo root
 └── LICENSE           # Source-Available Non-Commercial License
 ```
 
-Requires Windows 10/11 (`x64`) and stable [Rust](https://rustup.rs/) (MSVC toolchain):
+### Prerequisites
+
+- Windows 10 or 11 (`x64`).
+- [Rust](https://rustup.rs/) stable MSVC toolchain (`x86_64-pc-windows-msvc`).
+- Visual Studio Build Tools 2022 (or Visual Studio) with the **Desktop development with C++** workload. This supplies the MSVC linker and Windows SDK that Rust needs; `rustup` does not install them.
+- An internet connection for the first build, so Cargo can download the crates pinned in `app/Cargo.lock`.
+
+Check the toolchain:
 
 ```bat
+rustup default stable-x86_64-pc-windows-msvc
+rustc --version
+cargo --version
+```
+
+### Build from source
+
+From the repository root:
+
+```bat
+git clone https://github.com/SanderNL10/Relay.git
+cd Relay
 build.bat
 ```
+
+`build.bat` runs `cargo test --profile release-fast`, builds `app/target/release/Relay.exe` with `cargo build --release`, copies it to `Relay.exe` in the repository root, then runs `cargo clean` in `app/` to remove build files. A `Relay.exe` in the repository root and exit code 0 mean the build passed. Verified with `rustc 1.100.1` and `cargo 1.100.1` on Windows 11 x64.
+
+Manual equivalent:
+
+```bat
+cd app
+cargo test --profile release-fast
+cargo build --release
+copy /Y target\release\Relay.exe ..\Relay.exe
+```
+
+The release profile uses `opt-level = 3`, fat LTO, one codegen unit, stripped symbols, and abort-on-panic (`app/Cargo.toml`). The only dependencies are the crates in `app/Cargo.toml`: `serde`, `serde_json`, `slint` (winit backend + software renderer), and `windows-sys`, plus `slint-build` and `winresource` at build time.
 
 ---
 

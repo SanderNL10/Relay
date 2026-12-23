@@ -91,18 +91,21 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry(ChangeKind::New, "Auto-select and background cutout", "Click an object to select it or drag a box; Relay cuts out the object from solid or 3D backgrounds and previews it masked"),
-            entry(ChangeKind::New, "Crash log file", "Saves unexpected crash details to %APPDATA%\\Relay\\crash.log for easier debugging"),
-            entry(ChangeKind::Improved, "Clean screen-freeze capture", "Clicking Capture hides Relay without fade, freezes the screen like a screenshot, and keeps Relay out of the snapshot"),
-            entry(ChangeKind::Improved, "Stronger matching in games and 3D scenes", "Matches pulsing popups at different sizes, handles hover and lighting shifts, clicks reliably, and works across multiple monitors"),
-            entry(ChangeKind::Fixed, "Capture closing Relay", "Fixed Relay closing when starting Capture or immediately after finishing a capture"),
+            entry(ChangeKind::Improved, "Faster, steadier clicking", "Rebuilt click timing with a high-precision timer and drift correction gets closer to your set rate, up to 2000 clicks/s, with less lag"),
+            entry(ChangeKind::Improved, "2000 CPS speed limit", "The uncapped Max mode is removed so clicking cannot freeze Windows input; old Max setups now run at the 2000 clicks/s cap"),
+            entry(ChangeKind::Improved, "Lighter test pad and CPU test", "The click test pad updates from the UI timer instead of every click, and the CPU speed test no longer redraws the whole interface while it runs"),
+            entry(ChangeKind::Improved, "Safer stop and release", "Background clicks retry the mouse-up release, emergency stop no longer blocks the interface, and loading or importing a macro stops the old run first"),
+            entry(ChangeKind::Improved, "Speed controls", "Speed cap ignores invalid text instead of switching off, and start delay is limited to 60 seconds"),
+            entry(ChangeKind::Fixed, "Stability fixes", "Fixed a Hold-hotkey release race, macro clear/load/import races with a running worker, worker start failures that could leave the app stuck, and test-pad timing glitches after long runs"),
         ],
         advanced: vec![
-            entry(ChangeKind::New, "Foreground segmentation and masked matching", "Supports click-to-select and box-drag capture with automatic foreground cutout for solid or 3D backgrounds, alpha-masked preview, and foreground-only template matching"),
-            entry(ChangeKind::New, "Panic hook crash logging", "Installs a panic hook that writes crash diagnostics to %APPDATA%\\Relay\\crash.log"),
-            entry(ChangeKind::Improved, "DWM-clean frozen capture overlay", "Disables DWM transitions while hiding Relay before grabbing the virtual screen so the overlay captures a clean frozen frame"),
-            entry(ChangeKind::Improved, "3D/game matcher and SendInput timing", "Uses interior low-gradient anchors, 78%-124% scale fallback, brightness-shift fallback, multi-monitor coordinates, and OS SendInput clicks with 15 ms settle and 20 ms hold"),
-            entry(ChangeKind::Fixed, "Capture lifecycle and RefCell borrow crash", "Switched event loop to run_event_loop_until_quit and dropped the RefCell borrow before restoring the main window"),
+            entry(ChangeKind::Improved, "Hybrid click scheduler", "New clicker_engine loop combines a high-resolution waitable timer with a 150 µs spin margin, spins waits under 550 µs, recovers wake lateness up to half the click interval, resyncs after stalls, adds a 250 µs overrun cooldown, and stops timed runs at the limit"),
+            entry(ChangeKind::Improved, "Lean SendInput path", "One click per SendInput call: combined absolute MOVE+DOWN (or DOWN) then UP, two INPUT events per click; above-normal thread priority and power-throttling opt-out; settings snapshot with no config locks in the hot loop"),
+            entry(ChangeKind::Improved, "Background click safety", "post_bg_click now checks PostMessage results, maps X1/X2 messages, retries UP up to 8 times, and sends WM_CANCELMODE if release still fails"),
+            entry(ChangeKind::Improved, "Worker lifecycle", "Non-blocking finished-worker cleanup, 20 ms start wait, stop_all_and_wait before macro clear/load/import, Hold hotkey release only stops runs it started, and spawn errors reset state"),
+            entry(ChangeKind::Improved, "UI and benchmark overhead", "Test pad updates at the 25 ms timer rate with underflow-safe math and a single flash write; CPU benchmark drops per-phase full UI syncs and cuts final spin from 1.5 ms to 250 µs; removed forced working-set trimming"),
+            entry(ChangeKind::Improved, "CPS clamp and Max removal", "Removed the uncapped Max preset and config path; CPS clamps to 0.1-2000 via MIN_CPS/MAX_CPS, legacy cps <= 0 maps to 2000, and invalid speed-cap text is rejected"),
+            entry(ChangeKind::Fixed, "Edge-case fixes", "Timed-repeat waits in tap modes stop at the limit (Hold polls every 8 ms), corner-failsafe waits poll every 25 ms, start delay clamps to 60 s, force_button_up backs off with 1 ms sleeps, and partial sends track button-down state"),
         ],
     }
 }
@@ -628,6 +631,16 @@ mod tests {
             h,
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn current_changelog_matches_crate_version() {
+        let notes = current_version_changelog();
+        assert_eq!(notes.version, format!("v{CURRENT_VERSION}"));
+        assert!(!notes.simple.is_empty());
+        assert!(!notes.advanced.is_empty());
+        let rows = grouped_rows(&notes.simple);
+        assert_eq!(rows.first().map(|r| r.0), Some(0));
     }
 
     #[test]

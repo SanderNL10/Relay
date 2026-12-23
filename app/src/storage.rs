@@ -259,28 +259,6 @@ pub fn parse_macro_json(raw: &str) -> Option<MacroDoc> {
     Some(doc)
 }
 
-#[allow(dead_code)]
-pub fn load_last_macro() -> MacroDoc {
-    let path = data_dir().join("last_macro_rs.json");
-    let doc = fs::read_to_string(path)
-        .ok()
-        .and_then(|s| parse_macro_json(&s))
-        .unwrap_or_default();
-    // Self-heal if last_macro_rs.json was previously corrupted by pre-fix legacy load (all default Key A)
-    let all_default_a = doc.steps.len() >= 2
-        && doc
-            .steps
-            .iter()
-            .all(|s| s.step_type == 2 && s.vk_code == 0x41 && s.modifiers == 0);
-    if all_default_a && !doc.name.is_empty() && doc.name != "Untitled" {
-        if let Some(recovered) = load_named_macro(&doc.name) {
-            save_last_macro(&recovered);
-            return recovered;
-        }
-    }
-    doc
-}
-
 pub fn save_last_macro(doc: &MacroDoc) {
     let path = data_dir().join("last_macro_rs.json");
     if let Ok(json) = serde_json::to_string_pretty(doc) {

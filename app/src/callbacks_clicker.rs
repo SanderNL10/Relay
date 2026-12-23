@@ -1,4 +1,4 @@
-use crate::types::{format_cps_value, format_interval_ms};
+use crate::types::{format_cps_value, format_interval_ms, MAX_CPS, MIN_CPS};
 use crate::*;
 
 pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
@@ -8,23 +8,23 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_cps(move |s| {
-            let trimmed = s.trim();
-            let parsed = if trimmed.eq_ignore_ascii_case("max") {
-                Some(0.0)
-            } else {
-                trimmed.parse::<f64>().ok().filter(|v| v.is_finite())
+            let Some(v) = s
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite() && *v > 0.0)
+            else {
+                return;
             };
-            if let Some(v) = parsed {
-                let cps = if v <= 0.0 { 0.0 } else { v.max(0.1) };
-                {
-                    let mut c = e.config.lock().unwrap();
-                    c.clicker.cps = cps;
-                    storage::save_config(&c);
-                }
-                if let Some(u) = uw.upgrade() {
-                    u.set_interval_ms_text(format_interval_ms(cps).into());
-                    sync_all(&u, &e, &st.borrow(), false);
-                }
+            let cps = v.clamp(MIN_CPS, MAX_CPS);
+            {
+                let mut c = e.config.lock().unwrap();
+                c.clicker.cps = cps;
+                storage::save_config(&c);
+            }
+            if let Some(u) = uw.upgrade() {
+                u.set_interval_ms_text(format_interval_ms(cps).into());
+                sync_all(&u, &e, &st.borrow(), false);
             }
         });
     }
@@ -34,14 +34,10 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let st = state.clone();
         ui.on_set_interval_ms(move |s| {
             if let Ok(ms) = s.trim().parse::<f64>() {
-                if !ms.is_finite() {
+                if !ms.is_finite() || ms <= 0.0 {
                     return;
                 }
-                let cps = if ms <= 0.0 {
-                    0.0
-                } else {
-                    (1000.0 / ms).max(0.1)
-                };
+                let cps = (1000.0 / ms).clamp(MIN_CPS, MAX_CPS);
                 {
                     let mut c = e.config.lock().unwrap();
                     c.clicker.cps = cps;
@@ -59,10 +55,13 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_cps_preset(move |v| {
+            if v <= 0 {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             {
                 let mut c = e.config.lock().unwrap();
-                c.clicker.cps = if v <= 0 { 0.0 } else { v as f64 };
+                c.clicker.cps = (v as f64).clamp(MIN_CPS, MAX_CPS);
                 storage::save_config(&c);
             }
             if let Some(u) = uw.upgrade() {
@@ -75,13 +74,22 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_speed_cap(move |s| {
-            let v = s
-                .trim()
-                .parse::<f64>()
-                .ok()
-                .filter(|v| v.is_finite())
-                .unwrap_or(0.0)
-                .max(0.0);
+            let trimmed = s.trim();
+            let v = if trimmed.is_empty() {
+                0.0
+            } else {
+                match trimmed.parse::<f64>() {
+                    Ok(v) if v.is_finite() && v >= 0.0 => {
+                        if v > 0.0 {
+                            v.clamp(MIN_CPS, MAX_CPS)
+                        } else {
+                            0.0
+                        }
+                    }
+                    // Invalid text keeps the current cap instead of turning it off.
+                    _ => return,
+                }
+            };
             {
                 let mut c = e.config.lock().unwrap();
                 c.clicker.speed_cap_cps = v;
@@ -307,37 +315,21 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         });
     }
     {
-        let uw = ui.as_weak();
         let st = state.clone();
         ui.on_test_pad_clicked(move || {
+            // Keep this callback tiny: only record the click. The 25 ms UI timer
+            // refreshes the test pad labels and flash, so high CPS is not lost in UI work.
             let now = Instant::now();
             let mut s = st.borrow_mut();
-            let delta_ms = s
-                .test_pad_last_click
-                .map(|prev| now.duration_since(prev).as_secs_f64() * 1000.0);
-            s.test_pad_last_click = Some(now);
             s.test_pad_flash_until = Some(now + Duration::from_millis(85));
             s.test_pad_clicks = s.test_pad_clicks.saturating_add(1);
             s.test_pad_times.push_back(now);
-            let cutoff = now - Duration::from_secs(1);
+            s.test_pad_live = true;
+            let cutoff = now
+                .checked_sub(Duration::from_secs(1))
+                .unwrap_or(now);
             while matches!(s.test_pad_times.front(), Some(&t) if t < cutoff) {
                 s.test_pad_times.pop_front();
-            }
-            let cps = s.test_pad_times.len() as f64;
-            if let Some(u) = uw.upgrade() {
-                u.set_test_pad_clicks(s.test_pad_clicks as i32);
-                u.set_test_pad_cps(format!("{:.1}", cps).into());
-                if let Some(ms) = delta_ms {
-                    let ms_str = if ms >= 100.0 {
-                        format!("{:.0} ms", ms)
-                    } else {
-                        format!("{:.1} ms", ms)
-                    };
-                    u.set_test_pad_ms(ms_str.into());
-                }
-                if u.global::<Fx>().get_on() {
-                    u.set_test_pad_flash(true);
-                }
             }
         });
     }
@@ -349,8 +341,10 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
             let mut s = st.borrow_mut();
             s.test_pad_clicks = 0;
             s.test_pad_times.clear();
-            s.test_pad_last_click = None;
             s.test_pad_flash_until = None;
+            s.test_pad_flash_shown = false;
+            s.test_pad_ms_shown = false;
+            s.test_pad_live = false;
             if let Some(u) = uw.upgrade() {
                 u.set_test_pad_clicks(0);
                 u.set_test_pad_cps("0.0".into());

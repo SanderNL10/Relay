@@ -1,16 +1,15 @@
+use crate::clicker_engine::{ClickerRuntime, ClickerSettings, StopEvent};
 use crate::storage;
 use crate::types::{
     AppConfig, HotkeyBind, LiveStats, MacroDoc, MacroStep, STATE_BURST, STATE_CLICKING,
     STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING, STATE_WATCHING,
 };
 use crate::win32_input::{
-    current_modifiers, get_cursor_pos, is_point_in_own_window, is_vk_down, mouse_button_down,
-    mouse_button_up, mouse_click, mouse_scroll, move_mouse_abs, post_bg_click, post_bg_key,
-    press_key_combo, sleep_interruptible, system_cpu_times, type_unicode_text, HighResTimerGuard,
+    current_modifiers, get_cursor_pos, is_point_in_own_window, is_vk_down, mouse_click, mouse_scroll,
+    move_mouse_abs, post_bg_click, post_bg_key, press_key_combo, sleep_interruptible,
+    system_cpu_times, type_unicode_text, HighResTimerGuard,
 };
-use std::sync::atomic::{
-    AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, Ordering,
-};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -51,16 +50,37 @@ pub struct Engine {
     pub countdown_sec: Arc<AtomicU32>,
     pub color_hits: Arc<AtomicU64>,
     pub color_template: Arc<Mutex<Option<Arc<crate::color_scan::ImageTemplate>>>>,
-    #[allow(dead_code)]
-    pub self_hwnd: Arc<AtomicIsize>,
     pub dirty_ui: Arc<AtomicBool>,
     pub suppress_hotkeys: Arc<AtomicBool>,
     shutdown: Arc<AtomicBool>,
+    stop_event: Option<Arc<StopEvent>>,
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+/// Joins and clears `slot` only when the worker finishes within `wait`. Returns
+/// false while an old worker is still alive (for example, wedged in `SendInput`).
+fn clear_finished_worker(
+    slot: &mut Option<std::thread::JoinHandle<()>>,
+    wait: Duration,
+) -> bool {
+    if let Some(h) = slot.as_ref() {
+        let deadline = Instant::now().checked_add(wait).unwrap_or_else(Instant::now);
+        while !h.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        if !h.is_finished() {
+            return false;
+        }
+    }
+    if let Some(h) = slot.take() {
+        let _ = h.join();
+    }
+    true
 }
 
 impl Engine {
     pub fn new(config: AppConfig, macro_doc: MacroDoc) -> Arc<Self> {
+        crate::win32_input::disable_power_throttling_once();
         let eng = Arc::new(Self {
             config: Arc::new(Mutex::new(config)),
             macro_doc: Arc::new(Mutex::new(macro_doc)),
@@ -75,10 +95,10 @@ impl Engine {
             color_template: Arc::new(Mutex::new(
                 crate::color_scan::load_template().map(Arc::new),
             )),
-            self_hwnd: Arc::new(AtomicIsize::new(0)),
             dirty_ui: Arc::new(AtomicBool::new(false)),
             suppress_hotkeys: Arc::new(AtomicBool::new(false)),
             shutdown: Arc::new(AtomicBool::new(false)),
+            stop_event: StopEvent::new().map(Arc::new),
             worker: Mutex::new(None),
         });
         Self::spawn_hotkey_monitor(Arc::clone(&eng));
@@ -96,16 +116,40 @@ impl Engine {
     }
 
     pub fn stop_all(&self) {
-        self.stop_flag.store(true, Ordering::SeqCst);
+        // Signal stop under the worker lock, then join only if the worker has
+        // already exited. A worker wedged inside `SendInput` must never freeze
+        // the UI or emergency-stop thread. Its handle stays in the slot and the
+        // next stop/start reaps it once it finishes; starts refuse to replace a
+        // live worker.
         if let Ok(mut w) = self.worker.lock() {
-            if let Some(h) = w.take() {
-                let _ = h.join();
+            self.stop_flag.store(true, Ordering::SeqCst);
+            if let Some(ev) = &self.stop_event {
+                ev.signal();
+            }
+            if w.as_ref().is_some_and(|h| h.is_finished()) {
+                if let Some(h) = w.take() {
+                    let _ = h.join();
+                }
+            }
+        } else {
+            self.stop_flag.store(true, Ordering::SeqCst);
+            if let Some(ev) = &self.stop_event {
+                ev.signal();
             }
         }
         self.state.store(STATE_IDLE, Ordering::SeqCst);
         self.current_macro_step.store(-1, Ordering::Relaxed);
         self.actual_cps_x10.store(0, Ordering::Relaxed);
         self.dirty_ui.store(true, Ordering::Relaxed);
+    }
+
+    /// Stops and waits up to `wait` for the worker to exit. Use before mutating
+    /// shared state that a lingering worker could still write to.
+    pub fn stop_all_and_wait(&self, wait: Duration) {
+        self.stop_all();
+        if let Ok(mut w) = self.worker.lock() {
+            let _ = clear_finished_worker(&mut w, wait);
+        }
     }
 
     pub fn start_cpu_bench(self: &Arc<Self>) {
@@ -121,20 +165,20 @@ impl Engine {
         }
         self.dirty_ui.store(true, Ordering::Relaxed);
         let eng = Arc::clone(self);
-        let _ = std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .stack_size(64 * 1024)
             .spawn(move || {
                 let (rec, avg_jitter, load_pct, threads) =
                     run_cpu_bench_probe(&eng.shutdown, |rem| {
+                        // sync_live refreshes the bench label every 25 ms; avoid
+                        // triggering heavy full sync_all calls mid-benchmark.
                         if let Ok(mut b) = eng.bench.lock() {
                             b.remaining_sec = rem;
                         }
-                        eng.dirty_ui.store(true, Ordering::Relaxed);
                     });
                 if eng.shutdown.load(Ordering::Relaxed) {
                     return;
                 }
-                crate::win32_input::trim_working_set();
                 if let Ok(mut b) = eng.bench.lock() {
                     b.running = false;
                     b.started_at = None;
@@ -147,11 +191,24 @@ impl Engine {
                 }
                 eng.dirty_ui.store(true, Ordering::Relaxed);
             });
+        if handle.is_err() {
+            if let Ok(mut b) = self.bench.lock() {
+                b.running = false;
+                b.started_at = None;
+            }
+            self.dirty_ui.store(true, Ordering::Relaxed);
+        }
     }
 
     pub fn shutdown(&self) {
         self.shutdown.store(true, Ordering::SeqCst);
         self.stop_all();
+        // Bounded join on exit so Hold mode and partial clicks always release
+        // the mouse button before the process exits, without hanging forever
+        // if the worker is wedged inside SendInput.
+        if let Ok(mut w) = self.worker.lock() {
+            let _ = clear_finished_worker(&mut w, Duration::from_millis(500));
+        }
     }
 
     pub fn toggle_clicker(self: &Arc<Self>) {
@@ -195,197 +252,42 @@ impl Engine {
     }
 
     fn start_clicker_worker(self: &Arc<Self>, min_delay_sec: u32) {
+        crate::win32_input::disable_power_throttling_once();
         let cfg = self.config.lock().unwrap().clone();
         let mut clicker = cfg.clicker.clone();
         if min_delay_sec > 0 && clicker.target_mode == 0 && !cfg.safety.background_window_mode {
             clicker.start_delay_sec = clicker.start_delay_sec.max(min_delay_sec);
         }
         let safety = cfg.safety.clone();
+        let settings = ClickerSettings::from_config(&clicker, &safety);
+        let runtime = ClickerRuntime {
+            state: Arc::clone(&self.state),
+            stop_flag: Arc::clone(&self.stop_flag),
+            click_count: Arc::clone(&self.click_count),
+            actual_cps_x10: Arc::clone(&self.actual_cps_x10),
+            countdown_sec: Arc::clone(&self.countdown_sec),
+            dirty_ui: Arc::clone(&self.dirty_ui),
+            stop_event: self.stop_event.clone(),
+        };
+
+        let mut worker_guard = self.worker.lock().unwrap();
+        if !clear_finished_worker(&mut worker_guard, Duration::from_millis(20)) {
+            return;
+        }
         self.stop_flag.store(false, Ordering::SeqCst);
+        if let Some(ev) = &self.stop_event {
+            ev.reset();
+        }
         self.click_count.store(0, Ordering::Relaxed);
         self.actual_cps_x10.store(0, Ordering::Relaxed);
+        self.countdown_sec.store(0, Ordering::Relaxed);
 
-        let eng = Arc::clone(self);
         let handle = std::thread::Builder::new()
             .stack_size(64 * 1024)
             .spawn(move || {
-                let _timer = HighResTimerGuard::new();
-                if clicker.start_delay_sec > 0 {
-                    eng.state.store(STATE_COUNTDOWN, Ordering::SeqCst);
-                    for rem in (1..=clicker.start_delay_sec).rev() {
-                        eng.countdown_sec.store(rem, Ordering::Relaxed);
-                        eng.dirty_ui.store(true, Ordering::Relaxed);
-                        if !sleep_interruptible(1000, &eng.stop_flag) {
-                            eng.state.store(STATE_IDLE, Ordering::SeqCst);
-                            return;
-                        }
-                    }
-                    eng.countdown_sec.store(0, Ordering::Relaxed);
-                }
-
-                let is_burst = clicker.trigger_mode == 2;
-                eng.state.store(
-                    if is_burst {
-                        STATE_BURST
-                    } else {
-                        STATE_CLICKING
-                    },
-                    Ordering::SeqCst,
-                );
-                eng.dirty_ui.store(true, Ordering::Relaxed);
-
-                if clicker.action == 3 {
-                    // Hold mode
-                    if clicker.target_mode == 1 {
-                        move_mouse_abs(clicker.fixed_x, clicker.fixed_y);
-                    }
-                    mouse_button_down(clicker.button);
-                    let start = Instant::now();
-                    while !eng.stop_flag.load(Ordering::Relaxed) {
-                        if safety.corner_flick_failsafe {
-                            let (cx, cy) = get_cursor_pos();
-                            if cx <= 4 && cy <= 4 {
-                                break;
-                            }
-                        }
-                        if clicker.repeat_mode == 2
-                            && start.elapsed().as_secs() >= clicker.repeat_seconds.max(1) as u64
-                        {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(8));
-                    }
-                    mouse_button_up(clicker.button);
-                    eng.state.store(STATE_IDLE, Ordering::SeqCst);
-                    eng.dirty_ui.store(true, Ordering::Relaxed);
-                    return;
-                }
-
-                let eff_cps = clicker.effective_cps();
-                let uncapped = eff_cps <= 0.0;
-                let base_interval_ns = if uncapped {
-                    0.0
-                } else {
-                    1_000_000_000.0 / eff_cps
-                };
-                let start = Instant::now();
-                let mut rng: u64 = 0x9E37_79B9_7F4A_7C15 ^ (start.elapsed().as_nanos() as u64);
-                let mut next_tick = Instant::now();
-                let mut clicks: u64 = 0;
-                let mut multi_idx: usize = 0;
-
-                loop {
-                    if eng.stop_flag.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    if safety.corner_flick_failsafe && (!uncapped || clicks % 16 == 0) {
-                        let (cx, cy) = get_cursor_pos();
-                        if cx <= 4 && cy <= 4 {
-                            break;
-                        }
-                    }
-                    if is_burst && clicks >= clicker.burst_count.max(1) as u64 {
-                        break;
-                    }
-                    if !is_burst
-                        && clicker.repeat_mode == 1
-                        && clicks >= clicker.repeat_count.max(1) as u64
-                    {
-                        break;
-                    }
-                    if !is_burst
-                        && clicker.repeat_mode == 2
-                        && start.elapsed().as_secs() >= clicker.repeat_seconds.max(1) as u64
-                    {
-                        break;
-                    }
-
-                    let use_abs = clicker.target_mode == 1
-                        || (clicker.target_mode == 2 && !clicker.multi_points.is_empty());
-                    let (mut tx, mut ty) =
-                        if clicker.target_mode == 2 && !clicker.multi_points.is_empty() {
-                            let pt = clicker.multi_points[multi_idx % clicker.multi_points.len()];
-                            multi_idx = multi_idx.wrapping_add(1);
-                            pt
-                        } else {
-                            (clicker.fixed_x, clicker.fixed_y)
-                        };
-                    if clicker.humanize && use_abs {
-                        rng = xorshift64(rng);
-                        tx += ((rng % 5) as i32) - 2;
-                        rng = xorshift64(rng);
-                        ty += ((rng % 5) as i32) - 2;
-                    }
-
-                    let taps = match clicker.action {
-                        1 => 2,
-                        2 => 3,
-                        _ => 1,
-                    };
-                    for t in 0..taps {
-                        if safety.corner_flick_failsafe {
-                            let (cx, cy) = get_cursor_pos();
-                            if cx <= 4 && cy <= 4 {
-                                eng.stop_flag.store(true, Ordering::Relaxed);
-                                break;
-                            }
-                        }
-                        if safety.background_window_mode && safety.target_hwnd != 0 {
-                            let (px, py) = if use_abs { (tx, ty) } else { get_cursor_pos() };
-                            post_bg_click(safety.target_hwnd, clicker.button, px, py);
-                        } else {
-                            if use_abs {
-                                move_mouse_abs(tx, ty);
-                            }
-                            mouse_click(clicker.button, 0, &eng.stop_flag);
-                        }
-                        if t + 1 < taps {
-                            let _ = sleep_interruptible(25, &eng.stop_flag);
-                        }
-                    }
-
-                    clicks += 1;
-                    eng.click_count.store(clicks, Ordering::Relaxed);
-                    let elapsed_s = start.elapsed().as_secs_f64().max(0.05);
-                    eng.actual_cps_x10.store(
-                        (((clicks as f64 / elapsed_s) * 10.0).min(u32::MAX as f64)) as u32,
-                        Ordering::Relaxed,
-                    );
-
-                    if uncapped {
-                        continue;
-                    }
-                    let mut wait_ns = base_interval_ns;
-                    if clicker.humanize {
-                        rng = xorshift64(rng);
-                        let jitter = ((rng % 25) as f64 - 12.0) / 100.0; // -12%..+12%
-                        wait_ns = (base_interval_ns * (1.0 + jitter)).max(1.0);
-                    }
-                    next_tick += Duration::from_nanos(wait_ns.round().max(1.0) as u64);
-                    let now = Instant::now();
-                    if next_tick > now {
-                        let rem_ms = (next_tick - now).as_millis() as u64;
-                        if rem_ms > 2 {
-                            if !sleep_interruptible(rem_ms, &eng.stop_flag) {
-                                break;
-                            }
-                        } else {
-                            while Instant::now() < next_tick
-                                && !eng.stop_flag.load(Ordering::Relaxed)
-                            {
-                                std::thread::yield_now();
-                            }
-                        }
-                    } else if now - next_tick > Duration::from_millis(50) {
-                        next_tick = now;
-                    }
-                }
-
-                eng.state.store(STATE_IDLE, Ordering::SeqCst);
-                eng.actual_cps_x10.store(0, Ordering::Relaxed);
-                eng.dirty_ui.store(true, Ordering::Relaxed);
+                crate::clicker_engine::run_clicker_engine(settings, runtime);
             });
-        *self.worker.lock().unwrap() = handle.ok();
+        *worker_guard = handle.ok();
     }
 
     fn start_macro_worker(self: &Arc<Self>, min_delay_sec: u32) {
@@ -394,6 +296,10 @@ impl Engine {
             return;
         }
         let safety = self.config.lock().unwrap().safety.clone();
+        let mut worker_guard = self.worker.lock().unwrap();
+        if !clear_finished_worker(&mut worker_guard, Duration::from_millis(20)) {
+            return;
+        }
         self.stop_flag.store(false, Ordering::SeqCst);
         self.state.store(
             if min_delay_sec > 0 {
@@ -442,10 +348,22 @@ impl Engine {
                 eng.current_macro_step.store(-1, Ordering::Relaxed);
                 eng.dirty_ui.store(true, Ordering::Relaxed);
             });
-        *self.worker.lock().unwrap() = handle.ok();
+        *worker_guard = match handle {
+            Ok(h) => Some(h),
+            Err(_) => {
+                self.state.store(STATE_IDLE, Ordering::SeqCst);
+                self.countdown_sec.store(0, Ordering::Relaxed);
+                self.dirty_ui.store(true, Ordering::Relaxed);
+                None
+            }
+        };
     }
 
     fn start_record_worker(self: &Arc<Self>) {
+        let mut worker_guard = self.worker.lock().unwrap();
+        if !clear_finished_worker(&mut worker_guard, Duration::from_millis(20)) {
+            return;
+        }
         self.stop_flag.store(false, Ordering::SeqCst);
         self.state.store(STATE_RECORDING, Ordering::SeqCst);
         self.dirty_ui.store(true, Ordering::Relaxed);
@@ -459,8 +377,8 @@ impl Engine {
                 let mut prev_down = [false; 256];
                 let mut down_at: [Option<(Instant, usize)>; 256] = [None; 256];
                 // Snapshot currently held keys so hotkey release isn't recorded
-                for vk in 1..255 {
-                    prev_down[vk] = is_vk_down(vk as i32);
+                for (vk, prev) in prev_down.iter_mut().enumerate().take(255).skip(1) {
+                    *prev = is_vk_down(vk as i32);
                 }
                 let mut last_event = Instant::now();
 
@@ -555,7 +473,14 @@ impl Engine {
                 eng.state.store(STATE_IDLE, Ordering::SeqCst);
                 eng.dirty_ui.store(true, Ordering::Relaxed);
             });
-        *self.worker.lock().unwrap() = handle.ok();
+        *worker_guard = match handle {
+            Ok(h) => Some(h),
+            Err(_) => {
+                self.state.store(STATE_IDLE, Ordering::SeqCst);
+                self.dirty_ui.store(true, Ordering::Relaxed);
+                None
+            }
+        };
     }
 
     pub fn toggle_color_watch(self: &Arc<Self>) {
@@ -618,6 +543,10 @@ impl Engine {
             current_doc
         };
 
+        let mut worker_guard = self.worker.lock().unwrap();
+        if !clear_finished_worker(&mut worker_guard, Duration::from_millis(20)) {
+            return;
+        }
         self.stop_flag.store(false, Ordering::SeqCst);
         self.color_hits.store(0, Ordering::Relaxed);
         self.state.store(STATE_WATCHING, Ordering::SeqCst);
@@ -711,7 +640,14 @@ impl Engine {
                 eng.state.store(STATE_IDLE, Ordering::SeqCst);
                 eng.dirty_ui.store(true, Ordering::Relaxed);
             });
-        *self.worker.lock().unwrap() = handle.ok();
+        *worker_guard = match handle {
+            Ok(h) => Some(h),
+            Err(_) => {
+                self.state.store(STATE_IDLE, Ordering::SeqCst);
+                self.dirty_ui.store(true, Ordering::Relaxed);
+                None
+            }
+        };
     }
 
     fn spawn_hotkey_monitor(eng: Arc<Self>) {
@@ -723,6 +659,7 @@ impl Engine {
                 let mut prev_play = false;
                 let mut prev_stop = false;
                 let mut prev_color = false;
+                let mut hold_active = false;
 
                 while !eng.shutdown.load(Ordering::Relaxed) {
                     if eng.suppress_hotkeys.load(Ordering::Relaxed) {
@@ -731,6 +668,7 @@ impl Engine {
                         prev_play = false;
                         prev_stop = false;
                         prev_color = false;
+                        hold_active = false;
                         std::thread::sleep(Duration::from_millis(20));
                         continue;
                     }
@@ -757,22 +695,23 @@ impl Engine {
 
                     if d_stop && !prev_stop {
                         eng.stop_all();
+                        hold_active = false;
                     } else {
                         if clicker_trig == 1 {
                             if d_click && !prev_click {
                                 if eng.state.load(Ordering::SeqCst) == STATE_IDLE {
                                     eng.start_clicker_worker(0);
+                                    hold_active = true;
                                 }
-                            } else if !d_click && prev_click {
-                                if matches!(
-                                    eng.state.load(Ordering::SeqCst),
-                                    STATE_COUNTDOWN | STATE_CLICKING
-                                ) {
-                                    eng.stop_all();
-                                }
+                            } else if !d_click && prev_click && hold_active {
+                                eng.stop_all();
+                                hold_active = false;
                             }
-                        } else if d_click && !prev_click {
-                            eng.toggle_clicker();
+                        } else {
+                            hold_active = false;
+                            if d_click && !prev_click {
+                                eng.toggle_clicker();
+                            }
                         }
 
                         if d_rec && !prev_rec {
@@ -935,16 +874,15 @@ pub fn run_macro_loop(
                         4 => mouse_scroll(s.scroll_delta),
                         _ => {}
                     }
-                } else if hold_scaled > 0 {
-                    if !sleep_interruptible(hold_scaled as u64, stop) {
-                        break;
-                    }
+                } else if hold_scaled > 0 && !sleep_interruptible(hold_scaled as u64, stop) {
+                    break;
                 }
 
-                if gap_scaled > 0 && (r + 1 < reps || !next_is_delay) {
-                    if !sleep_interruptible(gap_scaled, stop) {
-                        break;
-                    }
+                if gap_scaled > 0
+                    && (r + 1 < reps || !next_is_delay)
+                    && !sleep_interruptible(gap_scaled, stop)
+                {
+                    break;
                 }
             }
         }
@@ -1160,11 +1098,11 @@ pub fn run_cpu_bench_probe(
             let now = Instant::now();
             if next_tick > now {
                 let rem_us = (next_tick - now).as_micros() as u64;
-                if rem_us > 2_500 {
-                    std::thread::sleep(Duration::from_micros(rem_us - 1_500));
+                if rem_us > 400 {
+                    std::thread::sleep(Duration::from_micros(rem_us - 250));
                 }
                 while Instant::now() < next_tick {
-                    std::thread::yield_now();
+                    std::hint::spin_loop();
                 }
             }
             let fired = Instant::now();
@@ -1254,14 +1192,14 @@ mod tests {
         let (rec, jitter, load_pct, threads) = run_cpu_bench_probe(&stop, |_| {});
         assert!(threads >= 1);
         assert!(
-            load_pct >= 0.0 && load_pct <= 100.0,
+            (0.0..=100.0).contains(&load_pct),
             "unexpected load {load_pct}%"
         );
         assert!(
-            jitter >= 0.0 && jitter < 20.0,
+            (0.0..20.0).contains(&jitter),
             "unexpected jitter {jitter}ms"
         );
-        assert!(rec >= 15.0 && rec <= 300.0, "unexpected rec CPS {rec}");
+        assert!((15.0..=300.0).contains(&rec), "unexpected rec CPS {rec}");
     }
 
     #[test]
@@ -1293,30 +1231,59 @@ mod tests {
             "weak laptop ({weak_laptop}) should recommend less than busy desktop ({busy_game})"
         );
         assert!(
-            idle >= 150.0 && idle <= 200.0,
+            (150.0..=200.0).contains(&idle),
             "idle mid-range desktop should land near ~180 CPS, got {idle}"
         );
         assert!(
-            weak_laptop >= 15.0 && weak_laptop <= 80.0,
+            (15.0..=80.0).contains(&weak_laptop),
             "unexpected weak laptop CPS {weak_laptop}"
         );
     }
 
     #[test]
-    fn cps_is_not_capped_at_1000_and_supports_hardware_max() {
-        use crate::types::{format_cps_value, format_interval_ms, ClickerConfig};
-        let mut cfg = ClickerConfig::default();
-        cfg.cps = 5000.0;
-        assert!((cfg.effective_cps() - 5000.0).abs() < 1e-6);
-        assert_eq!(format_cps_value(5000.0), "5000");
-        assert_eq!(format_interval_ms(5000.0), "0.20");
+    fn cps_is_sanitized_and_clamped_to_safe_max() {
+        use crate::types::{format_cps_value, format_interval_ms, ClickerConfig, MAX_CPS};
+        let mut cfg = ClickerConfig {
+            cps: 500.0,
+            ..Default::default()
+        };
+        assert!((cfg.effective_cps() - 500.0).abs() < 1e-6);
+        assert_eq!(format_cps_value(500.0), "500");
+        assert_eq!(format_interval_ms(500.0), "2.0");
 
+        // Legacy uncapped value (0) maps to the safe maximum rate, never infinity.
         cfg.cps = 0.0;
-        assert_eq!(cfg.effective_cps(), 0.0);
-        assert_eq!(format_cps_value(0.0), "Max");
-        assert_eq!(format_interval_ms(0.0), "0");
+        assert_eq!(cfg.effective_cps(), MAX_CPS);
+        assert_eq!(format_cps_value(0.0), "2000");
+        assert_eq!(format_interval_ms(0.0), "0.50");
 
+        // Extreme input clamps to the safe maximum rate.
+        cfg.cps = 5000.0;
+        assert_eq!(cfg.effective_cps(), MAX_CPS);
+        assert_eq!(format_cps_value(5000.0), "2000");
+        assert_eq!(format_interval_ms(5000.0), "0.50");
+
+        // Speed cap still applies below the maximum.
+        cfg.cps = 5000.0;
+        cfg.speed_cap_cps = 800.0;
+        assert!((cfg.effective_cps() - 800.0).abs() < 1e-6);
         cfg.speed_cap_cps = 2500.0;
-        assert!((cfg.effective_cps() - 2500.0).abs() < 1e-6);
+        assert_eq!(cfg.effective_cps(), MAX_CPS);
+    }
+
+    #[test]
+    fn worker_reap_never_blocks_on_a_live_thread() {
+        use std::sync::mpsc;
+        let (tx, rx) = mpsc::channel::<()>();
+        let mut slot = Some(std::thread::spawn(move || {
+            let _ = rx.recv();
+        }));
+        let t0 = Instant::now();
+        assert!(!clear_finished_worker(&mut slot, Duration::from_millis(10)));
+        assert!(t0.elapsed() < Duration::from_millis(150));
+        assert!(slot.is_some());
+        tx.send(()).unwrap();
+        assert!(clear_finished_worker(&mut slot, Duration::from_millis(200)));
+        assert!(slot.is_none());
     }
 }

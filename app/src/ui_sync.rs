@@ -1,4 +1,4 @@
-use crate::types::{format_cps_value, format_interval_ms};
+use crate::types::{format_cps_value, format_interval_ms, MAX_CPS, MIN_CPS};
 use crate::*;
 
 pub(crate) fn show_toast(ui: &MainWindow, st: &mut UiState, msg: impl Into<String>) {
@@ -91,26 +91,15 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     let eff = cl.effective_cps();
     ui.set_hero_cps(format_cps_value(eff).into());
     ui.set_hero_sub(
-        if eff <= 0.0 {
-            format!(
-                "hardware speed · {}",
-                if cl.humanize {
-                    "Natural pace"
-                } else {
-                    "Uncapped"
-                }
-            )
-        } else {
-            format!(
-                "every {} ms · {}",
-                format_interval_ms(eff),
-                if cl.humanize {
-                    "Natural pace"
-                } else {
-                    "Steady"
-                }
-            )
-        }
+        format!(
+            "every {} ms · {}",
+            format_interval_ms(eff),
+            if cl.humanize {
+                "Natural pace"
+            } else {
+                "Steady"
+            }
+        )
         .into(),
     );
 
@@ -119,7 +108,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         ui.set_interval_ms_text(format_interval_ms(cl.cps).into());
         ui.set_speed_cap_text(
             if cl.speed_cap_cps > 0.0 {
-                format!("{:.0}", cl.speed_cap_cps)
+                format!("{:.0}", cl.speed_cap_cps.clamp(MIN_CPS, MAX_CPS))
             } else {
                 String::new()
             }
@@ -132,14 +121,10 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         ui.set_burst_count_text(cl.burst_count.to_string().into());
         ui.set_start_delay_text(cl.start_delay_sec.to_string().into());
     }
-    let preset = if cl.cps <= 0.0 {
-        0
-    } else {
-        [1, 10, 20, 50, 100]
-            .into_iter()
-            .find(|&p| (cl.cps - p as f64).abs() < 0.05)
-            .unwrap_or(-1)
-    };
+    let preset = [1, 10, 20, 50, 100]
+        .into_iter()
+        .find(|&p| (eff - p as f64).abs() < 0.05)
+        .unwrap_or(-1);
     ui.set_cps_preset(preset);
     ui.set_click_btn(cl.button.min(2) as i32);
     ui.set_click_act(if cl.action == 3 {
@@ -171,11 +156,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         1 => format!("One spot ({}, {})", cl.fixed_x, cl.fixed_y),
         _ => "At mouse".to_string(),
     };
-    let rate_str = if eff <= 0.0 {
-        "Max (hardware)".to_string()
-    } else {
-        format!("{}/s", format_cps_value(eff))
-    };
+    let rate_str = format!("{}/s", format_cps_value(eff));
     ui.set_clicker_footer_sub(
         format!(
             "{} click · {} · {}",
@@ -618,7 +599,6 @@ pub(crate) fn refresh_pick_overlay(e: &Engine, s: &UiState) {
 
 pub(crate) struct PickCleanup {
     overlay: Option<overlay::PickOverlay>,
-    had_snapshot: bool,
     restore_hud: bool,
     show_main: bool,
     unminimize_main: bool,
@@ -643,9 +623,6 @@ impl PickCleanup {
             u.window().set_minimized(false);
             let _ = u.show();
         }
-        if self.had_snapshot {
-            trim_working_set();
-        }
     }
 }
 
@@ -658,13 +635,12 @@ pub(crate) fn take_pick_cleanup(s: &mut UiState) -> PickCleanup {
     s.color_hover_pt = None;
     s.color_hover_rect = None;
     let overlay = s.pick_overlay.take();
-    let had_snapshot = s.color_snapshot.take().is_some();
+    s.color_snapshot.take();
     let restore_hud = std::mem::replace(&mut s.pick_hid_hud, false);
     let show_main = std::mem::replace(&mut s.pick_hid_main, false);
     let unminimize_main = std::mem::replace(&mut s.pick_minimized, false);
     PickCleanup {
         overlay,
-        had_snapshot,
         restore_hud,
         show_main,
         unminimize_main,
@@ -685,9 +661,6 @@ pub(crate) fn end_pick(u: &MainWindow, s: &mut UiState) {
     } else if c.unminimize_main {
         u.window().set_minimized(false);
         let _ = u.show();
-    }
-    if c.had_snapshot {
-        trim_working_set();
     }
 }
 
@@ -887,7 +860,6 @@ pub(crate) fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st:
     } else if let Some(h) = st.hud.take() {
         let _ = h.hide();
         drop(h);
-        trim_working_set();
     }
 }
 

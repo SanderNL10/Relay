@@ -1,0 +1,1064 @@
+//! Dedicated autoclicker engine: paced Win32 `SendInput`, Win10/Win11 hybrid
+//! high-resolution scheduler, power-throttling opt-out, and RAII handle safety.
+
+use crate::types::{
+    ClickerConfig, SafetyConfig, STATE_BURST, STATE_CLICKING, STATE_COUNTDOWN, STATE_IDLE,
+};
+use crate::win32_input::{
+    empty_input, force_button_up, get_cursor_pos, mouse_down_input, mouse_move_down_input,
+    mouse_up_input, post_bg_click, send_inputs, sleep_interruptible, VirtualScreen,
+    HighResTimerGuard, MouseButtonGuard,
+};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::INPUT;
+use windows_sys::Win32::System::Threading::{
+    CreateEventW, CreateWaitableTimerExW, ResetEvent, SetEvent, SetWaitableTimer,
+    WaitForMultipleObjects, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+};
+
+const TIMER_ALL_ACCESS: u32 = 0x001F_0003;
+const WAIT_OBJECT_0: u32 = 0;
+
+/// Every click sends two INPUT events: (MOVE + DOWN) or DOWN, then UP.
+const INPUTS_PER_CLICK: usize = 2;
+/// Existing Double/Triple tap spacing (ms).
+pub const TAP_GAP_MS: u64 = 25;
+
+/// Snapshot of all clicker settings taken once before the worker starts.
+/// The hot loop only reads this struct and never locks the shared config.
+#[derive(Clone, Debug)]
+pub struct ClickerSettings {
+    pub button: u8,
+    pub taps: usize,
+    pub is_hold: bool,
+    pub interval_ns: u64,
+    pub interval_ns_f64: f64,
+    pub humanize: bool,
+    pub use_abs: bool,
+    pub multi_points: Vec<(i32, i32)>,
+    pub target_mode: u8,
+    pub fixed_x: i32,
+    pub fixed_y: i32,
+    pub is_burst: bool,
+    pub burst_limit: u64,
+    pub repeat_mode: u8,
+    pub repeat_limit: u64,
+    pub repeat_seconds: u64,
+    pub corner_failsafe: bool,
+    pub start_delay_sec: u32,
+    pub bg_hwnd: Option<isize>,
+}
+
+impl ClickerSettings {
+    pub fn from_config(clicker: &ClickerConfig, safety: &SafetyConfig) -> Self {
+        let eff_cps = clicker.effective_cps();
+        let interval_ns_f64 = 1_000_000_000.0 / eff_cps;
+        let interval_ns = {
+            let rounded = interval_ns_f64.round();
+            if rounded < 1.0 {
+                1
+            } else if rounded >= u64::MAX as f64 {
+                u64::MAX
+            } else {
+                rounded as u64
+            }
+        };
+        let taps = match clicker.action {
+            1 => 2,
+            2 => 3,
+            _ => 1,
+        };
+        let is_hold = clicker.action == 3;
+        let use_abs = clicker.target_mode == 1
+            || (clicker.target_mode == 2 && !clicker.multi_points.is_empty());
+        let bg_hwnd = if safety.background_window_mode && safety.target_hwnd != 0 {
+            Some(safety.target_hwnd)
+        } else {
+            None
+        };
+        Self {
+            button: clicker.button,
+            taps,
+            is_hold,
+            interval_ns,
+            interval_ns_f64,
+            humanize: clicker.humanize,
+            use_abs,
+            multi_points: clicker.multi_points.clone(),
+            target_mode: clicker.target_mode,
+            fixed_x: clicker.fixed_x,
+            fixed_y: clicker.fixed_y,
+            is_burst: clicker.trigger_mode == 2,
+            burst_limit: clicker.burst_count.max(1) as u64,
+            repeat_mode: clicker.repeat_mode,
+            repeat_limit: clicker.repeat_count.max(1) as u64,
+            repeat_seconds: clicker.repeat_seconds.max(1) as u64,
+            corner_failsafe: safety.corner_flick_failsafe,
+            start_delay_sec: clicker.start_delay_sec.min(60),
+            bg_hwnd,
+        }
+    }
+}
+
+/// Shared atomic state written by the clicker worker and read by the UI.
+pub struct ClickerRuntime {
+    pub state: Arc<AtomicU8>,
+    pub stop_flag: Arc<AtomicBool>,
+    pub click_count: Arc<AtomicU64>,
+    pub actual_cps_x10: Arc<AtomicU32>,
+    pub countdown_sec: Arc<AtomicU32>,
+    pub dirty_ui: Arc<AtomicBool>,
+    pub stop_event: Option<Arc<StopEvent>>,
+}
+
+/// Manual-reset stop event wrapped with RAII `CloseHandle`.
+pub struct StopEvent {
+    handle: HANDLE,
+}
+
+// HANDLE is a kernel object handle; sharing it across threads for wait/signal is safe.
+unsafe impl Send for StopEvent {}
+unsafe impl Sync for StopEvent {}
+
+impl StopEvent {
+    pub fn new() -> Option<Self> {
+        let handle = unsafe {
+            CreateEventW(
+                std::ptr::null(),
+                1, // manual reset
+                0, // initially non-signaled
+                std::ptr::null(),
+            )
+        };
+        if handle.is_null() {
+            None
+        } else {
+            Some(Self { handle })
+        }
+    }
+
+    pub fn reset(&self) {
+        unsafe {
+            ResetEvent(self.handle);
+        }
+    }
+
+    pub fn signal(&self) {
+        unsafe {
+            SetEvent(self.handle);
+        }
+    }
+
+    fn raw(&self) -> HANDLE {
+        self.handle
+    }
+}
+
+impl Drop for StopEvent {
+    fn drop(&mut self) {
+        unsafe {
+            CloseHandle(self.handle);
+        }
+    }
+}
+
+/// Anonymous high-resolution waitable timer with Windows 10 fallback.
+pub struct WaitableTimer {
+    handle: HANDLE,
+}
+
+impl WaitableTimer {
+    pub fn new() -> Option<Self> {
+        // Windows 10 1803+ / Windows 11: anonymous high-resolution timer.
+        let handle = unsafe {
+            CreateWaitableTimerExW(
+                std::ptr::null(),
+                std::ptr::null(),
+                CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                TIMER_ALL_ACCESS,
+            )
+        };
+        if !handle.is_null() {
+            return Some(Self { handle });
+        }
+        // Older Windows 10 builds: plain anonymous waitable timer.
+        let handle = unsafe {
+            CreateWaitableTimerExW(std::ptr::null(), std::ptr::null(), 0, TIMER_ALL_ACCESS)
+        };
+        if handle.is_null() {
+            None
+        } else {
+            Some(Self { handle })
+        }
+    }
+
+    fn raw(&self) -> HANDLE {
+        self.handle
+    }
+
+    /// Arms the timer for a relative duration. Returns false on failure.
+    fn arm(&self, wait: Duration) -> bool {
+        let Some(due) = relative_due_100ns(wait) else {
+            return false;
+        };
+        let ok = unsafe {
+            SetWaitableTimer(
+                self.handle,
+                &due,
+                0,
+                None,
+                std::ptr::null(),
+                0,
+            )
+        };
+        ok != 0
+    }
+}
+
+impl Drop for WaitableTimer {
+    fn drop(&mut self) {
+        unsafe {
+            CloseHandle(self.handle);
+        }
+    }
+}
+
+/// Converts a positive relative wait into the negative 100-ns due time used by
+/// `SetWaitableTimer`. Guarantees a non-zero, non-overflowing value.
+fn relative_due_100ns(wait: Duration) -> Option<i64> {
+    let ns = wait.as_nanos();
+    if ns == 0 {
+        return None;
+    }
+    let ticks = (ns.saturating_add(99) / 100).clamp(1, i64::MAX as u128);
+    Some(-(ticks as i64))
+}
+
+fn duration_from_nanos(ns: u128) -> Option<Duration> {
+    if ns == 0 {
+        return None;
+    }
+    if ns > u64::MAX as u128 {
+        Some(Duration::from_nanos(u64::MAX))
+    } else {
+        Some(Duration::from_nanos(ns as u64))
+    }
+}
+
+/// Win10/Win11 hybrid waiter: waitable timer for long waits, `spin_loop` for the
+/// final sub-millisecond stretch, and stop-event wakeup for instant stop.
+pub struct HybridWaiter {
+    stop_event: Option<Arc<StopEvent>>,
+    timer: Option<WaitableTimer>,
+}
+
+impl HybridWaiter {
+    pub fn new(stop_event: Option<Arc<StopEvent>>) -> Self {
+        Self {
+            stop_event,
+            timer: WaitableTimer::new(),
+        }
+    }
+
+    /// Waits until `deadline` or stop. Returns false if stopped.
+    pub fn wait_until(&self, deadline: Instant, stop: &AtomicBool) -> bool {
+        // Spin only the final 150 µs. The high-resolution waitable timer covers
+        // the rest, which cuts CPU use at 500-1000 CPS sharply. Very short
+        // waits are spun directly because sub-250 µs timer arms wake late on
+        // Windows and would cost more CPS than the spin saves.
+        const SPIN_MARGIN_NS: u128 = 150_000; // ~0.15 ms
+        const TIMER_MIN_SLEEP_NS: u128 = 400_000; // ~0.4 ms
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                return false;
+            }
+            let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
+                return true;
+            };
+            let rem_ns = rem.as_nanos();
+            if rem_ns == 0 {
+                return true;
+            }
+            // With a timer, only arm it when the sleep part is long enough to
+            // wake accurately; otherwise spin. Without a timer, use the coarse
+            // 1 ms fallback only above 1.5 ms.
+            let use_wait = if self.timer.is_some() {
+                rem_ns > SPIN_MARGIN_NS + TIMER_MIN_SLEEP_NS
+            } else {
+                rem_ns > 1_500_000
+            };
+            if use_wait {
+                if let (Some(timer), Some(stop_ev)) = (&self.timer, &self.stop_event) {
+                    let wait_ns = rem_ns.saturating_sub(SPIN_MARGIN_NS);
+                    if let Some(wait) = duration_from_nanos(wait_ns) {
+                        if timer.arm(wait) {
+                            let handles = [stop_ev.raw(), timer.raw()];
+                            let r =
+                                unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, u32::MAX) };
+                            if r == WAIT_OBJECT_0 {
+                                return false;
+                            }
+                            if r == WAIT_OBJECT_0 + 1 {
+                                continue;
+                            }
+                        }
+                    }
+                }
+                // Fallback when the high-res/plain timer is unavailable: short
+                // interruptible slices, then re-check with nanosecond deadline.
+                let slice_ns = rem_ns
+                    .saturating_sub(SPIN_MARGIN_NS)
+                    .clamp(100_000, 1_500_000);
+                let Some(slice) = duration_from_nanos(slice_ns) else {
+                    return !stop.load(Ordering::Relaxed);
+                };
+                if !self.fallback_wait(slice, stop) {
+                    return false;
+                }
+            } else {
+                while Instant::now() < deadline {
+                    if stop.load(Ordering::Relaxed) {
+                        return false;
+                    }
+                    std::hint::spin_loop();
+                }
+                return !stop.load(Ordering::Relaxed);
+            }
+        }
+    }
+
+    fn fallback_wait(&self, slice: Duration, stop: &AtomicBool) -> bool {
+        if let Some(ev) = &self.stop_event {
+            let ms = slice
+                .as_nanos()
+                .div_ceil(1_000_000)
+                .clamp(1, (u32::MAX - 1) as u128) as u32;
+            let handles = [ev.raw()];
+            let r = unsafe { WaitForMultipleObjects(1, handles.as_ptr(), 0, ms) };
+            if r == WAIT_OBJECT_0 {
+                return false;
+            }
+            if r == u32::MAX {
+                std::thread::sleep(slice);
+            }
+            !stop.load(Ordering::Relaxed)
+        } else {
+            std::thread::sleep(slice);
+            !stop.load(Ordering::Relaxed)
+        }
+    }
+}
+
+#[inline]
+fn xorshift64(mut x: u64) -> u64 {
+    if x == 0 {
+        x = 0x5EED_CAFE_BABE_1234;
+    }
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    x
+}
+
+/// Picks the target for one click cycle (multi-point cycling + humanize ±2 px).
+#[inline]
+fn next_target(settings: &ClickerSettings, multi_idx: &mut usize, rng: &mut u64) -> (i32, i32) {
+    let (mut tx, mut ty) = if settings.target_mode == 2 && !settings.multi_points.is_empty() {
+        let len = settings.multi_points.len();
+        let pt = settings.multi_points[*multi_idx % len];
+        *multi_idx = (*multi_idx).wrapping_add(1);
+        pt
+    } else {
+        (settings.fixed_x, settings.fixed_y)
+    };
+    if settings.humanize && settings.use_abs {
+        *rng = xorshift64(*rng);
+        tx = tx.wrapping_add(((*rng % 5) as i32) - 2);
+        *rng = xorshift64(*rng);
+        ty = ty.wrapping_add(((*rng % 5) as i32) - 2);
+    }
+    (tx, ty)
+}
+
+#[inline]
+fn update_cps(rt: &ClickerRuntime, clicks: u64, start: Instant) {
+    let elapsed_s = start.elapsed().as_secs_f64().max(0.05);
+    let raw = (clicks as f64 / elapsed_s) * 10.0;
+    let val = if raw.is_finite() && raw > 0.0 {
+        raw.min(u32::MAX as f64) as u32
+    } else {
+        0
+    };
+    rt.actual_cps_x10.store(val, Ordering::Relaxed);
+}
+
+/// True when `SendInput` inserted the DOWN event but not its matching UP.
+fn down_is_pending(inserted: usize) -> bool {
+    inserted == 1
+}
+
+/// Handles partial/blocked `SendInput` results for one click (two INPUT events)
+/// so a DOWN event can never stay stuck. Returns 1 if the click's DOWN reached
+/// the desktop, otherwise 0.
+fn finish_dispatch(inserted: usize, button: u8, fail_streak: &mut u32) -> usize {
+    let clamped = inserted.min(INPUTS_PER_CLICK);
+    if down_is_pending(clamped) {
+        force_button_up(button);
+    }
+    if clamped == INPUTS_PER_CLICK {
+        *fail_streak = 0;
+    } else {
+        *fail_streak = fail_streak.saturating_add(1);
+        // Tiny yield guard on partial dispatch so the desktop/UI stays responsive.
+        std::thread::yield_now();
+    }
+    usize::from(clamped >= 1)
+}
+
+/// Returns the next deadline on a drift-correcting schedule. Wake lateness
+/// up to half the interval is recovered on the next click, so
+/// timer jitter does not permanently lower CPS. A longer stall resynchronizes
+/// instead of bursting clicks to catch up. `None` means the next click is
+/// already due (the caller runs a short cooldown and resyncs).
+fn schedule_next_click(
+    prev_due: Instant,
+    click_start: Instant,
+    wait_dur: Duration,
+    now: Instant,
+) -> Option<Instant> {
+    let late = click_start.saturating_duration_since(prev_due);
+    let base = if late <= wait_dur / 2 { prev_due } else { click_start };
+    let target = base.checked_add(wait_dur)?;
+    (target > now).then_some(target)
+}
+
+/// Waits for a paced deadline. When the corner failsafe is on, long waits are
+/// split into 25 ms slices so a corner flick stops even at 0.1 CPS.
+fn wait_until_paced(
+    deadline: Instant,
+    corner_failsafe: bool,
+    waiter: &HybridWaiter,
+    stop: &AtomicBool,
+) -> bool {
+    if !corner_failsafe {
+        return waiter.wait_until(deadline, stop);
+    }
+    loop {
+        let slice_end = Instant::now()
+            .checked_add(Duration::from_millis(25))
+            .map(|t| t.min(deadline))
+            .unwrap_or(deadline);
+        if !waiter.wait_until(slice_end, stop) {
+            return false;
+        }
+        if slice_end >= deadline {
+            return true;
+        }
+        let (cx, cy) = get_cursor_pos();
+        if cx <= 4 && cy <= 4 {
+            return false;
+        }
+    }
+}
+
+/// Advances the drift-correcting schedule by one interval and waits until the
+/// next click. On an overrun (SendInput/target stall), adds a short cooldown
+/// (at most 250 µs) so a saturated queue is not hammered. Returns false if stopped
+/// or the corner failsafe tripped.
+fn pace_next_click(
+    settings: &ClickerSettings,
+    rng: &mut u64,
+    click_start: Instant,
+    next_due: &mut Instant,
+    timed_limit: Option<Instant>,
+    waiter: &HybridWaiter,
+    stop: &AtomicBool,
+) -> bool {
+    let ns: u64 = if settings.humanize {
+        *rng = xorshift64(*rng);
+        let jitter = ((*rng % 25) as f64 - 12.0) / 100.0;
+        let wait = (settings.interval_ns_f64 * (1.0 + jitter)).max(1.0);
+        if wait.is_finite() && wait < u64::MAX as f64 {
+            wait.round().max(1.0) as u64
+        } else {
+            settings.interval_ns.max(1)
+        }
+    } else {
+        settings.interval_ns.max(1)
+    };
+    let Some(wait_dur) = duration_from_nanos(ns as u128) else {
+        return !stop.load(Ordering::Relaxed);
+    };
+    let now = Instant::now();
+    if let Some(target) = schedule_next_click(*next_due, click_start, wait_dur, now) {
+        *next_due = target;
+        // Do not sleep past a timed-repeat limit: wait to the limit, then let
+        // the loop's top check end the run.
+        let wait_end = match timed_limit {
+            Some(limit) if limit < target => limit,
+            _ => target,
+        };
+        if wait_end > now && !wait_until_paced(wait_end, settings.corner_failsafe, waiter, stop) {
+            return false;
+        }
+        return !stop.load(Ordering::Relaxed);
+    }
+    // The click overran its interval (slow target, hook or SendInput). Resync
+    // and pause briefly so the input queue can drain instead of being hammered.
+    let cooldown = wait_dur
+        .min(Duration::from_millis(1))
+        .min(Duration::from_micros(250));
+    let Some(deadline) = now.checked_add(cooldown) else {
+        *next_due = now;
+        return !stop.load(Ordering::Relaxed);
+    };
+    let wait_end = match timed_limit {
+        Some(limit) if limit < deadline => limit,
+        _ => deadline,
+    };
+    if wait_end > now && !wait_until_paced(wait_end, settings.corner_failsafe, waiter, stop) {
+        return false;
+    }
+    *next_due = deadline;
+    !stop.load(Ordering::Relaxed)
+}
+
+/// Runs the full autoclicker job on the dedicated worker thread.
+pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
+    let _timer_guard = HighResTimerGuard::new();
+    crate::win32_input::raise_thread_priority();
+    let waiter = HybridWaiter::new(rt.stop_event.clone());
+
+    if settings.start_delay_sec > 0 {
+        rt.state.store(STATE_COUNTDOWN, Ordering::SeqCst);
+        for rem in (1..=settings.start_delay_sec).rev() {
+            rt.countdown_sec.store(rem, Ordering::Relaxed);
+            rt.dirty_ui.store(true, Ordering::Relaxed);
+            let ok = match Instant::now().checked_add(Duration::from_secs(1)) {
+                Some(deadline) => waiter.wait_until(deadline, &rt.stop_flag),
+                None => sleep_interruptible(1000, &rt.stop_flag),
+            };
+            if !ok {
+                rt.state.store(STATE_IDLE, Ordering::SeqCst);
+                rt.countdown_sec.store(0, Ordering::Relaxed);
+                rt.dirty_ui.store(true, Ordering::Relaxed);
+                return;
+            }
+        }
+        rt.countdown_sec.store(0, Ordering::Relaxed);
+    }
+
+    rt.state.store(
+        if settings.is_burst {
+            STATE_BURST
+        } else {
+            STATE_CLICKING
+        },
+        Ordering::SeqCst,
+    );
+    rt.dirty_ui.store(true, Ordering::Relaxed);
+
+    if settings.is_hold {
+        if settings.target_mode == 1 {
+            crate::win32_input::move_mouse_abs(settings.fixed_x, settings.fixed_y);
+        }
+        let guard = MouseButtonGuard::down(settings.button);
+        let start = Instant::now();
+        loop {
+            if rt.stop_flag.load(Ordering::Relaxed) {
+                break;
+            }
+            if settings.corner_failsafe {
+                let (cx, cy) = get_cursor_pos();
+                if cx <= 4 && cy <= 4 {
+                    break;
+                }
+            }
+            if settings.repeat_mode == 2
+                && start.elapsed().as_secs() >= settings.repeat_seconds
+            {
+                break;
+            }
+            if !sleep_interruptible(8, &rt.stop_flag) {
+                break;
+            }
+        }
+        guard.release();
+        rt.state.store(STATE_IDLE, Ordering::SeqCst);
+        rt.dirty_ui.store(true, Ordering::Relaxed);
+        return;
+    }
+
+    let start = Instant::now();
+    let mut rng: u64 = 0x9E37_79B9_7F4A_7C15 ^ (start.elapsed().as_nanos() as u64);
+    let timed_limit = if !settings.is_burst && settings.repeat_mode == 2 {
+        start.checked_add(Duration::from_secs(settings.repeat_seconds))
+    } else {
+        None
+    };
+    let mut next_due = Instant::now();
+    let mut clicks: u64 = 0;
+    let mut multi_idx: usize = 0;
+    let mut vs = VirtualScreen::current();
+    let mut fail_streak: u32 = 0;
+    let mut cycle_counter: u64 = 0;
+    let mut buf: [INPUT; INPUTS_PER_CLICK] = std::array::from_fn(|_| empty_input());
+    let mut next_failsafe_check = Instant::now();
+
+    loop {
+        if rt.stop_flag.load(Ordering::Relaxed) {
+            break;
+        }
+
+        // Cycle limit checks.
+        if settings.is_burst {
+            if clicks >= settings.burst_limit {
+                break;
+            }
+        } else if settings.repeat_mode == 1 && clicks >= settings.repeat_limit {
+            break;
+        }
+        if !settings.is_burst
+            && settings.repeat_mode == 2
+            && start.elapsed().as_secs() >= settings.repeat_seconds
+        {
+            break;
+        }
+        if settings.corner_failsafe {
+            let now = Instant::now();
+            if now >= next_failsafe_check {
+                next_failsafe_check = now
+                    .checked_add(Duration::from_millis(4))
+                    .unwrap_or(now);
+                let (cx, cy) = get_cursor_pos();
+                if cx <= 4 && cy <= 4 {
+                    break;
+                }
+            }
+        }
+        if settings.use_abs && cycle_counter != 0 && (cycle_counter & 0xFFF) == 0 {
+            vs = VirtualScreen::current();
+        }
+
+        // Background-window mode: keep the original PostMessage path intact.
+        if let Some(hwnd) = settings.bg_hwnd {
+            let cycle_start = Instant::now();
+            let (tx, ty) = next_target(&settings, &mut multi_idx, &mut rng);
+            let mut sent = false;
+            for t in 0..settings.taps {
+                if rt.stop_flag.load(Ordering::Relaxed) {
+                    break;
+                }
+                if settings.corner_failsafe {
+                    let (cx, cy) = get_cursor_pos();
+                    if cx <= 4 && cy <= 4 {
+                        rt.stop_flag.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                }
+                let (px, py) = if settings.use_abs {
+                    (tx, ty)
+                } else {
+                    get_cursor_pos()
+                };
+                if post_bg_click(hwnd, settings.button, px, py) {
+                    sent = true;
+                } else {
+                    fail_streak = fail_streak.saturating_add(1);
+                }
+                if t + 1 < settings.taps {
+                    let Some(deadline) =
+                        Instant::now().checked_add(Duration::from_millis(TAP_GAP_MS))
+                    else {
+                        break;
+                    };
+                    if !waiter.wait_until(deadline, &rt.stop_flag) {
+                        break;
+                    }
+                }
+            }
+            if sent {
+                fail_streak = 0;
+                clicks = clicks.saturating_add(1);
+                rt.click_count.store(clicks, Ordering::Relaxed);
+                update_cps(&rt, clicks, start);
+            } else if fail_streak >= 2 {
+                if let Some(deadline) = Instant::now().checked_add(Duration::from_millis(1)) {
+                    if !waiter.wait_until(deadline, &rt.stop_flag) {
+                        break;
+                    }
+                }
+            }
+            if !pace_next_click(
+                &settings,
+                &mut rng,
+                cycle_start,
+                &mut next_due,
+                timed_limit,
+                &waiter,
+                &rt.stop_flag,
+            ) {
+                break;
+            }
+            cycle_counter = cycle_counter.wrapping_add(1);
+            continue;
+        }
+
+        // Multi-tap (Double/Triple): one SendInput per tap, preserving the 25 ms gap.
+        if settings.taps > 1 {
+            let cycle_start = Instant::now();
+            let (tx, ty) = next_target(&settings, &mut multi_idx, &mut rng);
+            let mut any_sent = false;
+            for t in 0..settings.taps {
+                if rt.stop_flag.load(Ordering::Relaxed) {
+                    break;
+                }
+                if settings.corner_failsafe {
+                    let (cx, cy) = get_cursor_pos();
+                    if cx <= 4 && cy <= 4 {
+                        rt.stop_flag.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                }
+                if settings.use_abs {
+                    let (nx, ny) = vs.normalize(tx, ty);
+                    buf[0] = mouse_move_down_input(nx, ny, settings.button);
+                } else {
+                    buf[0] = mouse_down_input(settings.button);
+                }
+                buf[1] = mouse_up_input(settings.button);
+                let inserted = send_inputs(&buf[..INPUTS_PER_CLICK]) as usize;
+                let done = finish_dispatch(inserted, settings.button, &mut fail_streak);
+                if done > 0 {
+                    any_sent = true;
+                }
+                if t + 1 < settings.taps {
+                    let Some(deadline) =
+                        Instant::now().checked_add(Duration::from_millis(TAP_GAP_MS))
+                    else {
+                        break;
+                    };
+                    if !waiter.wait_until(deadline, &rt.stop_flag) {
+                        break;
+                    }
+                }
+            }
+            if any_sent {
+                clicks = clicks.saturating_add(1);
+                rt.click_count.store(clicks, Ordering::Relaxed);
+                update_cps(&rt, clicks, start);
+            }
+            if fail_streak >= 2 {
+                if let Some(deadline) = Instant::now().checked_add(Duration::from_millis(1)) {
+                    if !waiter.wait_until(deadline, &rt.stop_flag) {
+                        break;
+                    }
+                }
+            }
+            if !pace_next_click(
+                &settings,
+                &mut rng,
+                cycle_start,
+                &mut next_due,
+                timed_limit,
+                &waiter,
+                &rt.stop_flag,
+            ) {
+                break;
+            }
+            cycle_counter = cycle_counter.wrapping_add(1);
+            continue;
+        }
+
+        // Single tap: one click per `SendInput` (two INPUT events), paced to the
+        // configured rate so the Windows input queue never saturates the desktop.
+        let click_start = Instant::now();
+        let (tx, ty) = next_target(&settings, &mut multi_idx, &mut rng);
+        if settings.use_abs {
+            let (nx, ny) = vs.normalize(tx, ty);
+            buf[0] = mouse_move_down_input(nx, ny, settings.button);
+        } else {
+            buf[0] = mouse_down_input(settings.button);
+        }
+        buf[1] = mouse_up_input(settings.button);
+        let inserted = send_inputs(&buf[..INPUTS_PER_CLICK]) as usize;
+        let done = finish_dispatch(inserted, settings.button, &mut fail_streak);
+        if done > 0 {
+            clicks = clicks.saturating_add(done as u64);
+            rt.click_count.store(clicks, Ordering::Relaxed);
+            update_cps(&rt, clicks, start);
+        }
+        if fail_streak >= 2 {
+            if let Some(deadline) = Instant::now().checked_add(Duration::from_millis(1)) {
+                if !waiter.wait_until(deadline, &rt.stop_flag) {
+                    break;
+                }
+            }
+        }
+        if !pace_next_click(
+            &settings,
+            &mut rng,
+            click_start,
+            &mut next_due,
+            timed_limit,
+            &waiter,
+            &rt.stop_flag,
+        ) {
+            break;
+        }
+        cycle_counter = cycle_counter.wrapping_add(1);
+    }
+
+    rt.state.store(STATE_IDLE, Ordering::SeqCst);
+    rt.actual_cps_x10.store(0, Ordering::Relaxed);
+    rt.dirty_ui.store(true, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{ClickerConfig, SafetyConfig};
+    use crate::win32_input::{
+        mouse_button_flags, mouse_down_input, mouse_move_down_input, mouse_up_input,
+    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK,
+    };
+
+    fn flgs(inp: &INPUT) -> u32 {
+        assert_eq!(inp.r#type, INPUT_MOUSE);
+        unsafe { inp.Anonymous.mi.dwFlags }
+    }
+
+    fn mouse_data(inp: &INPUT) -> u32 {
+        unsafe { inp.Anonymous.mi.mouseData }
+    }
+
+    fn mouse_xy(inp: &INPUT) -> (i32, i32) {
+        unsafe { (inp.Anonymous.mi.dx, inp.Anonymous.mi.dy) }
+    }
+
+    #[test]
+    fn settings_snapshot_preserves_features_and_sanitizes_math() {
+        let mut cfg = ClickerConfig {
+            cps: 0.0,
+            action: 2, // Triple
+            target_mode: 2,
+            multi_points: vec![(10, 20), (30, 40)],
+            trigger_mode: 2,
+            burst_count: 7,
+            ..Default::default()
+        };
+        let safety = SafetyConfig {
+            corner_flick_failsafe: true,
+            ..Default::default()
+        };
+        let s = ClickerSettings::from_config(&cfg, &safety);
+        assert_eq!(s.taps, 3);
+        assert!(s.use_abs);
+        assert_eq!(s.multi_points, vec![(10, 20), (30, 40)]);
+        assert!(s.is_burst);
+        assert_eq!(s.burst_limit, 7);
+        // Legacy uncapped value (0) now runs at the safe maximum pace.
+        assert_eq!(s.interval_ns, 500_000);
+
+        cfg.cps = f64::NAN;
+        let s = ClickerSettings::from_config(&cfg, &safety);
+        assert_eq!(s.interval_ns, 500_000);
+
+        cfg.cps = -5.0;
+        let s = ClickerSettings::from_config(&cfg, &safety);
+        assert_eq!(s.interval_ns, 500_000);
+
+        cfg.action = 0;
+        cfg.target_mode = 0;
+        cfg.cps = 0.1;
+        let s = ClickerSettings::from_config(&cfg, &safety);
+        assert_eq!(s.interval_ns, 10_000_000_000);
+
+        cfg.cps = 1000.0;
+        let s = ClickerSettings::from_config(&cfg, &safety);
+        assert_eq!(s.interval_ns, 1_000_000);
+
+        // Rates above the safe maximum clamp so the input queue cannot saturate
+        // and freeze desktop input.
+        cfg.cps = 5000.0;
+        let s = ClickerSettings::from_config(&cfg, &safety);
+        assert_eq!(s.interval_ns, 500_000);
+
+        cfg.cps = f64::MAX;
+        let s = ClickerSettings::from_config(&cfg, &safety);
+        assert_eq!(s.interval_ns, 500_000);
+
+        cfg.cps = 5000.0;
+        cfg.speed_cap_cps = 800.0;
+        let s = ClickerSettings::from_config(&cfg, &safety);
+        assert_eq!(s.interval_ns, 1_250_000);
+
+        cfg.speed_cap_cps = 2500.0;
+        let s = ClickerSettings::from_config(&cfg, &safety);
+        assert_eq!(s.interval_ns, 500_000);
+    }
+
+    #[test]
+    fn input_builders_never_combine_down_and_up() {
+        for button in 0u8..=4 {
+            let (down, up, data) = mouse_button_flags(button);
+            assert_ne!(down, up);
+            assert_eq!(down & up, 0, "button {button} must use separate down/up flags");
+            let d = mouse_down_input(button);
+            let u = mouse_up_input(button);
+            assert_eq!(flgs(&d), down);
+            assert_eq!(flgs(&u), up);
+            assert_eq!(mouse_data(&d), data);
+            assert_eq!(mouse_data(&u), data);
+        }
+        // X1/X2 carry the documented mouseData identifiers.
+        let (_, _, x1) = mouse_button_flags(3);
+        let (_, _, x2) = mouse_button_flags(4);
+        assert_eq!(x1, 1);
+        assert_eq!(x2, 2);
+
+        // Absolute target: move + down share one INPUT, UP stays a separate INPUT.
+        for button in 0u8..=4 {
+            let (down, up, data) = mouse_button_flags(button);
+            let md = mouse_move_down_input(1234, 5678, button);
+            assert_eq!(
+                flgs(&md),
+                MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK | down
+            );
+            assert_eq!(flgs(&md) & up, 0);
+            assert_eq!(mouse_data(&md), data);
+            assert_eq!(mouse_xy(&md), (1234, 5678));
+        }
+    }
+
+    #[test]
+    fn schedule_recovers_small_lateness_and_resyncs_after_stall() {
+        let t0 = Instant::now();
+        let interval = Duration::from_micros(500);
+        // Click due at t0+500us starts 50us late; send takes 250us.
+        let prev_due = t0 + interval;
+        let click_start = prev_due + Duration::from_micros(50);
+        let now = click_start + Duration::from_micros(250);
+        assert_eq!(
+            schedule_next_click(prev_due, click_start, interval, now),
+            Some(t0 + interval * 2)
+        );
+        // A big stall (>50% of interval late) resyncs from the actual start.
+        let late_start = prev_due + Duration::from_micros(300);
+        let now2 = late_start + Duration::from_micros(100);
+        assert_eq!(
+            schedule_next_click(prev_due, late_start, interval, now2),
+            Some(late_start + interval)
+        );
+        // Overrun: no wait (caller applies a short cooldown).
+        assert_eq!(
+            schedule_next_click(prev_due, prev_due, interval, prev_due + interval * 2),
+            None
+        );
+    }
+
+    #[test]
+    fn partial_dispatch_math_never_leaves_a_down_unpaired() {
+        // One click = 2 INPUT events: (MOVE + DOWN) or DOWN, then UP.
+        assert!(!down_is_pending(0));
+        assert!(down_is_pending(1));
+        assert!(!down_is_pending(2));
+    }
+
+    #[test]
+    fn relative_due_time_never_overflows_or_becomes_zero() {
+        assert_eq!(relative_due_100ns(Duration::ZERO), None);
+        assert_eq!(relative_due_100ns(Duration::from_nanos(1)), Some(-1));
+        assert_eq!(relative_due_100ns(Duration::from_nanos(99)), Some(-1));
+        assert_eq!(relative_due_100ns(Duration::from_nanos(100)), Some(-1));
+        assert_eq!(relative_due_100ns(Duration::from_nanos(150)), Some(-2));
+        assert_eq!(
+            relative_due_100ns(Duration::from_secs(10)),
+            Some(-100_000_000)
+        );
+        let max_due = relative_due_100ns(Duration::MAX).unwrap();
+        assert!(max_due < 0);
+        assert!(max_due >= -i64::MAX);
+    }
+
+    #[test]
+    fn timer_and_stop_event_wake_early() {
+        // Both Win10 and Win11 must create a usable timer without panicking.
+        let _timer = WaitableTimer::new();
+        let Some(ev) = StopEvent::new() else {
+            return; // extremely restricted environment: fallback path still works
+        };
+        let ev = Arc::new(ev);
+        let waiter = HybridWaiter::new(Some(Arc::clone(&ev)));
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop2 = Arc::clone(&stop);
+        let ev2 = Arc::clone(&ev);
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(10));
+            stop2.store(true, Ordering::SeqCst);
+            ev2.signal();
+        });
+        let t0 = Instant::now();
+        let deadline = t0 + Duration::from_millis(300);
+        let ok = waiter.wait_until(deadline, &stop);
+        let elapsed = t0.elapsed();
+        let _ = t.join();
+        assert!(!ok, "stop event should cancel the wait");
+        assert!(
+            elapsed < Duration::from_millis(150),
+            "stop wake took {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn hybrid_waiter_reaches_short_deadline() {
+        let ev = StopEvent::new().map(Arc::new);
+        let waiter = HybridWaiter::new(ev);
+        let stop = AtomicBool::new(false);
+        let t0 = Instant::now();
+        let deadline = t0 + Duration::from_millis(6);
+        assert!(waiter.wait_until(deadline, &stop));
+        assert!(t0.elapsed() >= Duration::from_millis(6));
+    }
+
+    #[test]
+    fn timed_limit_caps_wait_before_next_interval() {
+        let cfg = ClickerConfig {
+            cps: 20.0,
+            ..Default::default()
+        };
+        let safety = SafetyConfig {
+            corner_flick_failsafe: false,
+            ..Default::default()
+        };
+        let settings = ClickerSettings::from_config(&cfg, &safety);
+        let waiter = HybridWaiter::new(StopEvent::new().map(Arc::new));
+        let stop = AtomicBool::new(false);
+        let mut rng = 1u64;
+        let t0 = Instant::now();
+        let mut next_due = t0;
+        let limit = t0 + Duration::from_millis(5);
+        assert!(pace_next_click(
+            &settings,
+            &mut rng,
+            t0,
+            &mut next_due,
+            Some(limit),
+            &waiter,
+            &stop
+        ));
+        let elapsed = t0.elapsed();
+        assert!(elapsed >= Duration::from_millis(4), "woke too early: {elapsed:?}");
+        assert!(
+            elapsed < Duration::from_millis(40),
+            "wait was not capped at the timed limit: {elapsed:?}"
+        );
+        assert!(next_due >= limit);
+    }
+
+}

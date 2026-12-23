@@ -222,7 +222,6 @@ export component ClickerTab inherits VerticalLayout {
                                 MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "20"; selected: root.cps-preset == 20; clicked => { root.set-cps-preset(20); } }
                                 MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "50"; selected: root.cps-preset == 50; clicked => { root.set-cps-preset(50); } }
                                 MacBtn { width: 42px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "100"; selected: root.cps-preset == 100; clicked => { root.set-cps-preset(100); } }
-                                MacBtn { width: 44px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "Max"; selected: root.cps-preset == 0; clicked => { root.set-cps-preset(0); } }
                             }
                         }
                         MacDivider {}
@@ -439,7 +438,7 @@ export component ClickerTab inherits VerticalLayout {
                             }
                             HorizontalLayout {
                                 spacing: 6px;
-                                Text { text: "Max speed"; font-size: 14px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                                Text { text: "Speed cap"; font-size: 14px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
                                 MacInput { width: 50px; y: (parent.height - self.height) / 2; text <=> root.speed-cap-text; placeholder: "Off"; edited(v) => { root.set-speed-cap(v); } }
                                 Text { text: "/s"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                             }

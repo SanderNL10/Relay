@@ -1,5 +1,6 @@
 use crate::types::WindowInfo;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Once;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{BOOL, FILETIME, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
@@ -7,9 +8,12 @@ use windows_sys::Win32::Graphics::Dwm::{
 };
 use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, ScreenToClient, SetWindowRgn};
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
-use windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet;
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, GetSystemTimes,
+    GetCurrentProcess, GetCurrentProcessId, GetCurrentThread, GetSystemTimes,
+    ProcessPowerThrottling, SetProcessInformation, SetThreadPriority,
+    PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+    PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE,
+    THREAD_PRIORITY_ABOVE_NORMAL,
 };
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -100,8 +104,44 @@ pub fn current_modifiers() -> u32 {
     m
 }
 
-fn send_mouse(flags: u32, dx: i32, dy: i32, data: u32) {
-    let inp = INPUT {
+/// Cached virtual-screen geometry. Normalizing coordinates with this avoids four
+/// `GetSystemMetrics` calls per absolute mouse move inside the clicker hot loop.
+#[derive(Clone, Copy, Debug)]
+pub struct VirtualScreen {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl VirtualScreen {
+    pub fn current() -> Self {
+        unsafe {
+            Self {
+                x: GetSystemMetrics(SM_XVIRTUALSCREEN),
+                y: GetSystemMetrics(SM_YVIRTUALSCREEN),
+                w: GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1),
+                h: GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1),
+            }
+        }
+    }
+
+    pub fn normalize(&self, x: i32, y: i32) -> (i32, i32) {
+        let nx = (((x as i64 - self.x as i64) * 65535) / (self.w - 1).max(1) as i64)
+            .clamp(0, 65535) as i32;
+        let ny = (((y as i64 - self.y as i64) * 65535) / (self.h - 1).max(1) as i64)
+            .clamp(0, 65535) as i32;
+        (nx, ny)
+    }
+}
+
+pub fn empty_input() -> INPUT {
+    // All-zero is a valid bit pattern for the Win32 INPUT union.
+    unsafe { std::mem::zeroed() }
+}
+
+pub fn mouse_input(flags: u32, dx: i32, dy: i32, data: u32) -> INPUT {
+    INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {
             mi: MOUSEINPUT {
@@ -113,53 +153,182 @@ fn send_mouse(flags: u32, dx: i32, dy: i32, data: u32) {
                 dwExtraInfo: 0,
             },
         },
-    };
-    unsafe { SendInput(1, &inp, std::mem::size_of::<INPUT>() as i32) };
+    }
+}
+
+/// Returns `(down_flags, up_flags, mouse_data)` for a button (0..=4).
+/// Down and up are always distinct flags and are never combined in one INPUT.
+pub fn mouse_button_flags(button: u8) -> (u32, u32, u32) {
+    match button {
+        1 => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, 0),
+        2 => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, 0),
+        3 => (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 1),
+        4 => (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 2),
+        _ => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, 0),
+    }
+}
+
+pub fn mouse_down_input(button: u8) -> INPUT {
+    let (down, _, data) = mouse_button_flags(button);
+    mouse_input(down, 0, 0, data)
+}
+
+pub fn mouse_up_input(button: u8) -> INPUT {
+    let (_, up, data) = mouse_button_flags(button);
+    mouse_input(up, 0, 0, data)
+}
+
+/// Moves to an absolute point and presses the button in one mouse event.
+/// The matching UP event is still always a separate INPUT entry.
+pub fn mouse_move_down_input(nx: i32, ny: i32, button: u8) -> INPUT {
+    let (down, _, data) = mouse_button_flags(button);
+    mouse_input(
+        MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK | down,
+        nx,
+        ny,
+        data,
+    )
+}
+
+/// Sends a pre-built INPUT batch in one syscall. Returns the count inserted by Windows.
+pub fn send_inputs(buf: &[INPUT]) -> u32 {
+    if buf.is_empty() {
+        return 0;
+    }
+    unsafe { SendInput(buf.len() as u32, buf.as_ptr(), std::mem::size_of::<INPUT>() as i32) }
+}
+
+fn send_mouse(flags: u32, dx: i32, dy: i32, data: u32) -> u32 {
+    send_inputs(&[mouse_input(flags, dx, dy, data)])
 }
 
 pub fn move_mouse_abs(x: i32, y: i32) {
-    unsafe {
-        let vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-        let vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
-        let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1);
-        let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1);
-        let nx = (((x - vx) as i64 * 65535) / (vw - 1).max(1) as i64).clamp(0, 65535) as i32;
-        let ny = (((y - vy) as i64 * 65535) / (vh - 1).max(1) as i64).clamp(0, 65535) as i32;
-        send_mouse(
-            MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
-            nx,
-            ny,
-            0,
-        );
-    }
+    let vs = VirtualScreen::current();
+    let (nx, ny) = vs.normalize(x, y);
+    send_mouse(
+        MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+        nx,
+        ny,
+        0,
+    );
 }
 
 pub fn mouse_button_down(button: u8) {
-    match button {
-        1 => send_mouse(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0),
-        2 => send_mouse(MOUSEEVENTF_MIDDLEDOWN, 0, 0, 0),
-        3 => send_mouse(MOUSEEVENTF_XDOWN, 0, 0, 1),
-        4 => send_mouse(MOUSEEVENTF_XDOWN, 0, 0, 2),
-        _ => send_mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0),
+    let (down, _, data) = mouse_button_flags(button);
+    send_mouse(down, 0, 0, data);
+}
+
+/// Best-effort bounded retry for a button release. Used on stop and partial-send
+/// recovery so a click can never stay logically pressed if the desktop briefly rejects input.
+pub fn force_button_up(button: u8) {
+    let (_, up, data) = mouse_button_flags(button);
+    for attempt in 0..8 {
+        if send_mouse(up, 0, 0, data) != 0 {
+            return;
+        }
+        if attempt < 7 {
+            if attempt < 2 {
+                std::thread::yield_now();
+            } else {
+                // Give a briefly blocked desktop time to accept the release.
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
     }
 }
 
-pub fn mouse_button_up(button: u8) {
-    match button {
-        1 => send_mouse(MOUSEEVENTF_RIGHTUP, 0, 0, 0),
-        2 => send_mouse(MOUSEEVENTF_MIDDLEUP, 0, 0, 0),
-        3 => send_mouse(MOUSEEVENTF_XUP, 0, 0, 1),
-        4 => send_mouse(MOUSEEVENTF_XUP, 0, 0, 2),
-        _ => send_mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0),
+/// RAII mouse button hold. Drop always sends the matching UP event, even on early break/panic.
+pub struct MouseButtonGuard {
+    button: u8,
+    released: bool,
+}
+
+impl MouseButtonGuard {
+    pub fn down(button: u8) -> Self {
+        mouse_button_down(button);
+        Self {
+            button,
+            released: false,
+        }
+    }
+
+    pub fn release(mut self) {
+        self.send_up();
+    }
+
+    fn send_up(&mut self) {
+        if !self.released {
+            self.released = true;
+            force_button_up(self.button);
+        }
+    }
+}
+
+impl Drop for MouseButtonGuard {
+    fn drop(&mut self) {
+        self.send_up();
     }
 }
 
 pub fn mouse_click(button: u8, hold_ms: u32, stop: &AtomicBool) {
-    mouse_button_down(button);
-    if hold_ms > 0 {
-        let _ = sleep_interruptible(hold_ms as u64, stop);
+    if hold_ms == 0 {
+        // Single-syscall press/release pair (separate INPUT entries).
+        let batch = [mouse_down_input(button), mouse_up_input(button)];
+        if send_inputs(&batch) == 1 {
+            // Partial send: only DOWN was inserted; release it immediately.
+            force_button_up(button);
+        }
+        return;
     }
-    mouse_button_up(button);
+    let guard = MouseButtonGuard::down(button);
+    let _ = sleep_interruptible(hold_ms as u64, stop);
+    guard.release();
+}
+
+static POWER_THROTTLING_INIT: Once = Once::new();
+
+/// Opts this process out of Windows power throttling once per process.
+/// Windows 11 accepts EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION; Windows 10 1709+
+/// rejects the Win11-only bit and falls back to EXECUTION_SPEED only; older Windows 10
+/// builds reject both and are ignored cleanly.
+pub fn disable_power_throttling_once() {
+    POWER_THROTTLING_INIT.call_once(|| unsafe {
+        let proc = GetCurrentProcess();
+        let size = std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32;
+        let win11 = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+                | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+            StateMask: 0,
+        };
+        let ok = SetProcessInformation(
+            proc,
+            ProcessPowerThrottling,
+            &win11 as *const _ as *mut core::ffi::c_void,
+            size,
+        );
+        if ok == 0 {
+            let win10 = PROCESS_POWER_THROTTLING_STATE {
+                Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+                StateMask: 0,
+            };
+            let _ = SetProcessInformation(
+                proc,
+                ProcessPowerThrottling,
+                &win10 as *const _ as *mut core::ffi::c_void,
+                size,
+            );
+        }
+    });
+}
+
+/// Raises the calling worker thread slightly above normal priority. Kept below
+/// HIGHEST/TIME_CRITICAL so the UI and desktop input threads never starve.
+pub fn raise_thread_priority() {
+    unsafe {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    }
 }
 
 pub fn mouse_scroll(delta: i32) {
@@ -246,7 +415,7 @@ pub fn type_unicode_text(text: &str, stop: &AtomicBool) {
 
 pub fn post_bg_click(hwnd: isize, button: u8, screen_x: i32, screen_y: i32) -> bool {
     let h = hwnd as HWND;
-    if h.is_null() || unsafe { IsWindow(h) == 0 } {
+    if h.is_null() {
         return false;
     }
     let mut pt = POINT {
@@ -255,16 +424,36 @@ pub fn post_bg_click(hwnd: isize, button: u8, screen_x: i32, screen_y: i32) -> b
     };
     unsafe { ScreenToClient(h, &mut pt) };
     let lparam = ((pt.y as isize & 0xFFFF) << 16) | (pt.x as isize & 0xFFFF);
-    let (down_msg, up_msg, wparam) = match button {
-        1 => (WM_RBUTTONDOWN, WM_RBUTTONUP, 0x0002usize),
-        2 => (WM_MBUTTONDOWN, WM_MBUTTONUP, 0x0010usize),
-        _ => (WM_LBUTTONDOWN, WM_LBUTTONUP, 0x0001usize),
+    // WM_LBUTTON*/WM_RBUTTON*/WM_MBUTTON*; WM_XBUTTONDOWN=0x020B,
+    // WM_XBUTTONUP=0x020C with XBUTTON1/2 in the high word and MK_XBUTTON* down.
+    let (down_msg, up_msg, wp_down, wp_up) = match button {
+        0 => (WM_LBUTTONDOWN, WM_LBUTTONUP, 0x0001usize, 0usize),
+        1 => (WM_RBUTTONDOWN, WM_RBUTTONUP, 0x0002usize, 0usize),
+        2 => (WM_MBUTTONDOWN, WM_MBUTTONUP, 0x0010usize, 0usize),
+        3 => (0x020Bu32, 0x020Cu32, 0x0020usize | (1usize << 16), 1usize << 16),
+        4 => (0x020Bu32, 0x020Cu32, 0x0040usize | (2usize << 16), 2usize << 16),
+        _ => return false,
     };
-    unsafe {
-        PostMessageW(h, down_msg, wparam, lparam);
-        PostMessageW(h, up_msg, 0, lparam);
+    let down_ok = unsafe { PostMessageW(h, down_msg, wp_down, lparam) != 0 };
+    if !down_ok {
+        return false;
     }
-    true
+    // DOWN was queued: retry UP so the target cannot stay logically pressed.
+    for attempt in 0..8 {
+        if unsafe { PostMessageW(h, up_msg, wp_up, lparam) != 0 } {
+            return true;
+        }
+        if attempt < 7 {
+            if attempt < 2 {
+                std::thread::yield_now();
+            } else {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+    // WM_CANCELMODE (0x001F): ask the window to cancel any captured press.
+    unsafe { PostMessageW(h, 0x001Fu32, 0, 0) };
+    false
 }
 
 pub fn post_bg_key(hwnd: isize, vk: u32) -> bool {
@@ -273,15 +462,15 @@ pub fn post_bg_key(hwnd: isize, vk: u32) -> bool {
         return false;
     }
     unsafe {
-        PostMessageW(h, WM_KEYDOWN, vk as usize, 1);
-        PostMessageW(
+        let down = PostMessageW(h, WM_KEYDOWN, vk as usize, 1) != 0;
+        let up = PostMessageW(
             h,
             WM_KEYUP,
             vk as usize,
             1 | (1isize << 30) | (1isize << 31),
-        );
+        ) != 0;
+        down && up
     }
-    true
 }
 
 pub fn enumerate_windows(self_hwnd: isize) -> Vec<WindowInfo> {
@@ -420,13 +609,5 @@ pub fn set_own_windows_transitions_disabled(disabled: bool) {
         let pid = GetCurrentProcessId() as isize;
         let param = pid | (if disabled { 1isize << 32 } else { 0 });
         EnumWindows(Some(cb), param);
-    }
-}
-
-/// Hints Windows to trim unused resident pages from this process's working set.
-/// Safe to call after startup, after temporary allocations (e.g. CPU bench), or on minimize.
-pub fn trim_working_set() {
-    unsafe {
-        K32EmptyWorkingSet(GetCurrentProcess());
     }
 }

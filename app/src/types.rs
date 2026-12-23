@@ -50,29 +50,38 @@ impl Default for ClickerConfig {
     }
 }
 
+/// Lowest settable click rate.
+pub const MIN_CPS: f64 = 0.1;
+/// Highest settable click rate. Windows input queues stay responsive up to
+/// about 2,000 clicks/s at one click per `SendInput`; higher rates saturate the
+/// queue and freeze mouse and keyboard input on the desktop.
+pub const MAX_CPS: f64 = 2000.0;
+
+fn normalize_cps(cps: f64) -> f64 {
+    if cps.is_finite() && cps > 0.0 {
+        cps.clamp(MIN_CPS, MAX_CPS)
+    } else {
+        MAX_CPS
+    }
+}
+
 impl ClickerConfig {
-    /// Returns effective CPS, or `0.0` for uncapped hardware speed (no artificial upper limit).
+    /// Returns the effective CPS, always a finite value in `MIN_CPS..=MAX_CPS`.
+    /// Legacy uncapped configs (`cps <= 0`) map to the safe maximum rate.
     pub fn effective_cps(&self) -> f64 {
+        let base = normalize_cps(self.cps);
         let cap = if self.speed_cap_cps.is_finite() && self.speed_cap_cps > 0.0 {
-            Some(self.speed_cap_cps.max(0.1))
+            self.speed_cap_cps.clamp(MIN_CPS, MAX_CPS)
         } else {
-            None
+            MAX_CPS
         };
-        if !self.cps.is_finite() || self.cps <= 0.0 {
-            return cap.unwrap_or(0.0);
-        }
-        let base = self.cps.max(0.1);
-        match cap {
-            Some(c) => base.min(c),
-            None => base,
-        }
+        base.min(cap).clamp(MIN_CPS, MAX_CPS)
     }
 }
 
 pub fn format_cps_value(cps: f64) -> String {
-    if !cps.is_finite() || cps <= 0.0 {
-        "Max".to_string()
-    } else if cps >= 100.0 && (cps - cps.round()).abs() < 0.05 {
+    let cps = normalize_cps(cps);
+    if cps >= 100.0 && (cps - cps.round()).abs() < 0.05 {
         format!("{:.0}", cps)
     } else {
         format!("{:.1}", cps)
@@ -80,10 +89,8 @@ pub fn format_cps_value(cps: f64) -> String {
 }
 
 pub fn format_interval_ms(cps: f64) -> String {
-    if !cps.is_finite() || cps <= 0.0 {
-        return "0".to_string();
-    }
-    let ms = 1000.0 / cps.max(0.1);
+    let cps = normalize_cps(cps);
+    let ms = 1000.0 / cps;
     if ms < 1.0 {
         format!("{:.2}", ms)
     } else if ms < 10.0 {
