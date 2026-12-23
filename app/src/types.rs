@@ -492,6 +492,7 @@ pub struct LiveStats {
     pub actual_cps: f64,
     pub current_macro_step: i32,
     pub countdown_sec: u32,
+    pub countdown_is_macro: bool,
 }
 
 pub fn vk_to_name(vk: u32) -> String {

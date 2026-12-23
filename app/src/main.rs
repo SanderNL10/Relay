@@ -74,6 +74,8 @@ pub(crate) struct UiState {
     pub(crate) toast_until: Option<Instant>,
     pub(crate) clear_confirm_until: Option<Instant>,
     pub(crate) delete_preset_confirm: Option<(usize, Instant)>,
+    pub(crate) macro_baseline: Option<String>,
+    pub(crate) pending_macro_load: Option<(i32, Instant)>,
     pub(crate) pick_minimized: bool,
     pub(crate) pick_hid_main: bool,
     pub(crate) pick_hid_hud: bool,
@@ -84,12 +86,6 @@ pub(crate) struct UiState {
     pub(crate) color_hover_pt: Option<(i32, i32)>,
     pub(crate) color_hover_rect: Option<(i32, i32, i32, i32)>,
     pub(crate) hud: Option<FloatingBarWindow>,
-    pub(crate) test_pad_clicks: u32,
-    pub(crate) test_pad_times: std::collections::VecDeque<Instant>,
-    pub(crate) test_pad_flash_until: Option<Instant>,
-    pub(crate) test_pad_flash_shown: bool,
-    pub(crate) test_pad_ms_shown: bool,
-    pub(crate) test_pad_live: bool,
     pub(crate) update_available: Option<ReleaseInfo>,
     pub(crate) update_busy: bool,
     pub(crate) update_confirm_until: Option<Instant>,
@@ -98,18 +94,14 @@ pub(crate) struct UiState {
     pub(crate) update_rx: Receiver<UpdateEvent>,
 }
 
-/// (name, step count, its own play key if it has one)
+/// (name, step count, legacy per-macro play key; saved macros now use the global Play key)
 pub(crate) fn load_saved_macro_summaries() -> Vec<(String, usize, Option<String>)> {
     storage::list_named_macros()
         .into_iter()
         .map(|n| {
             let m = storage::load_named_macro(&n);
             let count = m.as_ref().map(|m| m.steps.len()).unwrap_or(0);
-            let key = m
-                .and_then(|m| m.hotkeys)
-                .filter(|h| h.play.vk != 0)
-                .map(|h| types::format_hotkey(h.play.vk, h.play.modifiers));
-            (n, count, key)
+            (n, count, None)
         })
         .collect()
 }
@@ -134,6 +126,8 @@ impl UiState {
             toast_until: None,
             clear_confirm_until: None,
             delete_preset_confirm: None,
+            macro_baseline: None,
+            pending_macro_load: None,
             pick_minimized: false,
             pick_hid_main: false,
             pick_hid_hud: false,
@@ -144,13 +138,6 @@ impl UiState {
             color_hover_pt: None,
             color_hover_rect: None,
             hud: None,
-            test_pad_clicks: 0,
-            // Holds one second of click timestamps at max CPS without reallocating.
-            test_pad_times: std::collections::VecDeque::with_capacity(8192),
-            test_pad_flash_until: None,
-            test_pad_flash_shown: false,
-            test_pad_ms_shown: false,
-            test_pad_live: false,
             update_available: None,
             update_busy: false,
             update_confirm_until: None,
@@ -301,45 +288,6 @@ fn main() {
                 tr.shutdown();
                 let _ = slint::quit_event_loop();
                 CloseRequestResponse::HideWindow
-            }
-        });
-    }
-
-    // Wire CPU Benchmark & Apply Recommended Speed
-    {
-        let e = eng.clone();
-        ui.on_run_cpu_bench(move || {
-            sfx::play(sfx::Sound::Start);
-            e.start_cpu_bench();
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
-        ui.on_apply_recommended_cps(move || {
-            let rec = e.bench.lock().unwrap().recommended_cps;
-            if rec >= 1.0 {
-                sfx::play(sfx::Sound::Success);
-                let cap_cleared = {
-                    let mut c = e.config.lock().unwrap();
-                    c.clicker.cps = rec;
-                    let cleared = c.clicker.speed_cap_cps > 0.0 && c.clicker.speed_cap_cps < rec;
-                    if cleared {
-                        c.clicker.speed_cap_cps = 0.0;
-                    }
-                    storage::save_config(&c);
-                    cleared
-                };
-                if let Some(u) = uw.upgrade() {
-                    let msg = if cap_cleared {
-                        format!("Applied {:.0} clicks/s (cleared lower speed cap)", rec)
-                    } else {
-                        format!("Applied recommended {:.0} clicks/s", rec)
-                    };
-                    show_toast(&u, &mut st.borrow_mut(), msg);
-                    sync_all(&u, &e, &st.borrow(), true);
-                }
             }
         });
     }

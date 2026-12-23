@@ -260,6 +260,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             s.clear_confirm_until = None;
             s.delete_preset_confirm = None;
             s.update_confirm_until = None;
+            s.pending_macro_load = None;
             e.suppress_hotkeys.store(false, Ordering::Relaxed);
             if let Some(u) = uw.upgrade() {
                 u.set_clear_macro_armed(false);
@@ -276,7 +277,6 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_save_macro(move |name| {
-            sfx::play(sfx::Sound::Success);
             let nm = name.trim().to_string();
             if nm.is_empty() {
                 if let Some(u) = uw.upgrade() {
@@ -284,30 +284,120 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 }
                 return;
             }
-            let saved = {
-                let (mh, hud_cfg) = {
-                    let c = e.config.lock().unwrap();
-                    (
-                        types::MacroHotkeys {
-                            record: c.hotkeys.macro_record,
-                            play: c.hotkeys.macro_play,
-                        },
-                        c.hud,
-                    )
-                };
+            let existing = storage::list_named_macros();
+            let requested = storage::sanitize_name(&nm);
+            // "Save" is for new macros. Never overwrite an existing saved macro by name;
+            // updating an existing one is the explicit Update button.
+            let unique = storage::unique_macro_name(&requested, &existing);
+            let (saved, sig) = {
                 let mut doc = e.macro_doc.lock().unwrap();
-                doc.hotkeys = Some(mh);
-                doc.hud = Some(hud_cfg);
-                let saved = storage::save_named_macro(&nm, &doc);
+                doc.hotkeys = None;
+                doc.hud = None;
+                let saved = storage::save_named_macro(&unique, &doc);
                 doc.name = saved.clone();
                 storage::save_last_macro(&doc);
-                saved
+                (saved, macro_signature(&doc))
             };
             let mut s = st.borrow_mut();
+            s.macro_baseline = Some(sig);
+            s.pending_macro_load = None;
             s.refresh_saved_macros();
+            sfx::play(sfx::Sound::Success);
             if let Some(u) = uw.upgrade() {
                 u.set_macro_save_name("".into());
-                show_toast(&u, &mut s, format!("Saved preset \"{saved}\""));
+                let msg = if saved != requested {
+                    format!("Saved as \"{saved}\" (name was taken)")
+                } else {
+                    format!("Saved \"{saved}\"")
+                };
+                show_toast(&u, &mut s, msg);
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_update_saved_macro(move || {
+            let (name, sig_now) = {
+                let doc = e.macro_doc.lock().unwrap();
+                (doc.name.clone(), macro_signature(&doc))
+            };
+            let mut s = st.borrow_mut();
+            if !s.saved_macros.iter().any(|(n, ..)| n == &name) {
+                if let Some(u) = uw.upgrade() {
+                    show_toast(&u, &mut s, "This macro is not saved yet — use Save as new");
+                }
+                return;
+            }
+            if s.macro_baseline.as_deref() == Some(sig_now.as_str()) {
+                if let Some(u) = uw.upgrade() {
+                    show_toast(&u, &mut s, format!("\"{name}\" is already up to date"));
+                }
+                return;
+            }
+            let sig = {
+                let mut doc = e.macro_doc.lock().unwrap();
+                doc.hotkeys = None;
+                doc.hud = None;
+                storage::save_named_macro(&name, &doc);
+                storage::save_last_macro(&doc);
+                macro_signature(&doc)
+            };
+            s.macro_baseline = Some(sig);
+            s.pending_macro_load = None;
+            s.refresh_saved_macros();
+            sfx::play(sfx::Sound::Success);
+            if let Some(u) = uw.upgrade() {
+                u.set_macro_save_name("".into());
+                show_toast(&u, &mut s, format!("Updated \"{name}\""));
+                sync_all(&u, &e, &s, false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_save_macro_as_new(move |name| {
+            let requested = name.trim().to_string();
+            let existing = storage::list_named_macros();
+            let unique = {
+                let doc = e.macro_doc.lock().unwrap();
+                let base = if requested.is_empty() {
+                    if existing.iter().any(|n| n == &doc.name) {
+                        format!("{} copy", doc.name)
+                    } else {
+                        "Untitled".to_string()
+                    }
+                } else {
+                    requested.clone()
+                };
+                storage::unique_macro_name(&base, &existing)
+            };
+            let (saved, sig) = {
+                let mut doc = e.macro_doc.lock().unwrap();
+                doc.hotkeys = None;
+                doc.hud = None;
+                let saved = storage::save_named_macro(&unique, &doc);
+                doc.name = saved.clone();
+                storage::save_last_macro(&doc);
+                (saved, macro_signature(&doc))
+            };
+            let mut s = st.borrow_mut();
+            s.macro_baseline = Some(sig);
+            s.pending_macro_load = None;
+            s.refresh_saved_macros();
+            sfx::play(sfx::Sound::Success);
+            if let Some(u) = uw.upgrade() {
+                u.set_macro_save_name("".into());
+                let msg = if !requested.is_empty() && saved != storage::sanitize_name(&requested) {
+                    format!("Saved as new \"{saved}\" (name was taken)")
+                } else {
+                    format!("Saved as new \"{saved}\"")
+                };
+                show_toast(&u, &mut s, msg);
                 sync_all(&u, &e, &s, false);
             }
         });
@@ -319,35 +409,57 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         ui.on_load_macro(move |idx| {
             sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
+            // Switching away from a macro with unsaved edits would drop them; ask first.
+            let dirty = {
+                let doc = e.macro_doc.lock().unwrap();
+                let is_saved = s.saved_macros.iter().any(|(n, ..)| n == &doc.name);
+                if is_saved {
+                    s.macro_baseline.as_deref() != Some(macro_signature(&doc).as_str())
+                } else {
+                    !doc.steps.is_empty()
+                }
+            };
+            if dirty {
+                let now = Instant::now();
+                let confirmed = matches!(s.pending_macro_load, Some((target, until)) if target == idx && now < until);
+                if !confirmed {
+                    s.pending_macro_load = Some((idx, now + Duration::from_secs(4)));
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut s, "Unsaved edits — click Discard? to replace them");
+                        sync_all(&u, &e, &s, false);
+                    }
+                    return;
+                }
+            }
+            s.pending_macro_load = None;
             if idx < 0 {
                 e.stop_all_and_wait(Duration::from_millis(250));
                 let blank = types::MacroDoc::default();
                 *e.macro_doc.lock().unwrap() = blank;
                 s.selected_step = None;
+                s.macro_baseline = None;
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut s, "Switched to Default slot");
+                    u.set_macro_save_name("".into());
+                    u.set_macro_subtab(0);
+                    show_toast(&u, &mut s, "Started a new macro");
                     sync_all(&u, &e, &s, true);
                 }
                 return;
             }
             if let Some((name, ..)) = s.saved_macros.get(idx as usize).cloned() {
-                if let Some(loaded) = storage::load_named_macro(&name) {
+                if let Some(mut loaded) = storage::load_named_macro(&name) {
                     e.stop_all_and_wait(Duration::from_millis(250));
-                    if loaded.hotkeys.is_some() || loaded.hud.is_some() {
-                        let mut c = e.config.lock().unwrap();
-                        if let Some(mh) = loaded.hotkeys {
-                            c.hotkeys.macro_record = mh.record;
-                            c.hotkeys.macro_play = mh.play;
-                        }
-                        if let Some(h) = loaded.hud {
-                            c.hud = h;
-                        }
-                        storage::save_config(&c);
-                    }
+                    // Shortcuts and floating bar are global Settings. Old saved files never override them.
+                    loaded.hotkeys = None;
+                    loaded.hud = None;
+                    let sig = macro_signature(&loaded);
                     *e.macro_doc.lock().unwrap() = loaded.clone();
                     storage::save_last_macro(&loaded);
                     s.selected_step = None;
+                    s.macro_baseline = Some(sig);
                     if let Some(u) = uw.upgrade() {
+                        u.set_macro_save_name("".into());
+                        u.set_macro_subtab(0);
                         show_toast(&u, &mut s, format!("Loaded \"{name}\""));
                         sync_all(&u, &e, &s, true);
                     }
@@ -375,7 +487,12 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 return;
             }
             s.delete_preset_confirm = None;
+            let was_active = e.macro_doc.lock().map(|d| d.name == name).unwrap_or(false);
             storage::delete_named_macro(&name);
+            if was_active {
+                s.macro_baseline = None;
+            }
+            s.pending_macro_load = None;
             s.refresh_saved_macros();
             if let Some(u) = uw.upgrade() {
                 show_toast(&u, &mut s, format!("Deleted \"{name}\""));
@@ -477,13 +594,17 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     doc.name = saved_name.clone();
                     storage::save_named_macro(&saved_name, &doc);
                     storage::save_last_macro(&doc);
+                    let sig = macro_signature(&doc);
                     e.stop_all_and_wait(Duration::from_millis(250));
                     *e.macro_doc.lock().unwrap() = doc;
                     let mut s = st.borrow_mut();
                     s.selected_step = None;
+                    s.macro_baseline = Some(sig);
+                    s.pending_macro_load = None;
                     s.refresh_saved_macros();
                     sfx::play(sfx::Sound::Success);
                     if let Some(u) = uw.upgrade() {
+                        u.set_macro_save_name("".into());
                         u.set_macro_subtab(0);
                         let msg = if saved_name != orig {
                             format!("Imported as \"{saved_name}\"")

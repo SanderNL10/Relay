@@ -102,13 +102,6 @@
         });
 
         let eng = Engine::new(cfg, doc);
-        {
-            let mut b = eng.bench.lock().unwrap();
-            b.done = true;
-            b.recommended_cps = 65.0;
-            b.avg_jitter_ms = 0.54;
-            b.threads = 12;
-        }
         let ui = MainWindow::new().unwrap();
         win.dispatch_event(WindowEvent::ScaleFactorChanged {
             scale_factor: hs as f32,
@@ -203,6 +196,11 @@
 
         // Initial layout pass so hit-testing geometry is computed
         draw_into(&mut buf, hw as usize);
+        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+            let p = std::path::PathBuf::from(&dir);
+            let _ = std::fs::create_dir_all(&p);
+            save_rgb_bmp(&p.join("mac_debug_initial.bmp"), hw, hh, &buf);
+        }
 
         // Drag custom topbar from (300, 16) to (360, 40) and verify delta
         win.dispatch_event(WindowEvent::PointerMoved {
@@ -249,21 +247,6 @@
             "Start CTA click did not fire"
         );
 
-        // Click interactive Click Test Pad in top-right of Auto Clicker (x=610, y=72)
-        let test_pad_hits = Arc::new(AtomicUsize::new(0));
-        {
-            let tp = test_pad_hits.clone();
-            ui.on_test_pad_clicked(move || {
-                tp.fetch_add(1, Ordering::Relaxed);
-            });
-        }
-        click_at(610.0, 72.0);
-        assert_eq!(
-            test_pad_hits.load(Ordering::Relaxed),
-            1,
-            "Click Test Pad click did not fire"
-        );
-
         // Floating bar switch now lives in Settings > General; fire its callback directly.
         ui.invoke_toggle_hud();
         assert_eq!(
@@ -298,9 +281,10 @@
         );
         draw_into(&mut buf, hw as usize);
 
-        // On Settings -> General (subtab 0), click "Target window" dropdown button (x=420, y=268)
+        // On Settings -> General (subtab 0), click the "Target window" dropdown button
         assert_eq!(ui.get_settings_subtab(), 0);
-        click_at(420.0, 268.0);
+        let (tx, item_y) = (470.0f32, 483.0f32);
+        click_at(tx, 412.0);
         assert_eq!(
             win_picker_opens.load(Ordering::Relaxed),
             1,
@@ -325,7 +309,7 @@
             let _ = std::fs::create_dir_all(&p);
             save_rgb_bmp(&p.join("mac_08_win_dropdown.bmp"), hw, hh, &buf);
         }
-        click_at(400.0, 334.0);
+        click_at(tx, item_y);
         assert_eq!(
             *win_selected.lock().unwrap(),
             Some(0),
@@ -336,7 +320,7 @@
             "Target window dropdown did not close after selection"
         );
 
-        // Switch to Settings -> Updates (subtab 1) with mock update available & verify callbacks
+        // Switch to Settings -> Updates (subtab 2) with mock update available & verify callbacks
         let update_actions = Arc::new(AtomicUsize::new(0));
         let update_notify_toggles = Arc::new(AtomicUsize::new(0));
         {
@@ -355,7 +339,7 @@
         ui.set_update_latest_tag("v2.4.0".into());
         ui.set_update_btn_label("Click to update (v2.4.0)".into());
         ui.set_update_status_text("v2.4.0 is out".into());
-        ui.set_settings_subtab(1);
+        ui.set_settings_subtab(2);
         draw_into(&mut buf, hw as usize);
         click_at(280.0, 204.0);
         assert_eq!(
@@ -387,17 +371,16 @@
         ui.set_settings_subtab(0);
         ui.set_update_available(false);
 
-        // Test Floating Bar widget toggle inside Macro -> Controls & Bar (subtab 3)
-        ui.set_active_tab(1);
-        ui.set_macro_subtab(3);
+        // Floating Bar widget toggles live in Settings -> General (subtab 0).
+        ui.set_active_tab(3);
+        ui.set_settings_subtab(0);
         draw_into(&mut buf, hw as usize);
-        click_at(226.0, 338.0);
+        click_at(230.0, 220.0);
         assert_eq!(
             hud_widget_toggles.load(Ordering::Relaxed),
             1,
             "Floating bar widget toggle did not fire"
         );
-        ui.set_macro_subtab(0);
 
         // Click back to "Auto Clicker" sidebar row (x=86, y=58)
         click_at(86.0, 58.0);
@@ -416,12 +399,19 @@
                 (0, "mac_01_clicker.bmp"),
                 (1, "mac_02_macro.bmp"),
                 (2, "mac_02b_color.bmp"),
-                (3, "mac_03_settings.bmp"),
             ] {
                 ui.set_active_tab(tab);
                 draw_into(&mut buf, hw as usize);
                 save_rgb_bmp(&p.join(name), hw, hh, &buf);
             }
+            ui.set_active_tab(3);
+            ui.set_settings_subtab(0);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("mac_03_settings.bmp"), hw, hh, &buf);
+            ui.set_settings_subtab(1);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("mac_03b_settings_hotkeys.bmp"), hw, hh, &buf);
+            ui.set_settings_subtab(0);
             ui.set_active_tab(1);
             ui.set_macro_subtab(1);
             draw_into(&mut buf, hw as usize);
@@ -429,6 +419,17 @@
             ui.set_macro_subtab(2);
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("mac_13_macro_presets.bmp"), hw, hh, &buf);
+            // Simulated edited saved macro: Update <name>, Save as new, and header badge.
+            ui.set_macro_is_saved(true);
+            ui.set_macro_edited(true);
+            ui.set_macro_saved_name("swfl revamp afk macro police".into());
+            ui.set_active_preset_label("swfl revamp afk macro police · Edited".into());
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("mac_14_macro_saved_edited.bmp"), hw, hh, &buf);
+            ui.set_macro_is_saved(false);
+            ui.set_macro_edited(false);
+            ui.set_macro_saved_name("".into());
+            ui.set_active_preset_label("Unsaved".into());
             ui.set_macro_subtab(0);
 
             // 2. Live Clicker Running + ON green switch + Toast
@@ -436,6 +437,7 @@
             ui.set_clicker_running(true);
             ui.set_clicker_cta_label("Stop".into());
             ui.set_clicker_footer_top("142 clicks, 49.8/s".into());
+            ui.set_clicker_footer_sub("Clicking · Left click · 10.0/s · 2 spots".into());
             ui.set_click_humanize(true);
             ui.set_hud_enabled(true);
             ui.set_toast_text("Applied recommended 65 CPS".into());
@@ -447,6 +449,8 @@
             ui.set_toast_text("".into());
             ui.set_macro_recording(true);
             ui.set_macro_rec_label("Stop".into());
+            ui.set_macro_footer_top("Recording · 3 steps".into());
+            ui.set_macro_footer_sub("Press F7 or Stop to finish".into());
             ui.set_macro_freeze_warn(true);
             ui.set_capture_keys_active(true);
             draw_into(&mut buf, hw as usize);

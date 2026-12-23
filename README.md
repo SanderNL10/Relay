@@ -1,14 +1,14 @@
 <div align="center">
   <img src="app/assets/logo.svg" width="80" height="80" alt="Relay icon" />
   <h1>Relay</h1>
-  <p><strong>Portable auto clicker and macro recorder for Windows 10 &amp; 11. Freeze your screen, pick any button or object, and Relay clicks it when it appears.</strong><br />
-  Single ~14.7 MB <code>Relay.exe</code>. Portable executable, no installer.</p>
+  <p><strong>Portable auto clicker and macro recorder for Windows 10 &amp; 11 on x64 and ARM64. Freeze your screen, pick any button or object, and Relay clicks it when it appears.</strong><br />
+  One portable executable, no installer: <code>Relay.exe</code> for x64 and <code>Relay-arm64.exe</code> for Windows 11 on ARM64.</p>
 
   <p>
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/badge/Download-GitHub_Releases-111111?style=flat-square&logo=github&logoColor=white" alt="Download Relay from GitHub Releases" /></a>
     <a href="https://sourceforge.net/projects/relay/"><img src="https://img.shields.io/badge/Download-SourceForge-111111?style=flat-square&logo=sourceforge&logoColor=white" alt="Download Relay from SourceForge" /></a>
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/github/v/release/SanderNL10/Relay?style=flat-square&color=222222&label=Release" alt="Latest Release" /></a>
-    <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-222222?style=flat-square" alt="Windows 10/11 x64" />
+    <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64%20%2B%20ARM64-222222?style=flat-square" alt="Windows 10/11 x64 + ARM64" />
     <img src="https://img.shields.io/badge/Rust%20%2B%20Slint-Native-222222?style=flat-square&logo=rust&logoColor=white" alt="Rust + Slint" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-Non--Commercial-222222?style=flat-square" alt="Non-Commercial License" /></a>
   </p>
@@ -24,9 +24,9 @@
 
 ## Why people pick Relay
 
-Relay ships as one portable Rust executable for Windows 10 and 11. Click at high speed, record keyboard and mouse macros with real hold times, or freeze your screen to pick any button, popup, or object. Relay cuts it out from the background, then finds and clicks it or runs a macro whenever it appears.
+Relay ships as one portable Rust executable for Windows 10 and 11 (x64, plus a native ARM64 build for Windows 11 on ARM). Click at high speed, record keyboard and mouse macros with real hold times, or freeze your screen to pick any button, popup, or object. Relay cuts it out from the background, then finds and clicks it or runs a macro whenever it appears.
 
-- **One portable file (~14.7 MB):** Run it from any folder or USB drive. Nothing installs, nothing lingers after you close it.
+- **One portable file (~14.7 MB x64):** Run it from any folder or USB drive. Nothing installs, nothing lingers after you close it.
 - **Zero telemetry or ads:** No accounts, no tracking, no bundled offers. Only optional `SHA-256`-verified update checks against GitHub Releases.
 - **Built for real tasks:** Fast enough for gaming, UI testing, and repetitive Windows desktop workflows.
 
@@ -37,13 +37,11 @@ Relay ships as one portable Rust executable for Windows 10 and 11. Click at high
 | Feature | What it does |
 | :--- | :--- |
 | **Auto Clicker** | Custom clicks/s or sub-millisecond intervals up to 2000 clicks/s (`1`, `10`, `20`, `50`, `100` presets), with an optional Speed cap. Left, right, or middle button. Single, double, or hold clicks. On/Off, Hold-key, or Burst triggers; infinite, count, or timed repeat; humanize jitter and start delay. |
-| **Click Test Pad** | Built-in pad measures your real click rate and click interval. It updates from the UI timer so it does not slow the click loop. |
 | **Multi-Spot Overlay** | Click at your cursor, lock one coordinate, or chain multiple spots on a dimmed overlay. Right-click any spot to remove it. |
 | **On-Screen Object Picker** | Freeze your screen like a screenshot, click any button or popup to auto-select it (or drag a box), and Relay cuts it out from solid or 3D backgrounds to find and click it—or run a macro—whenever it appears on screen or in a picked area. |
 | **Macro Recorder &amp; Editor** | Record mouse and keyboard input (keeps real key hold durations). Edit steps in plain language (`Press E`, `Click "Buy"`, `Wait 150 ms`, `Type text`) with random wait ranges. |
-| **JSON Macro Export / Import** | Save macros as presets with per-macro hotkeys, or export and import them as clean `.json` files to share or back up. |
+| **JSON Macro Export / Import** | Save macros as presets, or export and import them as clean `.json` files to share or back up. |
 | **Background Window Mode** | Target any open window in **Settings → General** to send clicks and macros without stealing focus. |
-| **CPU Speed Test** | Measures live CPU load, Windows 1 ms timer jitter, and click-path overhead to estimate your PC's fastest safe clicks/s. |
 | **Floating Mini Bar** | Always-on-top draggable bar with toggleable widgets (`Status`, `Clicks`, `Speed`, `Click`, `Play`, `Rec`, `Open`). |
 | **Optional Safety Controls** | Emergency stop, corner-flick failsafe, and Sounds / Effects toggles you can turn on or off anytime. |
 
@@ -55,8 +53,10 @@ Relay ships as one portable Rust executable for Windows 10 and 11. Click at high
 
 ## Quick Start
 
-1. Download `Relay.exe` from **[GitHub Releases](https://github.com/SanderNL10/Relay/releases/latest)** or **[SourceForge](https://sourceforge.net/projects/relay/)**.
-2. Run `Relay.exe` (no installer needed).
+1. Download Relay from **[GitHub Releases](https://github.com/SanderNL10/Relay/releases/latest)** or **[SourceForge](https://sourceforge.net/projects/relay/)**.
+   - `Relay.exe` — Windows 10/11 x64 (the default download)
+   - `Relay-arm64.exe` — Windows 11 on ARM64
+2. Run the file for your PC (no installer needed).
 3. Pick a speed preset, record a macro, or set a screen trigger.
 
 > **Use at your own risk:** some games with anti-cheat may detect auto clickers, macros, or screen triggers.
@@ -72,15 +72,15 @@ Relay ships as one portable Rust executable for Windows 10 and 11. Click at high
 │   ├── src/          # Rust engine (clicker_engine, engine, color_scan, overlay, callbacks_*, storage, updater)
 │   ├── ui/           # Slint UI (clicker_tab, macro_tab, color_tab, settings_tab, floating_bar)
 │   └── assets/       # Icon, screenshots, and trailer media
-├── build.bat         # Runs the test suite and builds Relay.exe in repo root
+├── build.bat         # Tests + builds x64 (default), ARM64, or both (release)
 └── LICENSE           # Source-Available Non-Commercial License
 ```
 
 ### Prerequisites
 
-- Windows 10 or 11 (`x64`).
-- [Rust](https://rustup.rs/) stable MSVC toolchain (`x86_64-pc-windows-msvc`).
-- Visual Studio Build Tools 2022 (or Visual Studio) with the **Desktop development with C++** workload. This supplies the MSVC linker and Windows SDK that Rust needs; `rustup` does not install them.
+- Windows 10 or 11 (`x64`) for `Relay.exe`, or Windows 11 on ARM64 for `Relay-arm64.exe`.
+- [Rust](https://rustup.rs/) stable MSVC toolchain. The x64 target is `x86_64-pc-windows-msvc`; the ARM64 target is `aarch64-pc-windows-msvc`.
+- Visual Studio Build Tools 2022 or newer with the **Desktop development with C++** workload. This supplies the MSVC linker and Windows SDK that Rust needs; `rustup` does not install them. To build the ARM64 target on an x64 PC, also add the **MSVC ARM64 build tools** component.
 - An internet connection for the first build, so Cargo can download the crates pinned in `app/Cargo.lock`.
 
 Check the toolchain:
@@ -101,18 +101,34 @@ cd Relay
 build.bat
 ```
 
-`build.bat` runs `cargo test --profile release-fast`, builds `app/target/release/Relay.exe` with `cargo build --release`, copies it to `Relay.exe` in the repository root, then runs `cargo clean` in `app/` to remove build files. A `Relay.exe` in the repository root and exit code 0 mean the build passed. Verified with `rustc 1.100.1` and `cargo 1.100.1` on Windows 11 x64.
+`build.bat` runs `cargo test --profile release-fast`, builds x64 with `cargo build --release --target x86_64-pc-windows-msvc`, copies it to `Relay.exe` in the repository root, then runs `cargo clean` in `app/` to remove build files. A `Relay.exe` in the repository root and exit code 0 mean the build passed. Verified with `rustc 1.100.1` and `cargo 1.100.1` on Windows 11 x64.
+
+Other modes:
+
+```bat
+build.bat x64      :: x64 only (same as build.bat)
+build.bat arm64    :: ARM64 only; copies Relay-arm64.exe to the repository root
+build.bat release  :: tests, then builds both into dist\Relay.exe and dist\Relay-arm64.exe
+```
+
+`build.bat release` installs the `aarch64-pc-windows-msvc` target when needed. `release.ps1 vX.Y.Z` publishes both files, their labels and both SHA-256 hashes to GitHub Releases. Every release should include:
+
+- `Relay.exe` — x64, default download (also keeps older installed builds able to auto-update)
+- `Relay-arm64.exe` — ARM64
+
+On SourceForge, upload both files to the same release folder. In **Files → info** on `Relay.exe`, set **Default download for: Windows** so the main Download button gives x64, and keep `Relay-arm64.exe` beside it.
 
 Manual equivalent:
 
 ```bat
 cd app
 cargo test --profile release-fast
-cargo build --release
-copy /Y target\release\Relay.exe ..\Relay.exe
+cargo build --release --target x86_64-pc-windows-msvc
+rustup target add aarch64-pc-windows-msvc
+cargo build --release --target aarch64-pc-windows-msvc
 ```
 
-The release profile uses `opt-level = 3`, fat LTO, one codegen unit, stripped symbols, and abort-on-panic (`app/Cargo.toml`). The only dependencies are the crates in `app/Cargo.toml`: `serde`, `serde_json`, `slint` (winit backend + software renderer), and `windows-sys`, plus `slint-build` and `winresource` at build time.
+The release profile uses `opt-level = 3`, fat LTO, one codegen unit, stripped symbols, and abort-on-panic (`app/Cargo.toml`). The only dependencies are the crates in `app/Cargo.toml`: `serde`, `serde_json`, `slint` (winit backend + software renderer), and `windows-sys`, plus `slint-build` and `winresource` at build time. The in-app updater picks `Relay-arm64.exe` on ARM64 PCs and `Relay.exe` (or `Relay-x64.exe`) on x64 PCs, and checks the hash for that exact file.
 
 ---
 

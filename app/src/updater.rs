@@ -18,6 +18,15 @@ use windows_sys::Win32::Security::Cryptography::{
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/SanderNL10/Relay/releases/download/";
 const MAX_DOWNLOAD_BYTES: usize = 50 * 1024 * 1024; // 50 MB safety cap
+/// x64 keeps the default `Relay.exe` name so older installed builds can still auto-update.
+const X64_ASSETS: &[&str] = &["Relay-x64.exe", "Relay.exe"];
+const ARM64_ASSETS: &[&str] = &["Relay-arm64.exe", "Relay-aarch64.exe"];
+const ALLOWED_ASSETS: &[&str] = &[
+    "Relay.exe",
+    "Relay-x64.exe",
+    "Relay-arm64.exe",
+    "Relay-aarch64.exe",
+];
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,23 +100,19 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry(ChangeKind::New, "Speed hint", "A small note under Click speed explains that more clicks/s can slow down your system and that a better CPU can click smoothly at higher speeds"),
-            entry(ChangeKind::Improved, "Faster, steadier clicking", "Rebuilt click timing with a high-precision timer and drift correction gets closer to your set rate, up to 2000 clicks/s, with less lag"),
-            entry(ChangeKind::Improved, "2000 clicks/s speed limit", "The uncapped Max mode is removed so clicking cannot freeze Windows input; old Max setups now run at the 2000 clicks/s cap"),
-            entry(ChangeKind::Improved, "Lighter test pad and CPU test", "The click test pad updates from the UI timer instead of every click, and the CPU speed test no longer redraws the whole interface while it runs"),
-            entry(ChangeKind::Improved, "Safer stop and release", "Background clicks retry the mouse-up release, emergency stop no longer blocks the interface, and loading or importing a macro stops the old run first"),
-            entry(ChangeKind::Improved, "Speed controls", "Speed cap ignores invalid text instead of switching off, and start delay is limited to 60 seconds"),
-            entry(ChangeKind::Fixed, "Stability fixes", "Fixed a Hold-hotkey release race, macro clear/load/import races with a running worker, worker start failures that could leave the app stuck, and test-pad timing glitches after long runs"),
+            entry(ChangeKind::New, "Clearer buttons and footer", "Start and Play are disabled when they cannot run. The footer says why and shows live status."),
+            entry(ChangeKind::New, "Honest saved macros", "Edited saved macros show · Edited, with Update <name> and Save as new. New macro and Open ask before edits are discarded."),
+            entry(ChangeKind::New, "Settings shortcuts", "All hotkeys and the floating bar editor now live in Settings: General, Hotkeys, and Updates. Saved macros never change them."),
+            entry(ChangeKind::New, "Native ARM64 build", "Every release ships Relay.exe for x64 and Relay-arm64.exe for Windows 11 on ARM64. The updater downloads and verifies the file for your PC."),
+            entry(ChangeKind::Improved, "Smaller Auto Clicker page", "Removed the Click Test Pad, PC speed check, and CPU hint. The Speed cap setting stays optional in Options."),
         ],
         advanced: vec![
-            entry(ChangeKind::New, "Click speed hint row", "Added a wrapped 12px hint row under the Click speed controls in clicker_tab.slint; timing and speed logic are unchanged"),
-            entry(ChangeKind::Improved, "Hybrid click scheduler", "New clicker_engine loop combines a high-resolution waitable timer with a 150 µs spin margin, spins waits under 550 µs, recovers wake lateness up to half the click interval, resyncs after stalls, adds a 250 µs overrun cooldown, and stops timed runs at the limit"),
-            entry(ChangeKind::Improved, "Lean SendInput path", "One click per SendInput call: combined absolute MOVE+DOWN (or DOWN) then UP, two INPUT events per click; above-normal thread priority and power-throttling opt-out; settings snapshot with no config locks in the hot loop"),
-            entry(ChangeKind::Improved, "Background click safety", "post_bg_click now checks PostMessage results, maps X1/X2 messages, retries UP up to 8 times, and sends WM_CANCELMODE if release still fails"),
-            entry(ChangeKind::Improved, "Worker lifecycle", "Non-blocking finished-worker cleanup, 20 ms start wait, stop_all_and_wait before macro clear/load/import, Hold hotkey release only stops runs it started, and spawn errors reset state"),
-            entry(ChangeKind::Improved, "UI and benchmark overhead", "Test pad updates at the 25 ms timer rate with underflow-safe math and a single flash write; CPU benchmark drops per-phase full UI syncs and cuts final spin from 1.5 ms to 250 µs; removed forced working-set trimming"),
-            entry(ChangeKind::Improved, "Click speed clamp and Max removal", "Removed the uncapped Max preset and config path; clicks/s clamps to 0.1-2000 via MIN_CPS/MAX_CPS, legacy cps <= 0 maps to 2000, and invalid speed-cap text is rejected"),
-            entry(ChangeKind::Fixed, "Edge-case fixes", "Timed-repeat waits in tap modes stop at the limit (Hold polls every 8 ms), corner-failsafe waits poll every 25 ms, start delay clamps to 60 s, force_button_up backs off with 1 ms sleeps, and partial sends track button-down state"),
+            entry(ChangeKind::New, "Macro edit tracking", "Macro dirty state compares name, steps, and playback with the saved copy; hotkeys and HUD layout are excluded from macro saves and loads."),
+            entry(ChangeKind::New, "Live footer sync", "Clicker and macro countdowns are separate. Clicker and macro footers update with live countdown, playback, and recording status."),
+            entry(ChangeKind::Improved, "Settings layout", "The Hotkeys tab holds all five global shortcuts. General holds the single FloatingBarEditor and a docked Target window menu."),
+            entry(ChangeKind::New, "Target-aware updater", "check_latest_release selects Relay-x64.exe or Relay.exe for x86_64 and Relay-arm64.exe for aarch64, verifies each asset digest or named SHA-256 note line, and rejects mismatched URLs."),
+            entry(ChangeKind::Improved, "CPS test removal", "Deleted the click test pad state, timer, callbacks, and tests, plus the CPU benchmark engine, probe helpers, UI wiring, and tests."),
+            entry(ChangeKind::Improved, "Dual-architecture builds", "build.bat builds x64, arm64, or both into dist, and release.ps1 publishes Relay.exe and Relay-arm64.exe with x64 first."),
         ],
     }
 }
@@ -242,15 +247,103 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     }
 }
 
-pub fn is_allowed_download_url(url: &str) -> bool {
-    url.starts_with(ALLOWED_DOWNLOAD_PREFIX) && url.ends_with("/Relay.exe")
+fn asset_names_for_arch(arch: &str) -> &'static [&'static str] {
+    match arch {
+        "aarch64" => ARM64_ASSETS,
+        "x86_64" => X64_ASSETS,
+        _ => &[],
+    }
 }
 
-/// Extracts a 64-character hex SHA-256 digest from GitHub Release notes.
-pub fn extract_sha256_from_notes(notes: &str) -> Option<String> {
-    for token in notes.split(|c: char| !c.is_ascii_hexdigit()) {
+fn arch_label(arch: &str) -> &'static str {
+    match arch {
+        "aarch64" => "ARM64",
+        _ => "x64",
+    }
+}
+
+pub fn is_allowed_download_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix(ALLOWED_DOWNLOAD_PREFIX) else {
+        return false;
+    };
+    let Some((tag, file)) = rest.split_once('/') else {
+        return false;
+    };
+    !tag.is_empty()
+        && !file.contains('/')
+        && ALLOWED_ASSETS.iter().any(|name| file.eq_ignore_ascii_case(name))
+}
+
+fn sha256_token(text: &str) -> Option<String> {
+    for token in text.split(|c: char| !c.is_ascii_hexdigit()) {
         if token.len() == 64 && token.chars().all(|c| c.is_ascii_hexdigit()) {
             return Some(token.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+/// Extracts the first 64-character hex SHA-256 digest in GitHub Release notes.
+/// Kept for legacy releases and old updaters (x64 hash comes first in the notes).
+pub fn extract_sha256_from_notes(notes: &str) -> Option<String> {
+    sha256_token(notes)
+}
+
+/// Extracts the SHA-256 digest whose release-note line names this exact asset.
+pub fn extract_sha256_for_asset(notes: &str, asset_name: &str) -> Option<String> {
+    let wanted = asset_name.to_ascii_lowercase();
+    for line in notes.lines() {
+        let lower = line.to_ascii_lowercase();
+        if lower.contains("sha-256") && lower.contains(&wanted) {
+            if let Some(hash) = sha256_token(line) {
+                return Some(hash);
+            }
+        }
+    }
+    None
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PickedAsset {
+    name: String,
+    download_url: String,
+    digest: Option<String>,
+}
+
+fn normalize_sha256(raw: &str) -> Option<String> {
+    let hex = raw.trim().strip_prefix("sha256:").unwrap_or(raw.trim());
+    if hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        Some(hex.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+/// Picks the GitHub release asset for this PC's processor (x64 or ARM64).
+fn pick_release_asset(assets: &[serde_json::Value], arch: &str) -> Option<PickedAsset> {
+    for wanted in asset_names_for_arch(arch) {
+        for asset in assets {
+            let Some(name) = asset.get("name").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if !name.eq_ignore_ascii_case(wanted) {
+                continue;
+            }
+            let Some(url) = asset
+                .get("browser_download_url")
+                .and_then(|v| v.as_str())
+            else {
+                continue;
+            };
+            let digest = asset
+                .get("digest")
+                .and_then(|v| v.as_str())
+                .and_then(normalize_sha256);
+            return Some(PickedAsset {
+                name: name.to_string(),
+                download_url: url.to_string(),
+                digest,
+            });
         }
     }
     None
@@ -477,7 +570,7 @@ pub fn sha256_hex(data: &[u8]) -> Result<String, String> {
 }
 
 /// Checks GitHub Releases for a newer version of Relay. Returns `Ok(Some(ReleaseInfo))`
-/// when a newer release with a verified `Relay.exe` asset exists, or `Ok(None)` if up to date.
+/// when a newer release with an asset for this PC's processor (x64 or ARM64) exists.
 pub fn check_latest_release() -> Result<Option<ReleaseInfo>, String> {
     let raw = https_get(
         "https://api.github.com/repos/SanderNL10/Relay/releases/latest",
@@ -495,40 +588,57 @@ pub fn check_latest_release() -> Result<Option<ReleaseInfo>, String> {
         return Ok(None);
     }
     let body = val.get("body").and_then(|v| v.as_str()).unwrap_or("");
-    let sha256 = extract_sha256_from_notes(body);
-
-    let download_url = val
+    let arch = std::env::consts::ARCH;
+    if asset_names_for_arch(arch).is_empty() {
+        return Err(format!(
+            "Relay updates are not available for {} PCs (use x64 or ARM64)",
+            arch
+        ));
+    }
+    let empty = Vec::new();
+    let assets = val
         .get("assets")
         .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter().find_map(|a| {
-                let name = a.get("name")?.as_str()?;
-                if name.eq_ignore_ascii_case("Relay.exe") {
-                    a.get("browser_download_url")
-                        .and_then(|u| u.as_str())
-                        .map(|s| s.to_string())
-                } else {
-                    None
-                }
-            })
-        })
-        .ok_or_else(|| format!("Release {tag} has no Relay.exe asset"))?;
+        .unwrap_or(&empty);
+    let picked = pick_release_asset(assets, arch).ok_or_else(|| {
+        let expected = asset_names_for_arch(arch)
+            .first()
+            .copied()
+            .unwrap_or("Relay.exe");
+        format!(
+            "Release {tag} has no {expected} asset for {} PCs",
+            arch_label(arch)
+        )
+    })?;
+    let sha256 = picked
+        .digest
+        .clone()
+        .or_else(|| extract_sha256_for_asset(body, &picked.name))
+        .or_else(|| {
+            // Legacy releases only list one hash for Relay.exe (x64). Never use it for ARM64.
+            if picked.name.eq_ignore_ascii_case("Relay.exe") {
+                extract_sha256_from_notes(body)
+            } else {
+                None
+            }
+        });
 
-    if !is_allowed_download_url(&download_url) {
+    if !is_allowed_download_url(&picked.download_url) {
         return Err("Blocked unexpected download URL".to_string());
     }
 
     let changelog = parse_release_changelog(&tag, body);
     Ok(Some(ReleaseInfo {
         tag,
-        download_url,
+        download_url: picked.download_url,
         sha256,
         changelog,
     }))
 }
 
-/// Downloads `Relay.exe` from the official GitHub Release, reporting progress, verifies PE
-/// magic bytes and SHA-256 (when provided), and writes it to `Relay.exe.new` beside the binary.
+/// Downloads the matching Relay executable from the official GitHub Release, reporting
+/// progress, verifies PE magic bytes and SHA-256 (when provided), and writes it beside
+/// the running binary as a staged `.exe.new` file.
 pub fn download_and_stage_update<F>(
     info: &ReleaseInfo,
     mut on_progress: F,
@@ -618,12 +728,82 @@ mod tests {
         assert!(is_allowed_download_url(
             "https://github.com/SanderNL10/Relay/releases/download/v2.4.0/Relay.exe"
         ));
+        assert!(is_allowed_download_url(
+            "https://github.com/SanderNL10/Relay/releases/download/v2.8.0/Relay-arm64.exe"
+        ));
+        assert!(is_allowed_download_url(
+            "https://github.com/SanderNL10/Relay/releases/download/v2.8.0/Relay-x64.exe"
+        ));
         assert!(!is_allowed_download_url(
             "https://evil.example/SanderNL10/Relay/releases/download/v2.4.0/Relay.exe"
         ));
         assert!(!is_allowed_download_url(
             "https://github.com/SanderNL10/Relay/releases/download/v2.4.0/other.exe"
         ));
+        assert!(!is_allowed_download_url(
+            "https://github.com/SanderNL10/Relay/releases/download/v2.4.0/../Relay-arm64.exe"
+        ));
+    }
+
+    #[test]
+    fn picks_release_asset_for_each_architecture() {
+        let hash_x64 = "b".repeat(64);
+        let hash_arm = "a".repeat(64);
+        let assets = vec![
+            serde_json::json!({
+                "name": "trailer.mp4",
+                "browser_download_url": "https://github.com/SanderNL10/Relay/releases/download/v2.8.0/trailer.mp4"
+            }),
+            serde_json::json!({
+                "name": "Relay-arm64.exe",
+                "browser_download_url": "https://github.com/SanderNL10/Relay/releases/download/v2.8.0/Relay-arm64.exe",
+                "digest": format!("sha256:{hash_arm}")
+            }),
+            serde_json::json!({
+                "name": "Relay.exe",
+                "browser_download_url": "https://github.com/SanderNL10/Relay/releases/download/v2.8.0/Relay.exe",
+                "digest": format!("sha256:{hash_x64}")
+            }),
+        ];
+        let x64 = pick_release_asset(&assets, "x86_64").expect("x64 asset");
+        assert_eq!(x64.name, "Relay.exe");
+        assert_eq!(x64.digest.as_deref(), Some(hash_x64.as_str()));
+        let arm = pick_release_asset(&assets, "aarch64").expect("ARM64 asset");
+        assert_eq!(arm.name, "Relay-arm64.exe");
+        assert_eq!(arm.digest.as_deref(), Some(hash_arm.as_str()));
+
+        // An explicit x64-named asset is preferred when both names exist.
+        let both = vec![
+            serde_json::json!({
+                "name": "Relay-x64.exe",
+                "browser_download_url": "https://github.com/SanderNL10/Relay/releases/download/v2.8.0/Relay-x64.exe"
+            }),
+            assets[2].clone(),
+        ];
+        assert_eq!(
+            pick_release_asset(&both, "x86_64").map(|a| a.name),
+            Some("Relay-x64.exe".to_string())
+        );
+        // Old releases without an ARM64 build are not offered to ARM64 PCs.
+        assert!(pick_release_asset(&[assets[2].clone()], "aarch64").is_none());
+    }
+
+    #[test]
+    fn extracts_sha256_for_matching_asset_only() {
+        let x64 = "1".repeat(64);
+        let arm = "2".repeat(64);
+        let notes = format!(
+            "**SHA-256 (`Relay.exe`):** `{x64}`\n**SHA-256 (`Relay-arm64.exe`):** `{arm}`"
+        );
+        assert_eq!(extract_sha256_for_asset(&notes, "Relay.exe").as_deref(), Some(x64.as_str()));
+        assert_eq!(
+            extract_sha256_for_asset(&notes, "Relay-arm64.exe").as_deref(),
+            Some(arm.as_str())
+        );
+        // Legacy notes only list the x64 hash: never apply it to ARM64 notes.
+        let legacy = format!("**SHA-256 (`Relay.exe`):** `{x64}`");
+        assert_eq!(extract_sha256_from_notes(&legacy).as_deref(), Some(x64.as_str()));
+        assert_eq!(extract_sha256_for_asset(&legacy, "Relay-arm64.exe"), None);
     }
 
     #[test]

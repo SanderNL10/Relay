@@ -6,6 +6,44 @@ pub(crate) fn show_toast(ui: &MainWindow, st: &mut UiState, msg: impl Into<Strin
     st.toast_until = Some(Instant::now() + Duration::from_millis(2600));
 }
 
+/// Content used to tell whether the loaded macro differs from its saved copy.
+/// Hotkeys and floating bar layout are global settings and are not part of a macro.
+pub(crate) fn macro_signature(doc: &crate::types::MacroDoc) -> String {
+    #[derive(serde::Serialize)]
+    struct MacroSignature<'a> {
+        name: &'a str,
+        steps: &'a [crate::types::MacroStep],
+        playback: &'a crate::types::MacroPlayback,
+    }
+    serde_json::to_string(&MacroSignature {
+        name: doc.name.trim(),
+        steps: &doc.steps,
+        playback: &doc.playback,
+    })
+    .unwrap_or_default()
+}
+
+/// Why the Start button cannot run the clicker right now (None = it can run).
+pub(crate) fn clicker_start_block_reason(cfg: &crate::types::AppConfig) -> Option<String> {
+    let c = &cfg.clicker;
+    if c.trigger_mode == 1 {
+        let hk = format_hotkey(
+            cfg.hotkeys.clicker_toggle.vk,
+            cfg.hotkeys.clicker_toggle.modifiers,
+        );
+        return Some(format!(
+            "Hold mode: press and hold {hk} to click, or switch to On / Off"
+        ));
+    }
+    if c.target_mode == 2 && c.multi_points.is_empty() {
+        return Some("Add at least 1 Multi-spot point to start".to_string());
+    }
+    if cfg.safety.background_window_mode && cfg.safety.target_hwnd == 0 {
+        return Some("Pick a Target window in Settings > General to start".to_string());
+    }
+    None
+}
+
 pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: bool) {
     let cfg = eng.config.lock().unwrap().clone();
     let doc = eng.macro_doc.lock().unwrap().clone();
@@ -67,24 +105,6 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     ui.set_hk_color(format_hotkey(cfg.hotkeys.color_toggle.vk, cfg.hotkeys.color_toggle.modifiers).into());
 
     sync_update_ui(ui, st);
-
-    // PC Speed Check
-    let bench = *eng.bench.lock().unwrap();
-    ui.set_bench_running(bench.running);
-    if bench.running {
-        let rem = bench.live_remaining_sec();
-        ui.set_bench_btn_label(format!("{:.1}s...", rem).into());
-        ui.set_bench_status_text(format!("Checking your PC speed ({:.1}s left)", rem).into());
-        ui.set_bench_rec_cps(0);
-    } else if bench.done {
-        ui.set_bench_btn_label("Speed test".into());
-        ui.set_bench_status_text(format!("Safe max {:.0} clicks/s", bench.recommended_cps).into());
-        ui.set_bench_rec_cps(bench.recommended_cps as i32);
-    } else {
-        ui.set_bench_btn_label("Speed test".into());
-        ui.set_bench_status_text("Find your PC's max speed".into());
-        ui.set_bench_rec_cps(0);
-    }
 
     // Clicker
     let cl = &cfg.clicker;
@@ -151,21 +171,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         format!("{mp_len} {}", if mp_len == 1 { "spot" } else { "spots" }).into(),
     );
 
-    let tgt_name = match cl.target_mode {
-        2 => format!("{} spots", cl.multi_points.len()),
-        1 => format!("One spot ({}, {})", cl.fixed_x, cl.fixed_y),
-        _ => "At mouse".to_string(),
-    };
-    let rate_str = format!("{}/s", format_cps_value(eff));
-    ui.set_clicker_footer_sub(
-        format!(
-            "{} click · {} · {}",
-            ["Left", "Right", "Middle"][cl.button.min(2) as usize],
-            rate_str,
-            tgt_name
-        )
-        .into(),
-    );
+    ui.set_clicker_cta_disabled(clicker_start_block_reason(&cfg).is_some());
 
     // Macro
     let pb = &doc.playback;
@@ -323,6 +329,8 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         ui.set_inspector_open(false);
     }
 
+    let enabled_any = doc.steps.iter().any(|s| s.enabled);
+    ui.set_macro_can_play(enabled_any);
     ui.set_macro_footer_top(
         format!(
             "{} {} · {}",
@@ -337,10 +345,18 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         .into(),
     );
     ui.set_macro_footer_sub(
-        format!(
-            "Gap {} ms · Hold {} ms · Loop {} ms",
-            pb.default_step_delay_ms, pb.default_key_hold_ms, pb.loop_delay_ms
-        )
+        if !enabled_any {
+            if doc.steps.is_empty() {
+                "Add or record a step to play".to_string()
+            } else {
+                "Enable at least one step to play".to_string()
+            }
+        } else {
+            format!(
+                "Gap {} ms · Hold {} ms · Loop {} ms",
+                pb.default_step_delay_ms, pb.default_key_hold_ms, pb.loop_delay_ms
+            )
+        }
         .into(),
     );
 
@@ -386,21 +402,43 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     let saved: Vec<SavedMacroItem> = st
         .saved_macros
         .iter()
-        .map(|(n, step_count, key)| SavedMacroItem {
+        .map(|(n, step_count, _key)| SavedMacroItem {
             name: n.clone().into(),
             meta: format!(
-                "{step_count} {}, plays with {}",
-                if *step_count == 1 { "step" } else { "steps" },
-                key.as_deref().unwrap_or("the Play key")
+                "{step_count} {}",
+                if *step_count == 1 { "step" } else { "steps" }
             )
             .into(),
             active: doc.name == *n,
         })
         .collect();
-    let preset_lbl = if st.saved_macros.iter().any(|(n, ..)| n == &doc.name) {
-        doc.name.clone()
-    } else {
+    let macro_is_saved = st.saved_macros.iter().any(|(n, ..)| n == &doc.name);
+    let macro_sig = macro_signature(&doc);
+    let macro_edited = macro_is_saved && st.macro_baseline.as_deref() != Some(macro_sig.as_str());
+    ui.set_macro_is_saved(macro_is_saved);
+    ui.set_macro_edited(macro_edited);
+    ui.set_macro_saved_name(
+        if macro_is_saved {
+            doc.name.clone()
+        } else {
+            String::new()
+        }
+        .into(),
+    );
+    ui.set_macro_pending_load(match st.pending_macro_load {
+        Some((idx, until)) if Instant::now() < until => idx,
+        _ => -2,
+    });
+    let preset_lbl = if macro_is_saved {
+        if macro_edited {
+            format!("{} · Edited", doc.name)
+        } else {
+            doc.name.clone()
+        }
+    } else if doc.steps.is_empty() {
         "Default (empty slot)".to_string()
+    } else {
+        "Unsaved".to_string()
     };
     ui.set_active_preset_label(preset_lbl.into());
     ui.set_saved_macros(ModelRc::new(VecModel::from(saved)));
@@ -666,6 +704,7 @@ pub(crate) fn end_pick(u: &MainWindow, s: &mut UiState) {
 
 pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     let live = eng.live_stats();
+    let cfg = eng.config.lock().unwrap().clone();
     let prev = st.last_live_state.replace(live.state);
     if prev != live.state {
         match (prev, live.state) {
@@ -675,15 +714,8 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
         }
     }
 
-    if let Ok(bench) = eng.bench.lock() {
-        if bench.running {
-            let rem = bench.live_remaining_sec();
-            ui.set_bench_btn_label(format!("{:.1}s...", rem).into());
-            ui.set_bench_status_text(format!("Checking your PC speed ({:.1}s left)", rem).into());
-        }
-    }
-
-    let click_active = matches!(live.state, STATE_COUNTDOWN | STATE_CLICKING | STATE_BURST);
+    let click_countdown = live.state == STATE_COUNTDOWN && !live.countdown_is_macro;
+    let click_active = matches!(live.state, STATE_CLICKING | STATE_BURST) || click_countdown;
     ui.set_clicker_running(click_active);
     ui.set_clicker_cta_label(if click_active { "Stop" } else { "Start" }.into());
 
@@ -701,19 +733,89 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
         }
     }
 
-    let top_stats = if live.state == STATE_COUNTDOWN {
+    let top_stats = if click_countdown {
         format!("Starting in {} s", live.countdown_sec)
     } else {
         format!("{} clicks, {:.1}/s", live.click_count, live.actual_cps)
     };
     ui.set_clicker_footer_top(top_stats.into());
 
+    // Clicker footer: live status, or the exact reason Start is disabled.
+    let cl = &cfg.clicker;
+    let eff = cl.effective_cps();
+    let tgt_name = match cl.target_mode {
+        2 => format!("{} spots", cl.multi_points.len()),
+        1 => format!("One spot ({}, {})", cl.fixed_x, cl.fixed_y),
+        _ => "At mouse".to_string(),
+    };
+    let details = format!(
+        "{} click · {}/s · {}",
+        ["Left", "Right", "Middle"][cl.button.min(2) as usize],
+        format_cps_value(eff),
+        tgt_name
+    );
+    let click_block = clicker_start_block_reason(&cfg);
+    let hk_clicker = format_hotkey(
+        cfg.hotkeys.clicker_toggle.vk,
+        cfg.hotkeys.clicker_toggle.modifiers,
+    );
+    let click_sub = if live.state == STATE_COUNTDOWN && live.countdown_is_macro {
+        format!("Macro starts in {} s", live.countdown_sec)
+    } else {
+        match live.state {
+            STATE_COUNTDOWN => format!(
+                "Starting in {} s · press {} to cancel",
+                live.countdown_sec, hk_clicker
+            ),
+            STATE_CLICKING | STATE_BURST => format!("Clicking · {details}"),
+            STATE_PLAYING => "Macro is playing".to_string(),
+            STATE_RECORDING => "Macro is recording".to_string(),
+            STATE_WATCHING => "Trigger is watching".to_string(),
+            _ => match &click_block {
+                Some(reason) => reason.clone(),
+                None => format!("Ready · {details}"),
+            },
+        }
+    };
+    ui.set_clicker_footer_sub(click_sub.into());
+    ui.set_clicker_cta_disabled(click_block.is_some());
+
     let rec = live.state == STATE_RECORDING;
-    let play = live.state == STATE_PLAYING;
+    let macro_counting = live.state == STATE_COUNTDOWN && live.countdown_is_macro;
+    let play = live.state == STATE_PLAYING || macro_counting;
     ui.set_macro_recording(rec);
     ui.set_macro_playing(play);
     ui.set_macro_rec_label(if rec { "Stop" } else { "Record" }.into());
     ui.set_macro_play_label(if play { "Stop" } else { "Play" }.into());
+
+    // Macro footer: live playback/recording status. Base text comes from sync_all.
+    let hk_play = format_hotkey(cfg.hotkeys.macro_play.vk, cfg.hotkeys.macro_play.modifiers);
+    let hk_record = format_hotkey(
+        cfg.hotkeys.macro_record.vk,
+        cfg.hotkeys.macro_record.modifiers,
+    );
+    if macro_counting {
+        ui.set_macro_footer_top(format!("Starting in {} s", live.countdown_sec).into());
+        ui.set_macro_footer_sub(format!("Press {} to cancel", hk_play).into());
+    } else if rec {
+        let n = eng.macro_doc.lock().map(|d| d.steps.len()).unwrap_or(0);
+        ui.set_macro_footer_top(
+            format!("Recording · {n} {}", if n == 1 { "step" } else { "steps" }).into(),
+        );
+        ui.set_macro_footer_sub(format!("Press {} or Stop to finish", hk_record).into());
+    } else if live.state == STATE_PLAYING {
+        let (total, current) = eng
+            .macro_doc
+            .lock()
+            .map(|d| {
+                let total = d.steps.len().max(1);
+                let cur = ((live.current_macro_step + 1).max(1) as usize).min(total);
+                (total, cur)
+            })
+            .unwrap_or((1, 1));
+        ui.set_macro_footer_top(format!("Playing step {current} of {total}").into());
+        ui.set_macro_footer_sub(format!("Press {} to stop", hk_play).into());
+    }
 
     if let Some(hud) = st.hud.as_ref() {
         let hud_cfg = eng.config.lock().unwrap().hud;

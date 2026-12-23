@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
-import { ChangelogItem, Mac, Fx } from "theme.slint";
+import { ChangelogItem, WindowItem, Mac, Fx } from "theme.slint";
 import { SectionLabel, ChangelogRow, MacGroup, MacDivider, MacBtn, MacSwitch, MacSegmented } from "widgets.slint";
-import { SubTabPane } from "nav.slint";
+import { SubTabPane, FloatingBarEditor } from "nav.slint";
 
 export component SettingsTab inherits VerticalLayout {
     in property <string> app-version;
@@ -10,9 +10,21 @@ export component SettingsTab inherits VerticalLayout {
     in property <string> changelog-heading;
     in property <[ChangelogItem]> changelog-items;
     in property <bool> corner-failsafe;
+    in property <string> hk-clicker;
+    in property <string> hk-color;
+    in property <string> hk-play;
+    in property <string> hk-record;
     in property <string> hk-stop;
     in property <bool> hud-enabled;
+    in property <bool> hud-show-status;
+    in property <bool> hud-show-clicks;
+    in property <bool> hud-show-cps;
+    in property <bool> hud-show-clicker-btn;
+    in property <bool> hud-show-play-btn;
+    in property <bool> hud-show-rec-btn;
+    in property <bool> hud-show-open-btn;
     in property <bool> minimize-to-tray;
+    in property <[WindowItem]> open-windows;
     in property <int> rebinding-slot;
     in-out property <int> settings-subtab;
     in property <bool> sounds-on;
@@ -34,11 +46,13 @@ export component SettingsTab inherits VerticalLayout {
     callback open-window-picker();
     callback rebind-hotkey(int);
     callback refresh-windows();
+    callback select-target-window(int);
     callback set-changelog-detail-mode(int);
     callback toggle-bg-mode();
     callback toggle-corner();
     callback toggle-effects();
     callback toggle-hud();
+    callback toggle-hud-widget(int);
     callback toggle-sounds();
     callback toggle-tray();
     callback toggle-update-notify();
@@ -58,12 +72,12 @@ export component SettingsTab inherits VerticalLayout {
         Text { text: "Settings"; font-size: 18px; font-weight: 600; color: Mac.label; }
     }
 
-    // Sub-navigation: General | Updates
+    // Sub-navigation: General | Hotkeys | Updates
     MacSegmented {
         height: 28px;
         a: "General";
-        b: "Updates";
-        b-badge: "";
+        b: "Hotkeys";
+        c: "Updates";
         current: root.settings-subtab;
         select(i) => {
             if root.settings-subtab != i {
@@ -74,125 +88,204 @@ export component SettingsTab inherits VerticalLayout {
         }
     }
 
-    Rectangle {
+    body := Rectangle {
         vertical-stretch: 1;
         clip: true;
 
-        // SUB-TAB 0: GENERAL (Safety, Window, Emergency Stop)
+        // SUB-TAB 0: GENERAL (Floating bar, Safety, Window, Feel)
         SubTabPane {
             active: root.settings-subtab == 0;
+            ScrollView {
+                width: 100%;
+                height: 100%;
+                VerticalLayout {
+                    width: 100%;
+                    padding-right: 8px;
+                    padding-bottom: 6px;
+                    spacing: 12px;
+                    alignment: start;
+
+            VerticalLayout {
+                spacing: 8px;
+                SectionLabel { text: "Floating bar"; }
+                FloatingBarEditor {
+                    hud-enabled: root.hud-enabled;
+                    show-status: root.hud-show-status;
+                    show-clicks: root.hud-show-clicks;
+                    show-cps: root.hud-show-cps;
+                    show-clicker-btn: root.hud-show-clicker-btn;
+                    show-play-btn: root.hud-show-play-btn;
+                    show-rec-btn: root.hud-show-rec-btn;
+                    show-open-btn: root.hud-show-open-btn;
+                    hk-clicker: root.hk-clicker;
+                    hk-play: root.hk-play;
+                    hk-record: root.hk-record;
+                    toggle-hud => { root.toggle-hud(); }
+                    toggle-widget(i) => { root.toggle-hud-widget(i); }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 8px;
+                SectionLabel { text: "Safety"; }
+                MacGroup {
+                    VerticalLayout {
+                        HorizontalLayout {
+                            height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                            VerticalLayout {
+                                alignment: center;
+                                Text { text: "Corner emergency stop"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                            }
+                            MacSwitch { y: (parent.height - self.height) / 2; checked: root.corner-failsafe; toggled => { root.toggle-corner(); } }
+                        }
+                        MacDivider {}
+                        HorizontalLayout {
+                            height: 44px; padding-left: 14px; padding-right: 14px; spacing: 8px;
+                            Text { text: "Target window"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                            twin := MacBtn { horizontal-stretch: 1; height: 26px; y: (parent.height - self.height) / 2; align-left: true; chevron: true; selected: root.win-menu-open; text: root.target-window-title; clicked => { root.open-window-picker(); } }
+                            if root.target-window-set : MacBtn { width: 52px; height: 26px; compact: true; ghost: true; y: (parent.height - self.height) / 2; text: "Clear"; clicked => { root.clear-target-window(); } }
+                            MacBtn { width: 68px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: "Refresh"; clicked => { root.refresh-windows(); } }
+                        }
+                        MacDivider {}
+                        Rectangle {
+                            height: 44px;
+                            opacity: root.target-window-set ? 1.0 : 0.48;
+                            animate opacity { duration: Fx.on ? 150ms : 0ms; }
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; alignment: space-between;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text { text: "Run in background"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                                }
+                                MacSwitch { y: (parent.height - self.height) / 2; checked: root.bg-mode; toggled => { root.toggle-bg-mode(); } }
+                            }
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 8px;
+                SectionLabel { text: "Window"; }
+                MacGroup {
+                    VerticalLayout {
+                        HorizontalLayout {
+                            height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                            VerticalLayout {
+                                alignment: center;
+                                Text { text: "Keep running when closed"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                            }
+                            MacSwitch { y: (parent.height - self.height) / 2; checked: root.minimize-to-tray; toggled => { root.toggle-tray(); } }
+                        }
+                        MacDivider {}
+                        HorizontalLayout {
+                            height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                            VerticalLayout {
+                                alignment: center;
+                                Text { text: "Show in Start Menu & Search"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                            }
+                            MacSwitch { y: (parent.height - self.height) / 2; checked: root.windows-app-registered; toggled => { root.toggle-windows-app(); } }
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 8px;
+                SectionLabel { text: "Feel"; }
+                MacGroup {
+                    VerticalLayout {
+                        HorizontalLayout {
+                            height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                            VerticalLayout {
+                                alignment: center;
+                                Text { text: "Effects"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                            }
+                            MacSwitch { y: (parent.height - self.height) / 2; checked: Fx.on; toggled => { root.toggle-effects(); } }
+                        }
+                        MacDivider {}
+                        HorizontalLayout {
+                            height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                            VerticalLayout {
+                                alignment: center;
+                                Text { text: "Sounds"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                            }
+                            MacSwitch { y: (parent.height - self.height) / 2; checked: root.sounds-on; toggled => { root.toggle-sounds(); } }
+                        }
+                    }
+                }
+            }
+                }
+            }
+        }
+
+        // SUB-TAB 1: HOTKEYS (all global shortcuts live here once)
+        SubTabPane {
+            active: root.settings-subtab == 1;
             VerticalLayout {
                 width: parent.width;
                 height: parent.height;
                 spacing: 14px;
                 alignment: start;
 
-        VerticalLayout {
-            spacing: 8px;
-            SectionLabel { text: "Safety"; }
-            MacGroup {
                 VerticalLayout {
-                    HorizontalLayout {
-                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                    spacing: 8px;
+                    SectionLabel { text: "Keyboard shortcuts"; }
+                    MacGroup {
                         VerticalLayout {
-                            alignment: center;
-                            Text { text: "Corner emergency stop"; font-size: 14px; font-weight: 500; color: Mac.label; }
-                        }
-                        MacSwitch { y: (parent.height - self.height) / 2; checked: root.corner-failsafe; toggled => { root.toggle-corner(); } }
-                    }
-                    MacDivider {}
-                    HorizontalLayout {
-                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                        VerticalLayout {
-                            alignment: center;
-                            Text { text: "Emergency Stop All"; font-size: 14px; font-weight: 500; color: Mac.label; }
-                        }
-                        MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 3 ? "Press key" : root.hk-stop; selected: root.rebinding-slot == 3; clicked => { root.rebind-hotkey(3); } }
-                    }
-                    MacDivider {}
-                    HorizontalLayout {
-                        height: 44px; padding-left: 14px; padding-right: 14px; spacing: 8px;
-                        Text { text: "Target window"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                        MacBtn { horizontal-stretch: 1; height: 26px; y: (parent.height - self.height) / 2; align-left: true; chevron: true; selected: root.win-menu-open; text: root.target-window-title; clicked => { root.open-window-picker(); } }
-                        if root.target-window-set : MacBtn { width: 52px; height: 26px; compact: true; ghost: true; y: (parent.height - self.height) / 2; text: "Clear"; clicked => { root.clear-target-window(); } }
-                        MacBtn { width: 68px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: "Refresh"; clicked => { root.refresh-windows(); } }
-                    }
-                    MacDivider {}
-                    Rectangle {
-                        height: 44px;
-                        opacity: root.target-window-set ? 1.0 : 0.48;
-                        animate opacity { duration: Fx.on ? 150ms : 0ms; }
-                        HorizontalLayout {
-                            padding-left: 14px; padding-right: 14px; alignment: space-between;
-                            VerticalLayout {
-                                alignment: center;
-                                Text { text: "Run in background"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                            HorizontalLayout {
+                                height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                                Text { text: "Start / stop auto clicker"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                                MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 0 ? "Press key" : root.hk-clicker; selected: root.rebinding-slot == 0; clicked => { root.rebind-hotkey(0); } }
                             }
-                            MacSwitch { y: (parent.height - self.height) / 2; checked: root.bg-mode; toggled => { root.toggle-bg-mode(); } }
+                            MacDivider {}
+                            HorizontalLayout {
+                                height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                                Text { text: "Record / stop macro"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                                MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 1 ? "Press key" : root.hk-record; selected: root.rebinding-slot == 1; clicked => { root.rebind-hotkey(1); } }
+                            }
+                            MacDivider {}
+                            HorizontalLayout {
+                                height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                                Text { text: "Play / stop macro"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                                MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 2 ? "Press key" : root.hk-play; selected: root.rebinding-slot == 2; clicked => { root.rebind-hotkey(2); } }
+                            }
+                            MacDivider {}
+                            HorizontalLayout {
+                                height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                                Text { text: "Start / stop trigger"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                                MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 4 ? "Press key" : root.hk-color; selected: root.rebinding-slot == 4; clicked => { root.rebind-hotkey(4); } }
+                            }
+                            MacDivider {}
+                            HorizontalLayout {
+                                height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
+                                Text { text: "Emergency stop all"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                                MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 3 ? "Press key" : root.hk-stop; selected: root.rebinding-slot == 3; clicked => { root.rebind-hotkey(3); } }
+                            }
                         }
                     }
                 }
-            }
-            SectionLabel { text: "Window"; }
-            MacGroup {
-                VerticalLayout {
-                    HorizontalLayout {
-                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                        VerticalLayout {
-                            alignment: center;
-                            Text { text: "Keep running when closed"; font-size: 14px; font-weight: 500; color: Mac.label; }
+
+                MacGroup {
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 4px;
+                        Text { text: "One set of keys for all macros"; font-size: 13px; font-weight: 600; color: Mac.label; }
+                        Text {
+                            text: "Saved macros keep their steps and timing only. Saving or loading one never changes these shortcuts or your floating bar.";
+                            font-size: 12px;
+                            color: Mac.label-sec;
+                            wrap: word-wrap;
                         }
-                        MacSwitch { y: (parent.height - self.height) / 2; checked: root.minimize-to-tray; toggled => { root.toggle-tray(); } }
-                    }
-                    MacDivider {}
-                    HorizontalLayout {
-                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                        VerticalLayout {
-                            alignment: center;
-                            Text { text: "Show in Start Menu & Search"; font-size: 14px; font-weight: 500; color: Mac.label; }
-                        }
-                        MacSwitch { y: (parent.height - self.height) / 2; checked: root.windows-app-registered; toggled => { root.toggle-windows-app(); } }
-                    }
-                    MacDivider {}
-                    HorizontalLayout {
-                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                        VerticalLayout {
-                            alignment: center;
-                            Text { text: "Floating bar"; font-size: 14px; font-weight: 500; color: Mac.label; }
-                        }
-                        MacSwitch { y: (parent.height - self.height) / 2; checked: root.hud-enabled; toggled => { root.toggle-hud(); } }
+                        Text { text: "Floating bar setup is in General."; font-size: 12px; color: Mac.label-ter; }
                     }
                 }
-            }
-            SectionLabel { text: "Feel"; }
-            MacGroup {
-                VerticalLayout {
-                    HorizontalLayout {
-                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                        VerticalLayout {
-                            alignment: center;
-                            Text { text: "Effects"; font-size: 14px; font-weight: 500; color: Mac.label; }
-                        }
-                        MacSwitch { y: (parent.height - self.height) / 2; checked: Fx.on; toggled => { root.toggle-effects(); } }
-                    }
-                    MacDivider {}
-                    HorizontalLayout {
-                        height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                        VerticalLayout {
-                            alignment: center;
-                            Text { text: "Sounds"; font-size: 14px; font-weight: 500; color: Mac.label; }
-                        }
-                        MacSwitch { y: (parent.height - self.height) / 2; checked: root.sounds-on; toggled => { root.toggle-sounds(); } }
-                    }
-                }
-            }
-        }
             }
         }
 
-        // SUB-TAB 1: UPDATES (Manual, verified GitHub Releases updater + Simple/Advanced Changelog)
+        // SUB-TAB 2: UPDATES (Manual, verified GitHub Releases updater + Simple/Advanced Changelog)
         SubTabPane {
-            active: root.settings-subtab == 1;
+            active: root.settings-subtab == 2;
             VerticalLayout {
                 width: parent.width;
                 height: parent.height;
@@ -323,6 +416,86 @@ export component SettingsTab inherits VerticalLayout {
                 }
             }
         }
+            }
+        }
+
+        // Target window dropdown overlay, anchored to the Target window button.
+        if root.win-menu-open && root.settings-subtab == 0 : Rectangle {
+            width: 100%;
+            height: 100%;
+            background: transparent;
+
+            TouchArea {
+                clicked => { root.win-menu-open = false; }
+            }
+
+            Rectangle {
+                x: twin.absolute-position.x - body.absolute-position.x;
+                y: twin.absolute-position.y - body.absolute-position.y + twin.height + 4px;
+                width: 320px;
+                max-height: 230px;
+                border-radius: 8px;
+                background: #1E1E1E;
+                border-width: 1px;
+                border-color: #FFFFFF1C;
+
+                ScrollView {
+                    max-height: 226px;
+                    VerticalLayout {
+                        padding: 6px;
+                        spacing: 3px;
+                        alignment: start;
+
+                        Rectangle {
+                            height: 28px;
+                            border-radius: 6px;
+                            background: !root.target-window-set ? Mac.chip-active-bg : (wclear-ta.has-hover ? #FFFFFF10 : transparent);
+                            wclear-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.win-menu-open = false;
+                                    root.select-target-window(-1);
+                                }
+                            }
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                Text {
+                                    text: "Any window (wherever I click)";
+                                    font-size: 13px;
+                                    font-weight: !root.target-window-set ? 700 : 500;
+                                    color: !root.target-window-set ? #FFFFFF : Mac.label-sec;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        for w[idx] in root.open-windows : Rectangle {
+                            height: 28px;
+                            border-radius: 6px;
+                            background: w.active ? Mac.chip-active-bg : (wta.has-hover ? #FFFFFF10 : transparent);
+                            wta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.win-menu-open = false;
+                                    root.select-target-window(idx);
+                                }
+                            }
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                Text {
+                                    text: w.title;
+                                    font-size: 13px;
+                                    font-weight: w.active ? 700 : 500;
+                                    color: w.active ? #FFFFFF : Mac.label;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

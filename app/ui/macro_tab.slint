@@ -1,23 +1,14 @@
 import { ScrollView } from "std-widgets.slint";
 import { StepRow, SavedMacroItem, TimelineSegItem, Mac, Fx } from "theme.slint";
 import { SectionLabel, KbdCap, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented } from "widgets.slint";
-import { SubTabPane, FloatingBarEditor } from "nav.slint";
+import { SubTabPane } from "nav.slint";
 
 export component MacroTab inherits VerticalLayout {
     in property <string> active-preset-label;
     in property <bool> capture-keys-active;
     in property <bool> clear-macro-armed;
-    in property <string> hk-clicker;
     in property <string> hk-play;
     in property <string> hk-record;
-    in property <bool> hud-enabled;
-    in property <bool> hud-show-clicker-btn;
-    in property <bool> hud-show-clicks;
-    in property <bool> hud-show-cps;
-    in property <bool> hud-show-open-btn;
-    in property <bool> hud-show-play-btn;
-    in property <bool> hud-show-rec-btn;
-    in property <bool> hud-show-status;
     in property <string> insp-after-placeholder;
     in-out property <string> insp-after-text;
     in property <string> insp-btn-label;
@@ -37,9 +28,16 @@ export component MacroTab inherits VerticalLayout {
     in property <bool> inspector-open;
     in-out property <bool> macro-advanced;
     in-out property <string> macro-dur-sec;
+    in property <bool> macro-can-play;
+    in property <bool> macro-edited;
+    in property <bool> macro-is-saved;
+    in-out property <int> macro-pending-load: -2;
+    in property <string> macro-saved-name;
     in-out property <string> macro-floor;
     in property <bool> macro-freeze-warn;
     in property <int> macro-gap-preset;
+    in property <string> macro-footer-sub;
+    in property <string> macro-footer-top;
     in property <string> macro-header-meta;
     in property <bool> macro-humanize;
     in-out property <string> macro-key-hold;
@@ -55,7 +53,6 @@ export component MacroTab inherits VerticalLayout {
     in-out property <string> macro-step-gap;
     in property <[StepRow]> macro-steps;
     in-out property <int> macro-subtab;
-    in property <int> rebinding-slot;
     in property <[SavedMacroItem]> saved-macros;
     in property <[TimelineSegItem]> timeline-segs;
     callback add-macro-text();
@@ -76,10 +73,10 @@ export component MacroTab inherits VerticalLayout {
     callback normalize-inputs();
     callback pick-macro-click();
     callback pick-step-click();
-    callback rebind-hotkey(int);
     callback rebind-step-key();
     callback rename-step(string);
     callback save-macro(string);
+    callback save-macro-as-new(string);
     callback select-step(int);
     callback set-macro-gap-preset(int);
     callback set-macro-rep-mode(int);
@@ -87,12 +84,11 @@ export component MacroTab inherits VerticalLayout {
     callback set-step-after-preset(int);
     callback set-step-hold-preset(int);
     callback toggle-capture-keys();
-    callback toggle-hud();
-    callback toggle-hud-widget(int);
     callback toggle-macro-humanize();
     callback toggle-macro-play();
     callback toggle-macro-record();
     callback toggle-step-enabled(int);
+    callback update-saved-macro();
     callback tab-changed();
 
     VerticalLayout {
@@ -127,13 +123,12 @@ export component MacroTab inherits VerticalLayout {
             }
         }
 
-        // Sub-navigation: Steps | Speed & Repeat | Saved | Controls & Bar
+        // Sub-navigation: Steps | Speed & Repeat | Saved
         MacSegmented {
             height: 28px;
             a: "Steps";
             b: "Speed & Repeat";
             c: "Saved";
-            d: "Hotkeys & Bar";
             current: root.macro-subtab;
             select(i) => { if root.macro-subtab != i { root.macro-subtab = i; root.tab-changed(); } }
         }
@@ -602,8 +597,28 @@ export component MacroTab inherits VerticalLayout {
                 VerticalLayout {
                     padding: 12px;
                     spacing: 8px;
-                    SectionLabel { text: "Save this macro"; }
                     HorizontalLayout {
+                        alignment: space-between;
+                        SectionLabel { text: root.macro-is-saved ? "Current macro" : "Save this macro"; vertical-alignment: center; }
+                        if root.macro-is-saved : Text {
+                            text: root.macro-edited ? "Unsaved edits" : "Saved";
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: root.macro-edited ? Mac.amber : Mac.label-sec;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.macro-is-saved : VerticalLayout {
+                        spacing: 8px;
+                        MacInput { width: 100%; height: 28px; mono: false; text <=> root.macro-save-name; placeholder: "Name for the copy"; accepted(v) => { root.save-macro-as-new(v); } }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            MacBtn { width: parent.width - 184px; height: 28px; primary: root.macro-edited; font-sz: 12px; text: "Update " + root.macro-saved-name; disabled: !root.macro-edited; clicked => { root.update-saved-macro(); } }
+                            MacBtn { width: 104px; height: 28px; font-sz: 12px; text: "Save as new"; clicked => { root.save-macro-as-new(root.macro-save-name); } }
+                            MacBtn { width: 64px; height: 28px; font-sz: 12px; text: "Export"; disabled: root.macro-steps.length == 0; clicked => { root.export-current-macro(); } }
+                        }
+                    }
+                    if !root.macro-is-saved : HorizontalLayout {
                         spacing: 8px;
                         MacInput { horizontal-stretch: 1; height: 28px; mono: false; text <=> root.macro-save-name; placeholder: "Name this macro"; accepted(v) => { root.save-macro(v); } }
                         MacBtn { width: 76px; height: 28px; primary: true; font-sz: 12px; text: "Save"; disabled: root.macro-save-name == ""; clicked => { root.save-macro(root.macro-save-name); } }
@@ -624,7 +639,7 @@ export component MacroTab inherits VerticalLayout {
                         HorizontalLayout {
                             spacing: 6px;
                             MacBtn { width: 64px; height: 24px; compact: true; font-sz: 12px; text: "Import"; clicked => { root.import-macro(); } }
-                            MacBtn { width: 88px; height: 24px; compact: true; ghost: true; font-sz: 13px; text: "New macro"; clicked => { root.load-macro(-1); root.macro-subtab = 0; } }
+                            MacBtn { width: root.macro-pending-load == -1 ? 82px : 88px; height: 24px; compact: true; ghost: true; font-sz: 13px; text: root.macro-pending-load == -1 ? "Discard?" : "New macro"; clicked => { root.load-macro(-1); } }
                         }
                     }
 
@@ -662,7 +677,6 @@ export component MacroTab inherits VerticalLayout {
                                             mouse-cursor: pointer;
                                             clicked => {
                                                 root.load-macro(idx);
-                                                root.macro-subtab = 0;
                                             }
                                             HorizontalLayout {
                                                 spacing: 8px;
@@ -671,10 +685,10 @@ export component MacroTab inherits VerticalLayout {
                                             }
                                         }
                                         MacBtn {
-                                            width: 54px; height: 24px; compact: true; font-sz: 12px;
+                                            width: root.macro-pending-load == idx ? 62px : 54px; height: 24px; compact: true; font-sz: 12px;
                                             y: (parent.height - self.height) / 2;
-                                            text: "Open";
-                                            clicked => { root.load-macro(idx); root.macro-subtab = 0; }
+                                            text: root.macro-pending-load == idx ? "Discard?" : "Open";
+                                            clicked => { root.load-macro(idx); }
                                         }
                                         MacBtn {
                                             width: 54px; height: 24px; compact: true; ghost: true; font-sz: 12px;
@@ -701,57 +715,6 @@ export component MacroTab inherits VerticalLayout {
             }
         }
             }
-
-            // SUB-TAB 3: CONTROLS & BAR (saved per macro preset)
-            SubTabPane {
-                active: root.macro-subtab == 3;
-                VerticalLayout {
-                    width: parent.width;
-                    height: parent.height;
-                    spacing: 12px;
-                    alignment: start;
-
-            VerticalLayout {
-                spacing: 6px;
-                SectionLabel { text: "Shortcuts (saved with this macro)"; }
-                MacGroup {
-                    VerticalLayout {
-                        HorizontalLayout {
-                            height: 42px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                            Text { text: "Record / Stop Macro"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                            MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 1 ? "Press key" : root.hk-record; selected: root.rebinding-slot == 1; clicked => { root.rebind-hotkey(1); } }
-                        }
-                        MacDivider {}
-                        HorizontalLayout {
-                            height: 42px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                            Text { text: "Play / Stop Macro"; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                            MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 2 ? "Press key" : root.hk-play; selected: root.rebinding-slot == 2; clicked => { root.rebind-hotkey(2); } }
-                        }
-                    }
-                }
-            }
-
-            VerticalLayout {
-                spacing: 6px;
-                SectionLabel { text: "Floating bar (saved with this macro)"; }
-                FloatingBarEditor {
-                    hud-enabled: root.hud-enabled;
-                    show-status: root.hud-show-status;
-                    show-clicks: root.hud-show-clicks;
-                    show-cps: root.hud-show-cps;
-                    show-clicker-btn: root.hud-show-clicker-btn;
-                    show-play-btn: root.hud-show-play-btn;
-                    show-rec-btn: root.hud-show-rec-btn;
-                    show-open-btn: root.hud-show-open-btn;
-                    hk-clicker: root.hk-clicker;
-                    hk-play: root.hk-play;
-                    hk-record: root.hk-record;
-                    toggle-hud => { root.toggle-hud(); }
-                    toggle-widget(i) => { root.toggle-hud-widget(i); }
-                }
-            }
-        }
-            }
         }
     }
 
@@ -767,18 +730,32 @@ export component MacroTab inherits VerticalLayout {
             padding-right: 22px;
             alignment: space-between;
             VerticalLayout {
-                horizontal-stretch: 1;
+                width: parent.width - 300px;
                 alignment: center;
                 spacing: 2px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
+                Text {
+                    text: root.macro-footer-top;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Mac.label;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: root.macro-footer-sub;
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: Mac.label-sec;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
                 }
             }
             HorizontalLayout {
                 spacing: 8px;
                 MacBtn { width: 116px; height: 32px; y: (parent.height - self.height) / 2; text: root.macro-rec-label; shortcut: root.hk-record; record-dot: true; running: root.macro-recording; disabled: root.macro-playing; clicked => { root.toggle-macro-record(); } }
-                MacBtn { width: 120px; height: 32px; y: (parent.height - self.height) / 2; text: root.macro-play-label; shortcut: root.hk-play; primary: true; running: root.macro-playing; disabled: root.macro-recording; clicked => { root.toggle-macro-play(); } }
+                MacBtn { width: 120px; height: 32px; y: (parent.height - self.height) / 2; text: root.macro-play-label; shortcut: root.hk-play; primary: true; running: root.macro-playing; disabled: root.macro-recording || (!root.macro-playing && !root.macro-can-play); clicked => { root.toggle-macro-play(); } }
             }
         }
     }

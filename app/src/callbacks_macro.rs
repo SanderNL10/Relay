@@ -213,7 +213,12 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 d.name = "Untitled".into();
                 storage::save_last_macro(&d);
             }
-            st.borrow_mut().selected_step = None;
+            {
+                let mut s = st.borrow_mut();
+                s.selected_step = None;
+                s.macro_baseline = None;
+                s.pending_macro_load = None;
+            }
             if let Some(u) = uw.upgrade() {
                 u.set_clear_macro_armed(false);
                 show_toast(&u, &mut st.borrow_mut(), "Cleared macro steps");

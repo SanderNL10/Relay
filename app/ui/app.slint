@@ -41,10 +41,6 @@ export component MainWindow inherits Window {
     in-out property <string> interval-ms-text: "100";
     in-out property <int> cps-preset: 10;
     in-out property <string> speed-cap-text: "";
-    in-out property <bool> bench-running: false;
-    in-out property <string> bench-btn-label: "CPU test";
-    in-out property <string> bench-status-text: "Test CPU to find safe max clicks/s";
-    in-out property <int> bench-rec-cps: 0;
     in-out property <int> click-btn: 0;
     in-out property <int> click-act: 0;
     in-out property <int> click-rep-mode: 0;
@@ -63,10 +59,7 @@ export component MainWindow inherits Window {
     in-out property <string> clicker-footer-top: "0 clicks, 0.0/s";
     in-out property <string> clicker-footer-sub: "Left · 10.0 clicks/s · Current cursor";
     in-out property <string> clicker-cta-label: "Start";
-    in-out property <int> test-pad-clicks: 0;
-    in-out property <string> test-pad-cps: "0.0";
-    in-out property <string> test-pad-ms: "";
-    in-out property <bool> test-pad-flash: false;
+    in-out property <bool> clicker-cta-disabled: false;
 
     // Macro Properties
     in-out property <bool> macro-timing-open: false;
@@ -107,6 +100,11 @@ export component MainWindow inherits Window {
     in-out property <string> insp-repeat-text: "1";
     in-out property <string> macro-footer-top: "0 steps · ~0 ms/cycle";
     in-out property <string> macro-footer-sub: "Gap 50 ms · Hold 25 ms · Loop 100 ms";
+    in-out property <bool> macro-can-play: false;
+    in-out property <bool> macro-edited: false;
+    in-out property <bool> macro-is-saved: false;
+    in-out property <int> macro-pending-load: -2;
+    in-out property <string> macro-saved-name: "";
     in-out property <bool> macro-recording: false;
     in-out property <bool> macro-playing: false;
     in-out property <string> macro-rec-label: "Record";
@@ -114,7 +112,7 @@ export component MainWindow inherits Window {
     in-out property <bool> clear-macro-armed: false;
 
     // Settings & Updates Properties
-    in-out property <string> app-version: "v2.7.1";
+    in-out property <string> app-version: "v2.8.0";
     in-out property <bool> update-notify-enabled: true;
     in-out property <bool> whats-new-after-update: true;
     in-out property <bool> windows-app-registered: true;
@@ -126,10 +124,10 @@ export component MainWindow inherits Window {
     in-out property <string> update-status-text: "No update checked yet";
     in-out property <string> update-btn-label: "Check for updates";
     in-out property <int> changelog-detail-mode: 0; // 0=Simple, 1=Advanced
-    in-out property <string> changelog-heading: "What's new in v2.7.1";
+    in-out property <string> changelog-heading: "What's new in v2.8.0";
     in-out property <[ChangelogItem]> changelog-items: [];
     in-out property <bool> whats-new-open: false;
-    in-out property <string> whats-new-version: "v2.7.1";
+    in-out property <string> whats-new-version: "v2.8.0";
     in-out property <string> hk-clicker: "F6";
     in-out property <string> hk-record: "F7";
     in-out property <string> hk-play: "F8";
@@ -158,8 +156,6 @@ export component MainWindow inherits Window {
     callback window-minimize();
     callback window-close();
     callback toggle-hud();
-    callback run-cpu-bench();
-    callback apply-recommended-cps();
     callback set-cps(string);
     callback set-interval-ms(string);
     callback set-cps-preset(int);
@@ -181,8 +177,6 @@ export component MainWindow inherits Window {
     callback set-start-delay(string);
     callback toggle-click-humanize();
     callback toggle-clicker();
-    callback test-pad-clicked();
-    callback reset-test-pad();
 
     callback set-macro-timing(string, string, string, string, string, string, string);
     callback set-macro-gap-preset(int);
@@ -258,6 +252,8 @@ export component MainWindow inherits Window {
     callback refresh-windows();
     callback toggle-bg-mode();
     callback save-macro(string);
+    callback save-macro-as-new(string);
+    callback update-saved-macro();
     callback load-macro(int);
     callback delete-saved-macro(int);
     callback toggle-hud-widget(int);
@@ -461,10 +457,6 @@ export component MainWindow inherits Window {
             if active-tab == 0 : ClickerTab {
                 width: parent.width;
                 height: parent.height;
-                bench-btn-label : root.bench-btn-label;
-                bench-rec-cps : root.bench-rec-cps;
-                bench-running : root.bench-running;
-                bench-status-text : root.bench-status-text;
                 burst-count-text <=> root.burst-count-text;
                 click-act : root.click-act;
                 click-btn : root.click-btn;
@@ -475,6 +467,8 @@ export component MainWindow inherits Window {
                 click-target-mode : root.click-target-mode;
                 click-trig-mode : root.click-trig-mode;
                 clicker-cta-label : root.clicker-cta-label;
+                clicker-cta-disabled : root.clicker-cta-disabled;
+                clicker-footer-sub : root.clicker-footer-sub;
                 clicker-footer-top : root.clicker-footer-top;
                 clicker-running : root.clicker-running;
                 clicker-subtab <=> root.clicker-subtab;
@@ -483,35 +477,16 @@ export component MainWindow inherits Window {
                 fixed-x-text <=> root.fixed-x-text;
                 fixed-y-text <=> root.fixed-y-text;
                 hk-clicker : root.hk-clicker;
-                hk-play : root.hk-play;
-                hk-record : root.hk-record;
-                hud-enabled : root.hud-enabled;
-                hud-show-clicker-btn : root.hud-show-clicker-btn;
-                hud-show-clicks : root.hud-show-clicks;
-                hud-show-cps : root.hud-show-cps;
-                hud-show-open-btn : root.hud-show-open-btn;
-                hud-show-play-btn : root.hud-show-play-btn;
-                hud-show-rec-btn : root.hud-show-rec-btn;
-                hud-show-status : root.hud-show-status;
                 interval-ms-text <=> root.interval-ms-text;
                 multi-points : root.multi-points;
                 multi-points-label : root.multi-points-label;
-                rebinding-slot : root.rebinding-slot;
                 speed-cap-text <=> root.speed-cap-text;
                 start-delay-text <=> root.start-delay-text;
-                test-pad-clicks : root.test-pad-clicks;
-                test-pad-cps : root.test-pad-cps;
-                test-pad-flash : root.test-pad-flash;
-                test-pad-ms : root.test-pad-ms;
-                apply-recommended-cps() => { root.apply-recommended-cps(); }
                 clear-multi() => { root.clear-multi(); }
                 normalize-inputs() => { root.normalize-inputs(); }
                 pick-fixed() => { root.pick-fixed(); }
                 pick-multi() => { root.pick-multi(); }
-                rebind-hotkey(a0) => { root.rebind-hotkey(a0); }
                 remove-multi(a0) => { root.remove-multi(a0); }
-                reset-test-pad() => { root.reset-test-pad(); }
-                run-cpu-bench() => { root.run-cpu-bench(); }
                 set-burst-count(a0) => { root.set-burst-count(a0); }
                 set-click-act(a0) => { root.set-click-act(a0); }
                 set-click-btn(a0) => { root.set-click-btn(a0); }
@@ -527,11 +502,8 @@ export component MainWindow inherits Window {
                 set-interval-ms(a0) => { root.set-interval-ms(a0); }
                 set-speed-cap(a0) => { root.set-speed-cap(a0); }
                 set-start-delay(a0) => { root.set-start-delay(a0); }
-                test-pad-clicked() => { root.test-pad-clicked(); }
                 toggle-click-humanize() => { root.toggle-click-humanize(); }
                 toggle-clicker() => { root.toggle-clicker(); }
-                toggle-hud() => { root.toggle-hud(); }
-                toggle-hud-widget(a0) => { root.toggle-hud-widget(a0); }
                 tab-changed() => { root.tab-changed(); }
             }
 
@@ -541,17 +513,8 @@ export component MainWindow inherits Window {
                 active-preset-label : root.active-preset-label;
                 capture-keys-active : root.capture-keys-active;
                 clear-macro-armed : root.clear-macro-armed;
-                hk-clicker : root.hk-clicker;
                 hk-play : root.hk-play;
                 hk-record : root.hk-record;
-                hud-enabled : root.hud-enabled;
-                hud-show-clicker-btn : root.hud-show-clicker-btn;
-                hud-show-clicks : root.hud-show-clicks;
-                hud-show-cps : root.hud-show-cps;
-                hud-show-open-btn : root.hud-show-open-btn;
-                hud-show-play-btn : root.hud-show-play-btn;
-                hud-show-rec-btn : root.hud-show-rec-btn;
-                hud-show-status : root.hud-show-status;
                 insp-after-placeholder : root.insp-after-placeholder;
                 insp-after-text <=> root.insp-after-text;
                 insp-btn-label : root.insp-btn-label;
@@ -570,8 +533,15 @@ export component MainWindow inherits Window {
                 insp-y-text <=> root.insp-y-text;
                 inspector-open : root.inspector-open;
                 macro-advanced <=> root.macro-advanced;
+                macro-can-play : root.macro-can-play;
                 macro-dur-sec <=> root.macro-dur-sec;
+                macro-edited : root.macro-edited;
                 macro-floor <=> root.macro-floor;
+                macro-footer-sub : root.macro-footer-sub;
+                macro-footer-top : root.macro-footer-top;
+                macro-is-saved : root.macro-is-saved;
+                macro-pending-load <=> root.macro-pending-load;
+                macro-saved-name : root.macro-saved-name;
                 macro-freeze-warn : root.macro-freeze-warn;
                 macro-gap-preset : root.macro-gap-preset;
                 macro-header-meta : root.macro-header-meta;
@@ -589,7 +559,6 @@ export component MainWindow inherits Window {
                 macro-step-gap <=> root.macro-step-gap;
                 macro-steps : root.macro-steps;
                 macro-subtab <=> root.macro-subtab;
-                rebinding-slot : root.rebinding-slot;
                 saved-macros : root.saved-macros;
                 timeline-segs : root.timeline-segs;
                 add-macro-text() => { root.add-macro-text(); }
@@ -610,10 +579,10 @@ export component MainWindow inherits Window {
                 normalize-inputs() => { root.normalize-inputs(); }
                 pick-macro-click() => { root.pick-macro-click(); }
                 pick-step-click() => { root.pick-step-click(); }
-                rebind-hotkey(a0) => { root.rebind-hotkey(a0); }
                 rebind-step-key() => { root.rebind-step-key(); }
                 rename-step(a0) => { root.rename-step(a0); }
                 save-macro(a0) => { root.save-macro(a0); }
+                save-macro-as-new(a0) => { root.save-macro-as-new(a0); }
                 select-step(a0) => { root.select-step(a0); }
                 set-macro-gap-preset(a0) => { root.set-macro-gap-preset(a0); }
                 set-macro-rep-mode(a0) => { root.set-macro-rep-mode(a0); }
@@ -621,12 +590,11 @@ export component MainWindow inherits Window {
                 set-step-after-preset(a0) => { root.set-step-after-preset(a0); }
                 set-step-hold-preset(a0) => { root.set-step-hold-preset(a0); }
                 toggle-capture-keys() => { root.toggle-capture-keys(); }
-                toggle-hud() => { root.toggle-hud(); }
-                toggle-hud-widget(a0) => { root.toggle-hud-widget(a0); }
                 toggle-macro-humanize() => { root.toggle-macro-humanize(); }
                 toggle-macro-play() => { root.toggle-macro-play(); }
                 toggle-macro-record() => { root.toggle-macro-record(); }
                 toggle-step-enabled(a0) => { root.toggle-step-enabled(a0); }
+                update-saved-macro() => { root.update-saved-macro(); }
                 tab-changed() => { root.tab-changed(); }
             }
 
@@ -672,9 +640,21 @@ export component MainWindow inherits Window {
                 changelog-heading : root.changelog-heading;
                 changelog-items : root.changelog-items;
                 corner-failsafe : root.corner-failsafe;
+                hk-clicker : root.hk-clicker;
+                hk-color : root.hk-color;
+                hk-play : root.hk-play;
+                hk-record : root.hk-record;
                 hk-stop : root.hk-stop;
                 hud-enabled : root.hud-enabled;
+                hud-show-clicker-btn : root.hud-show-clicker-btn;
+                hud-show-clicks : root.hud-show-clicks;
+                hud-show-cps : root.hud-show-cps;
+                hud-show-open-btn : root.hud-show-open-btn;
+                hud-show-play-btn : root.hud-show-play-btn;
+                hud-show-rec-btn : root.hud-show-rec-btn;
+                hud-show-status : root.hud-show-status;
                 minimize-to-tray : root.minimize-to-tray;
+                open-windows : root.open-windows;
                 rebinding-slot : root.rebinding-slot;
                 settings-subtab <=> root.settings-subtab;
                 sounds-on : root.sounds-on;
@@ -696,11 +676,13 @@ export component MainWindow inherits Window {
                 open-window-picker() => { root.open-window-picker(); }
                 rebind-hotkey(a0) => { root.rebind-hotkey(a0); }
                 refresh-windows() => { root.refresh-windows(); }
+                select-target-window(a0) => { root.select-target-window(a0); }
                 set-changelog-detail-mode(a0) => { root.set-changelog-detail-mode(a0); }
                 toggle-bg-mode() => { root.toggle-bg-mode(); }
                 toggle-corner() => { root.toggle-corner(); }
                 toggle-effects() => { root.toggle-effects(); }
                 toggle-hud() => { root.toggle-hud(); }
+                toggle-hud-widget(a0) => { root.toggle-hud-widget(a0); }
                 toggle-sounds() => { root.toggle-sounds(); }
                 toggle-tray() => { root.toggle-tray(); }
                 toggle-update-notify() => { root.toggle-update-notify(); }
@@ -721,86 +703,6 @@ export component MainWindow inherits Window {
             background: transparent;
             border-width: 1px;
             border-color: #FFFFFF14;
-        }
-    }
-
-    // Target Window Dropdown Overlay (Settings -> General tab, fixed Y — zero scroll drift)
-    if root.win-menu-open && root.active-tab == 3 && root.settings-subtab == 0 : Rectangle {
-        width: parent.width;
-        height: parent.height;
-        background: transparent;
-
-        TouchArea {
-            clicked => { root.win-menu-open = false; }
-        }
-
-        Rectangle {
-            x: 292px;
-            y: 286px;
-            width: 368px;
-            max-height: 230px;
-            border-radius: 8px;
-            background: #1E1E1E;
-            border-width: 1px;
-            border-color: #FFFFFF1C;
-
-            ScrollView {
-                max-height: 226px;
-                VerticalLayout {
-                    padding: 6px;
-                    spacing: 3px;
-                    alignment: start;
-
-                    Rectangle {
-                        height: 28px;
-                        border-radius: 6px;
-                        background: !root.target-window-set ? Mac.chip-active-bg : (wclear-ta.has-hover ? #FFFFFF10 : transparent);
-                        wclear-ta := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.win-menu-open = false;
-                                root.select-target-window(-1);
-                            }
-                        }
-                        HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            Text {
-                                text: "Any window (wherever I click)";
-                                font-size: 13px;
-                                font-weight: !root.target-window-set ? 700 : 500;
-                                color: !root.target-window-set ? #FFFFFF : Mac.label-sec;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-
-                    for w[idx] in root.open-windows : Rectangle {
-                        height: 28px;
-                        border-radius: 6px;
-                        background: w.active ? Mac.chip-active-bg : (wta.has-hover ? #FFFFFF10 : transparent);
-                        wta := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.win-menu-open = false;
-                                root.select-target-window(idx);
-                            }
-                        }
-                        HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            Text {
-                                text: w.title;
-                                font-size: 13px;
-                                font-weight: w.active ? 700 : 500;
-                                color: w.active ? #FFFFFF : Mac.label;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 

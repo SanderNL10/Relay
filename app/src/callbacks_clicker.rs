@@ -315,45 +315,6 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         });
     }
     {
-        let st = state.clone();
-        ui.on_test_pad_clicked(move || {
-            // Keep this callback tiny: only record the click. The 25 ms UI timer
-            // refreshes the test pad labels and flash, so high CPS is not lost in UI work.
-            let now = Instant::now();
-            let mut s = st.borrow_mut();
-            s.test_pad_flash_until = Some(now + Duration::from_millis(85));
-            s.test_pad_clicks = s.test_pad_clicks.saturating_add(1);
-            s.test_pad_times.push_back(now);
-            s.test_pad_live = true;
-            let cutoff = now
-                .checked_sub(Duration::from_secs(1))
-                .unwrap_or(now);
-            while matches!(s.test_pad_times.front(), Some(&t) if t < cutoff) {
-                s.test_pad_times.pop_front();
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let st = state.clone();
-        ui.on_reset_test_pad(move || {
-            sfx::play(sfx::Sound::Tap);
-            let mut s = st.borrow_mut();
-            s.test_pad_clicks = 0;
-            s.test_pad_times.clear();
-            s.test_pad_flash_until = None;
-            s.test_pad_flash_shown = false;
-            s.test_pad_ms_shown = false;
-            s.test_pad_live = false;
-            if let Some(u) = uw.upgrade() {
-                u.set_test_pad_clicks(0);
-                u.set_test_pad_cps("0.0".into());
-                u.set_test_pad_ms("".into());
-                u.set_test_pad_flash(false);
-            }
-        });
-    }
-    {
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();

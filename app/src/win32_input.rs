@@ -2,15 +2,15 @@ use crate::types::WindowInfo;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Once;
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{BOOL, FILETIME, HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
 use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, ScreenToClient, SetWindowRgn};
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, GetCurrentThread, GetSystemTimes,
-    ProcessPowerThrottling, SetProcessInformation, SetThreadPriority,
+    GetCurrentProcess, GetCurrentProcessId, GetCurrentThread, ProcessPowerThrottling,
+    SetProcessInformation, SetThreadPriority,
     PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
     PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE,
     THREAD_PRIORITY_ABOVE_NORMAL,
@@ -506,32 +506,6 @@ pub fn enumerate_windows(self_hwnd: isize) -> Vec<WindowInfo> {
     };
     unsafe { EnumWindows(Some(cb), &mut ctx as *mut Ctx as LPARAM) };
     ctx.out
-}
-
-/// Returns `(idle_ticks, total_ticks)` from Win32 `GetSystemTimes` (100ns units).
-/// Note: Windows `kernel_time` already includes `idle_time`, so `total = kernel + user`.
-pub fn system_cpu_times() -> Option<(u64, u64)> {
-    let mut idle = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let mut kernel = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let mut user = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let ok = unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) };
-    if ok == 0 {
-        return None;
-    }
-    let to_u64 = |ft: FILETIME| ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64);
-    let i = to_u64(idle);
-    let k = to_u64(kernel);
-    let u = to_u64(user);
-    Some((i, k.saturating_add(u)))
 }
 
 /// Applies Fluent-spec rounded corners to all visible top-level windows owned by this process:

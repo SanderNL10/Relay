@@ -77,64 +77,18 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                     s.delete_preset_confirm = None;
                 }
             }
+            if let Some((_, until)) = s.pending_macro_load {
+                if now_t >= until {
+                    s.pending_macro_load = None;
+                    u.set_macro_pending_load(-2);
+                }
+            }
             if let Some(until) = s.update_confirm_until {
                 if now_t >= until {
                     s.update_confirm_until = None;
                     sync_update_ui(&u, &s);
                 }
             }
-            // Test pad stats are refreshed here at timer rate instead of per click.
-            if s.test_pad_live {
-                let cutoff = now_t
-                    .checked_sub(Duration::from_secs(1))
-                    .unwrap_or(now_t);
-                while matches!(s.test_pad_times.front(), Some(&t) if t < cutoff) {
-                    s.test_pad_times.pop_front();
-                }
-                let clicks = s.test_pad_clicks;
-                let cps = s.test_pad_times.len() as f64;
-                u.set_test_pad_clicks(clicks.min(i32::MAX as u32) as i32);
-                u.set_test_pad_cps(format!("{:.1}", cps).into());
-                let n = s.test_pad_times.len();
-                if n >= 2 {
-                    let last = s.test_pad_times[n - 1];
-                    let prev = s.test_pad_times[n - 2];
-                    let ms = last.duration_since(prev).as_secs_f64() * 1000.0;
-                    let ms_str = if ms >= 100.0 {
-                        format!("{:.0} ms", ms)
-                    } else {
-                        format!("{:.1} ms", ms)
-                    };
-                    u.set_test_pad_ms(ms_str.into());
-                    s.test_pad_ms_shown = true;
-                } else if n == 1 && s.test_pad_ms_shown {
-                    s.test_pad_ms_shown = false;
-                    u.set_test_pad_ms("".into());
-                }
-                if s.test_pad_times.is_empty() {
-                    s.test_pad_live = false;
-                    u.set_test_pad_cps("0.0".into());
-                    if s.test_pad_ms_shown {
-                        s.test_pad_ms_shown = false;
-                        u.set_test_pad_ms("".into());
-                    }
-                }
-            }
-            let flash_active = s
-                .test_pad_flash_until
-                .map(|until| now_t < until)
-                .unwrap_or(false);
-            if flash_active {
-                if !s.test_pad_flash_shown && u.global::<Fx>().get_on() {
-                    s.test_pad_flash_shown = true;
-                    u.set_test_pad_flash(true);
-                }
-            } else if s.test_pad_flash_shown || s.test_pad_flash_until.take().is_some() {
-                s.test_pad_flash_shown = false;
-                s.test_pad_flash_until = None;
-                u.set_test_pad_flash(false);
-            }
-
             // 1b. Updater background events
             while let Ok(ev) = s.update_rx.try_recv() {
                 match ev {
@@ -573,16 +527,15 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
 
             // 4. Live stats & engine dirty updates
             let active = e.state.load(Ordering::Relaxed) != STATE_IDLE;
-            let bench_running = e.bench.lock().map(|b| b.running).unwrap_or(false);
             let dirty = e.dirty_ui.swap(false, Ordering::Relaxed);
             if dirty {
                 sync_all(&u, &e, &s, false);
-            } else if active || bench_running {
+            } else if active {
                 sync_live(&u, &e, &s);
             }
 
             // Idle in the tray: wake 10x/s instead of 40x/s (tray clicks still feel instant).
-            let want = if active || bench_running || u.window().is_visible() {
+            let want = if active || u.window().is_visible() {
                 25
             } else {
                 100
