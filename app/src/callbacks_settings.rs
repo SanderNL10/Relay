@@ -1,6 +1,104 @@
 use crate::*;
 
+fn build_language_items(query: &str) -> Vec<LanguageItem> {
+    let active = i18n::current_code();
+    i18n::filter_languages(query)
+        .into_iter()
+        .map(|lang| LanguageItem {
+            code: lang.code.into(),
+            flag: lang.flag_emoji.into(),
+            flag_icon: i18n::flags::flag_image(lang.code),
+            font_family: i18n::font_for_code(lang.code).into(),
+            name: lang.native_name.into(),
+            english_name: lang.english_name.into(),
+            active: lang.code == active,
+        })
+        .collect()
+}
+
+fn apply_selected_language(
+    u: &MainWindow,
+    e: &Arc<Engine>,
+    s: &mut UiState,
+    code: &str,
+) {
+    let meta = i18n::set_language(code);
+    {
+        let mut c = e.config.lock().unwrap();
+        c.safety.language = meta.code.to_string();
+        storage::save_config(&c);
+    }
+    i18n::apply_to_main(u);
+    if let Some(hud) = s.hud.as_ref() {
+        i18n::apply_to_hud(hud);
+    }
+    u.set_lang_menu_open(false);
+    u.set_lang_search_text("".into());
+    let items = build_language_items("");
+    u.set_filtered_languages(ModelRc::new(VecModel::from(items)));
+    show_toast(
+        u,
+        s,
+        i18n::tf("settings_toast_language", &[meta.native_name]),
+    );
+    sync_all(u, e, s, false);
+}
+
 pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
+    // Wire Language Picker Callbacks
+    {
+        let uw = ui.as_weak();
+        ui.on_open_language_picker(move || {
+            sfx::play(sfx::Sound::Tap);
+            if let Some(u) = uw.upgrade() {
+                let opening = !u.get_lang_menu_open();
+                u.set_win_menu_open(false);
+                if opening {
+                    u.set_lang_search_text("".into());
+                    let items = build_language_items("");
+                    u.set_filtered_languages(ModelRc::new(VecModel::from(items)));
+                }
+                u.set_lang_menu_open(opening);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        ui.on_search_languages(move |q| {
+            if let Some(u) = uw.upgrade() {
+                let items = build_language_items(q.as_str());
+                u.set_filtered_languages(ModelRc::new(VecModel::from(items)));
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_select_language(move |code| {
+            sfx::play(sfx::Sound::Tap);
+            if let Some(u) = uw.upgrade() {
+                let mut s = st.borrow_mut();
+                apply_selected_language(&u, &e, &mut s, code.as_str());
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_select_first_language(move || {
+            if let Some(u) = uw.upgrade() {
+                let q = u.get_lang_search_text();
+                if let Some(first) = i18n::filter_languages(q.as_str()).first() {
+                    sfx::play(sfx::Sound::Tap);
+                    let mut s = st.borrow_mut();
+                    apply_selected_language(&u, &e, &mut s, first.code);
+                }
+            }
+        });
+    }
+
     // Wire Settings Callbacks
     {
         let uw = ui.as_weak();
@@ -13,7 +111,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 s.rebinding_slot = None;
                 e.suppress_hotkeys.store(false, Ordering::Relaxed);
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut s, "Hotkey rebind cancelled");
+                    show_toast(&u, &mut s, i18n::t("settings_toast_rebind_cancelled"));
                     sync_all(&u, &e, &s, false);
                 }
                 return;
@@ -24,7 +122,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             s.snapshot_keys();
             e.suppress_hotkeys.store(true, Ordering::Relaxed);
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, "Press any key or combo (Esc to cancel)");
+                show_toast(&u, &mut s, i18n::t("settings_toast_press_key"));
                 sync_all(&u, &e, &s, false);
             }
         });
@@ -98,7 +196,11 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             s.win_idx = 0;
             let n = s.windows.len();
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, format!("Found {n} windows"));
+                show_toast(
+                    &u,
+                    &mut s,
+                    i18n::tf("settings_toast_found_windows", &[&n.to_string()]),
+                );
                 sync_all(&u, &e, &s, false);
             }
         });
@@ -167,6 +269,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 })
                 .collect();
             if let Some(u) = uw.upgrade() {
+                u.set_lang_menu_open(false);
                 u.set_open_windows(ModelRc::new(VecModel::from(items)));
                 u.set_win_menu_open(!u.get_win_menu_open());
             }
@@ -185,13 +288,13 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 c.safety.target_title.clear();
                 c.safety.background_window_mode = false;
                 storage::save_config(&c);
-                "Cleared target window".to_string()
+                i18n::t("settings_toast_cleared_window").to_string()
             } else if let Some(w) = s.windows.get(idx as usize).cloned() {
                 let mut c = e.config.lock().unwrap();
                 c.safety.target_hwnd = w.hwnd;
                 c.safety.target_title = w.title.clone();
                 storage::save_config(&c);
-                format!("Target: {}", w.title)
+                i18n::tf("settings_toast_target_set", &[&w.title])
             } else {
                 return;
             };
@@ -217,7 +320,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 storage::save_config(&c);
             }
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut st.borrow_mut(), "Cleared target window");
+                show_toast(&u, &mut st.borrow_mut(), i18n::t("settings_toast_cleared_window"));
                 sync_all(&u, &e, &st.borrow(), false);
             }
         });
@@ -240,7 +343,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             };
             if let Some(u) = uw.upgrade() {
                 if blocked {
-                    show_toast(&u, &mut st.borrow_mut(), "Pick a Target window above first");
+                    show_toast(&u, &mut st.borrow_mut(), i18n::t("settings_toast_pick_window_first"));
                 }
                 sync_all(&u, &e, &st.borrow(), false);
             }
@@ -273,6 +376,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             if let Some(u) = &ui {
                 u.set_clear_macro_armed(false);
                 u.set_win_menu_open(false);
+                u.set_lang_menu_open(false);
                 u.set_preset_menu_open(false);
                 u.set_color_macro_menu_open(false);
                 s.clear_window_cache(u);
@@ -294,7 +398,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             let nm = name.trim().to_string();
             if nm.is_empty() {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), "Enter a preset name first");
+                    show_toast(&u, &mut st.borrow_mut(), i18n::t("macro_toast_enter_name"));
                 }
                 return;
             }
@@ -323,9 +427,9 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     if let Some(u) = uw.upgrade() {
                         u.set_macro_save_name("".into());
                         let msg = if saved != requested {
-                            format!("Saved as \"{saved}\" (name was taken)")
+                            i18n::tf("macro_toast_saved_taken", &[&saved])
                         } else {
-                            format!("Saved \"{saved}\"")
+                            i18n::tf("macro_toast_saved", &[&saved])
                         };
                         show_toast(&u, &mut s, msg);
                         sync_all(&u, &e, &s, false);
@@ -351,13 +455,13 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             let mut s = st.borrow_mut();
             if !s.saved_macros.iter().any(|(n, ..)| n == &name) {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut s, "This macro is not saved yet — use Save as new");
+                    show_toast(&u, &mut s, i18n::t("macro_toast_not_saved_yet"));
                 }
                 return;
             }
             if s.macro_baseline.as_deref() == Some(sig_now.as_str()) {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut s, format!("\"{name}\" is already up to date"));
+                    show_toast(&u, &mut s, i18n::tf("macro_toast_already_up_to_date", &[&name]));
                 }
                 return;
             }
@@ -382,7 +486,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             sfx::play(sfx::Sound::Success);
             if let Some(u) = uw.upgrade() {
                 u.set_macro_save_name("".into());
-                show_toast(&u, &mut s, format!("Updated \"{name}\""));
+                show_toast(&u, &mut s, i18n::tf("macro_toast_updated", &[&name]));
                 sync_all(&u, &e, &s, false);
             }
         });
@@ -429,9 +533,9 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                         let msg = if !requested.is_empty()
                             && saved != storage::sanitize_name(&requested)
                         {
-                            format!("Saved as new \"{saved}\" (name was taken)")
+                            i18n::tf("macro_toast_saved_new_taken", &[&saved])
                         } else {
-                            format!("Saved as new \"{saved}\"")
+                            i18n::tf("macro_toast_saved_new", &[&saved])
                         };
                         show_toast(&u, &mut s, msg);
                         sync_all(&u, &e, &s, false);
@@ -468,7 +572,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 if !confirmed {
                     s.pending_macro_load = Some((idx, now + Duration::from_secs(4)));
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut s, "Unsaved edits — click Discard? to replace them");
+                        show_toast(&u, &mut s, i18n::t("macro_toast_unsaved_discard"));
                         sync_all(&u, &e, &s, false);
                     }
                     return;
@@ -484,7 +588,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 if let Some(u) = uw.upgrade() {
                     u.set_macro_save_name("".into());
                     u.set_macro_subtab(0);
-                    show_toast(&u, &mut s, "Started a new macro");
+                    show_toast(&u, &mut s, i18n::t("macro_toast_started_new"));
                     sync_all(&u, &e, &s, true);
                 }
                 return;
@@ -502,7 +606,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     if let Some(u) = uw.upgrade() {
                         u.set_macro_save_name("".into());
                         u.set_macro_subtab(0);
-                        show_toast(&u, &mut s, format!("Loaded \"{name}\""));
+                        show_toast(&u, &mut s, i18n::tf("macro_toast_loaded", &[&name]));
                         sync_all(&u, &e, &s, true);
                     }
                 }
@@ -524,7 +628,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             if !confirmed {
                 s.delete_preset_confirm = Some((idx as usize, now + Duration::from_secs(3)));
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut s, format!("Click × again to delete \"{name}\""));
+                    show_toast(&u, &mut s, i18n::tf("macro_toast_delete_confirm", &[&name]));
                 }
                 return;
             }
@@ -537,7 +641,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             s.pending_macro_load = None;
             s.refresh_saved_macros();
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, format!("Deleted \"{name}\""));
+                show_toast(&u, &mut s, i18n::tf("macro_toast_deleted", &[&name]));
                 sync_all(&u, &e, &s, false);
             }
         });
@@ -551,7 +655,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             let doc = e.macro_doc.lock().unwrap().clone();
             if doc.steps.is_empty() {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), "Add steps before exporting");
+                    show_toast(&u, &mut st.borrow_mut(), i18n::t("macro_toast_add_before_export"));
                 }
                 return;
             }
@@ -571,7 +675,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                                 .file_name()
                                 .and_then(|n| n.to_str())
                                 .unwrap_or("macro.json");
-                            show_toast(&u, &mut s, format!("Exported {fname}"));
+                            show_toast(&u, &mut s, i18n::tf("macro_toast_exported", &[fname]));
                         }
                         Err(err) => show_toast(&u, &mut s, err),
                     }
@@ -607,7 +711,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                                 .file_name()
                                 .and_then(|n| n.to_str())
                                 .unwrap_or("macro.json");
-                            show_toast(&u, &mut s, format!("Exported {fname}"));
+                            show_toast(&u, &mut s, i18n::tf("macro_toast_exported", &[fname]));
                         }
                         Err(err) => show_toast(&u, &mut s, err),
                     }
@@ -653,9 +757,9 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                         u.set_macro_save_name("".into());
                         u.set_macro_subtab(0);
                         let msg = if saved_name != orig {
-                            format!("Imported as \"{saved_name}\"")
+                            i18n::tf("macro_toast_imported_as", &[&saved_name])
                         } else {
-                            format!("Imported \"{saved_name}\"")
+                            i18n::tf("macro_toast_imported", &[&saved_name])
                         };
                         show_toast(&u, &mut s, msg);
                         sync_all(&u, &e, &s, true);
@@ -687,9 +791,9 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     &u,
                     &mut s,
                     if enabled {
-                        "Update notifications enabled"
+                        i18n::t("settings_toast_update_notify_on")
                     } else {
-                        "Update notifications off (100% offline)"
+                        i18n::t("settings_toast_update_notify_off")
                     },
                 );
                 sync_all(&u, &e, &s, false);
@@ -714,9 +818,9 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     &u,
                     &mut s,
                     if enabled {
-                        "What's New will show after updates"
+                        i18n::t("settings_toast_whats_new_on")
                     } else {
-                        "Post-update popup turned off"
+                        i18n::t("settings_toast_whats_new_off")
                     },
                 );
                 sync_all(&u, &e, &s, false);
@@ -734,14 +838,14 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             let (now_on, msg) = if !was_on {
                 match std::env::current_exe() {
                     Ok(p) => match win_app::register_windows_app(&p) {
-                        Ok(()) => (true, "Registered in Windows Search & Start Menu".to_string()),
+                        Ok(()) => (true, i18n::t("settings_toast_win_app_on").to_string()),
                         Err(err) => (false, err),
                     },
-                    Err(_) => (false, "Could not locate Relay.exe".to_string()),
+                    Err(_) => (false, i18n::t("settings_toast_locate_exe").to_string()),
                 }
             } else {
                 match win_app::unregister_windows_app() {
-                    Ok(()) => (false, "Removed from Windows Search & Start Menu".to_string()),
+                    Ok(()) => (false, i18n::t("settings_toast_win_app_off").to_string()),
                     Err(err) => (true, err),
                 }
             };
@@ -814,14 +918,14 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     show_toast(
                         &u,
                         &mut s,
-                        format!("Click again to download {} & restart", info.tag),
+                        i18n::tf("update_toast_confirm", &[&info.tag]),
                     );
                     sync_update_ui(&u, &s);
                     return;
                 }
                 s.update_confirm_until = None;
                 s.update_downloading = true;
-                s.update_status = format!("Downloading {}...", info.tag);
+                s.update_status = Some(i18n::tf("update_status_downloading", &[&info.tag]));
                 u.set_update_progress(0.0);
                 sync_update_ui(&u, &s);
                 let tx = s.update_tx.clone();
@@ -845,7 +949,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     });
             } else {
                 s.update_checking = true;
-                s.update_status = "Checking for updates...".to_string();
+                s.update_status = Some(i18n::t("update_status_checking").to_string());
                 sync_update_ui(&u, &s);
                 let tx = s.update_tx.clone();
                 let _ = std::thread::Builder::new()

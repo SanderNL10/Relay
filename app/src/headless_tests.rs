@@ -124,6 +124,8 @@
         let hud_widget_toggles = Arc::new(AtomicUsize::new(0));
         let win_picker_opens = Arc::new(AtomicUsize::new(0));
         let win_selected = Arc::new(std::sync::Mutex::new(None::<i32>));
+        let lang_picker_opens = Arc::new(AtomicUsize::new(0));
+        let lang_selected = Arc::new(std::sync::Mutex::new(None::<String>));
         let win_minimizes = Arc::new(AtomicUsize::new(0));
         let win_closes = Arc::new(AtomicUsize::new(0));
         let win_drag_sum = Arc::new(std::sync::Mutex::new((0.0f32, 0.0f32)));
@@ -155,6 +157,18 @@
             let ws = win_selected.clone();
             ui.on_select_target_window(move |idx| {
                 *ws.lock().unwrap() = Some(idx);
+            });
+        }
+        {
+            let lp = lang_picker_opens.clone();
+            ui.on_open_language_picker(move || {
+                lp.fetch_add(1, Ordering::Relaxed);
+            });
+        }
+        {
+            let ls = lang_selected.clone();
+            ui.on_select_language(move |code| {
+                *ls.lock().unwrap() = Some(code.to_string());
             });
         }
         {
@@ -287,11 +301,17 @@
             "Settings sidebar click did not switch tab"
         );
         draw_into(&mut buf, hw as usize);
+        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+            let p = std::path::PathBuf::from(&dir);
+            let _ = std::fs::create_dir_all(&p);
+            save_rgb_bmp(&p.join("settings_general_check.bmp"), hw, hh, &buf);
+        }
 
-        // On Settings -> General (subtab 0), click the "Target window" dropdown button
+        // Verify searchable Language dropdown with flag icons in Settings -> General
+        // Click Target window button (after 44px Language card, y ≈ 496)
         assert_eq!(ui.get_settings_subtab(), 0);
-        let (tx, item_y) = (470.0f32, 483.0f32);
-        click_at(tx, 412.0);
+        let (tx, item_y) = (470.0f32, 567.0f32);
+        click_at(tx, 496.0);
         assert_eq!(
             win_picker_opens.load(Ordering::Relaxed),
             1,
@@ -382,12 +402,104 @@
         ui.set_active_tab(3);
         ui.set_settings_subtab(0);
         draw_into(&mut buf, hw as usize);
-        click_at(230.0, 220.0);
+        click_at(230.0, 304.0);
         assert_eq!(
             hud_widget_toggles.load(Ordering::Relaxed),
             1,
             "Floating bar widget toggle did not fire"
         );
+
+        // Real pointer click on Language combobox (x=560, y=170)
+        click_at(560.0, 170.0);
+        assert_eq!(
+            lang_picker_opens.load(Ordering::Relaxed),
+            1,
+            "Language picker click did not fire"
+        );
+
+        // Verify searchable Language dropdown with flag icons in Settings -> General
+        let all_langs: Vec<LanguageItem> = i18n::filter_languages("")
+            .into_iter()
+            .map(|l| LanguageItem {
+                code: l.code.into(),
+                flag: l.flag_emoji.into(),
+                flag_icon: i18n::flags::flag_image(l.code),
+                font_family: i18n::font_for_code(l.code).into(),
+                name: l.native_name.into(),
+                english_name: l.english_name.into(),
+                active: l.code == "en",
+            })
+            .collect();
+        ui.set_filtered_languages(ModelRc::new(VecModel::from(all_langs)));
+        ui.set_lang_menu_open(true);
+        draw_into(&mut buf, hw as usize);
+        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+            let p = std::path::PathBuf::from(&dir);
+            let _ = std::fs::create_dir_all(&p);
+            save_rgb_bmp(&p.join("settings_lang_open.bmp"), hw, hh, &buf);
+        }
+
+        // Filtered search view ("ger")
+        let ger_langs: Vec<LanguageItem> = i18n::filter_languages("ger")
+            .into_iter()
+            .map(|l| LanguageItem {
+                code: l.code.into(),
+                flag: l.flag_emoji.into(),
+                flag_icon: i18n::flags::flag_image(l.code),
+                font_family: i18n::font_for_code(l.code).into(),
+                name: l.native_name.into(),
+                english_name: l.english_name.into(),
+                active: false,
+            })
+            .collect();
+        assert_eq!(ger_langs.len(), 1);
+        ui.set_lang_search_text("ger".into());
+        ui.set_filtered_languages(ModelRc::new(VecModel::from(ger_langs)));
+        draw_into(&mut buf, hw as usize);
+        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+            let p = std::path::PathBuf::from(&dir);
+            let _ = std::fs::create_dir_all(&p);
+            save_rgb_bmp(&p.join("settings_lang_search.bmp"), hw, hh, &buf);
+        }
+        // Click first filtered language row ("Deutsch") and assert callback fires
+        click_at(560.0, 212.0);
+        assert_eq!(
+            lang_selected.lock().unwrap().as_deref(),
+            Some("de"),
+            "Language dropdown item click did not fire"
+        );
+        ui.set_lang_menu_open(false);
+        ui.set_lang_search_text("".into());
+
+        // Verify live switching across all script families
+        for (code, file) in [
+            ("de", "lang_de.bmp"),
+            ("zh-CN", "lang_zh_cn.bmp"),
+            ("zh-TW", "lang_zh_tw.bmp"),
+            ("ja", "lang_ja.bmp"),
+            ("ko", "lang_ko.bmp"),
+            ("ru", "lang_ru.bmp"),
+            ("ar", "lang_ar.bmp"),
+            ("hi", "lang_hi.bmp"),
+            ("th", "lang_th.bmp"),
+        ] {
+            i18n::set_language(code);
+            i18n::apply_to_main(&ui);
+            sync_all(&ui, &eng, &st, true);
+            assert_eq!(
+                ui.global::<Tr>().get_nav_settings().as_str(),
+                i18n::t("nav_settings")
+            );
+            draw_into(&mut buf, hw as usize);
+            if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+                let p = std::path::PathBuf::from(&dir);
+                let _ = std::fs::create_dir_all(&p);
+                save_rgb_bmp(&p.join(file), hw, hh, &buf);
+            }
+        }
+        i18n::set_language("en");
+        i18n::apply_to_main(&ui);
+        sync_all(&ui, &eng, &st, true);
 
         // Click back to "Auto Clicker" sidebar row (x=86, y=58)
         click_at(86.0, 58.0);

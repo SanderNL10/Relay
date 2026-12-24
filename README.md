@@ -58,6 +58,7 @@ Relay ships as one portable Rust executable for Windows 10 and 11 (x64, plus a n
 | **Background Window Mode** | Target any open window in **Settings → General** to send clicks and macros without stealing focus. |
 | **Floating Mini Bar** | Always-on-top draggable bar with toggleable widgets (`Status`, `Clicks`, `Speed`, `Click`, `Play`, `Rec`, `Open`). |
 | **Optional Safety Controls** | Emergency stop, corner-flick failsafe, and Sounds / Effects toggles you can turn on or off anytime. |
+| **29 Languages** | Searchable language selector with country flags in **Settings → General**. Instant full-app translation with zero external i18n libraries. |
 
 <div align="center">
   <img src="app/assets/trigger.png" width="760" alt="Relay Trigger tab with Find image and Run macro picker" />

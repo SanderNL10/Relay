@@ -2,6 +2,7 @@
 
 mod color_scan;
 mod engine;
+mod i18n;
 mod overlay;
 mod sfx;
 mod storage;
@@ -91,7 +92,7 @@ pub(crate) struct UiState {
     pub(crate) update_checking: bool,
     pub(crate) update_downloading: bool,
     pub(crate) update_confirm_until: Option<Instant>,
-    pub(crate) update_status: String,
+    pub(crate) update_status: Option<String>,
     pub(crate) update_tx: Sender<UpdateEvent>,
     pub(crate) update_rx: Receiver<UpdateEvent>,
 }
@@ -145,7 +146,7 @@ impl UiState {
             update_checking: false,
             update_downloading: false,
             update_confirm_until: None,
-            update_status: "You're up to date".to_string(),
+            update_status: None,
             update_tx,
             update_rx,
         }
@@ -186,6 +187,7 @@ fn main() {
     win_app::set_app_user_model_id();
 
     let mut cfg = storage::load_config();
+    i18n::set_language(&cfg.safety.language);
     let just_updated = !cfg.safety.last_seen_version.is_empty()
         && cfg.safety.last_seen_version != updater::CURRENT_VERSION;
     let show_whats_new_now = just_updated && cfg.safety.show_whats_new_after_update;
@@ -208,6 +210,7 @@ fn main() {
     let eng = Engine::new(cfg, doc);
 
     let ui = MainWindow::new().expect("failed to create Slint MainWindow");
+    i18n::apply_to_main(&ui);
     let state = Rc::new(RefCell::new(UiState::new()));
     let tray = Rc::new(TrayHandle::spawn());
 
@@ -326,10 +329,11 @@ fn main() {
                     cleared
                 };
                 if let Some(u) = uw.upgrade() {
+                    let rec_s = format!("{:.0}", rec);
                     let msg = if cap_cleared {
-                        format!("Applied {:.0} clicks/s (cleared lower speed cap)", rec)
+                        i18n::tf("clicker_toast_applied_cps_cap", &[&rec_s])
                     } else {
-                        format!("Applied {:.0} clicks/s", rec)
+                        i18n::tf("clicker_toast_applied_cps", &[&rec_s])
                     };
                     show_toast(&u, &mut st.borrow_mut(), msg);
                     sync_all(&u, &e, &st.borrow(), true);
@@ -389,7 +393,7 @@ fn main() {
                     show_toast(
                         &u,
                         &mut st.borrow_mut(),
-                        "Keep at least one widget on the bar",
+                        i18n::t("settings_toast_keep_hud_widget"),
                     );
                 }
                 sync_all(&u, &e, &st.borrow(), false);

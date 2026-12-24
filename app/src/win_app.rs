@@ -65,7 +65,7 @@ pub fn save_macro_dialog(default_name: &str) -> Option<PathBuf> {
     file_buf[..sug_w.len()].copy_from_slice(&sug_w);
 
     let filter = macro_file_filter();
-    let title = wide("Export Macro");
+    let title = wide(crate::i18n::t("dialog_export_macro"));
     let def_ext = wide("json");
 
     let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
@@ -91,7 +91,7 @@ pub fn save_macro_dialog(default_name: &str) -> Option<PathBuf> {
 pub fn open_macro_dialog() -> Option<PathBuf> {
     let mut file_buf = vec![0u16; 4096];
     let filter = macro_file_filter();
-    let title = wide("Import Macro");
+    let title = wide(crate::i18n::t("dialog_import_macro"));
 
     let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
     ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;

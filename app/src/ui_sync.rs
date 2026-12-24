@@ -51,15 +51,13 @@ pub(crate) fn clicker_start_block_reason(cfg: &crate::types::AppConfig) -> Optio
             cfg.hotkeys.clicker_toggle.vk,
             cfg.hotkeys.clicker_toggle.modifiers,
         );
-        return Some(format!(
-            "Hold mode: press and hold {hk} to click, or switch to On / Off"
-        ));
+        return Some(i18n::tf("clicker_block_hold", &[&hk]));
     }
     if c.target_mode == 2 && c.multi_points.is_empty() {
-        return Some("Add at least 1 Multi-spot point to start".to_string());
+        return Some(i18n::t("clicker_block_multi").to_string());
     }
     if cfg.safety.background_window_mode && cfg.safety.target_hwnd == 0 {
-        return Some("Pick a Target window in Settings > General to start".to_string());
+        return Some(i18n::t("clicker_block_bg_window").to_string());
     }
     None
 }
@@ -88,8 +86,6 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
                     .is_some_and(|old| Arc::ptr_eq(old, tmpl))
             };
             if preview_changed {
-                ui.set_color_image_text(format!("Captured {}×{}", tmpl.w, tmpl.h).into());
-                ui.set_color_image_sub("Clicks center on match".into());
                 let rgba = tmpl.to_rgba8();
                 let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
                     &rgba,
@@ -99,35 +95,51 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
                 ui.set_color_image_preview(slint::Image::from_rgba8(buf));
                 *st.preview_tmpl.borrow_mut() = Some(Arc::clone(tmpl));
             }
+            ui.set_color_image_text(
+                i18n::tf("trigger_captured", &[&tmpl.w.to_string(), &tmpl.h.to_string()]).into(),
+            );
+            ui.set_color_image_sub(i18n::t("trigger_captured_sub").into());
         } else {
             *st.preview_tmpl.borrow_mut() = None;
             ui.set_color_image_captured(false);
-            ui.set_color_image_text("No image captured".into());
-            ui.set_color_image_sub("Capture any button or popup".into());
+            ui.set_color_image_text(i18n::t("trigger_no_image").into());
+            ui.set_color_image_sub(i18n::t("trigger_no_image_sub").into());
         }
     }
     ui.set_color_area_text(
         if col.area_picked {
-            format!("{}x{} at ({}, {})", col.area_w, col.area_h, col.area_x, col.area_y)
+            i18n::tf(
+                "trigger_area_val",
+                &[
+                    &col.area_w.to_string(),
+                    &col.area_h.to_string(),
+                    &col.area_x.to_string(),
+                    &col.area_y.to_string(),
+                ],
+            )
         } else {
-            "No area picked".to_string()
+            i18n::t("trigger_no_area").to_string()
         }
         .into(),
     );
     ui.set_color_tol_preset(col.tolerance_preset.min(2) as i32);
     ui.set_color_action(col.action.min(1) as i32);
-    let macro_label = match col.macro_target_kind {
-        1 if !col.macro_target_name.trim().is_empty() => format!("Saved: {}", col.macro_target_name),
+    let (macro_label, is_current_macro) = match col.macro_target_kind {
+        1 if !col.macro_target_name.trim().is_empty() => (
+            i18n::tf("trigger_saved_macro", &[&col.macro_target_name]),
+            false,
+        ),
         2 if !col.macro_target_name.trim().is_empty() => {
             let fname = std::path::Path::new(&col.macro_target_name)
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or(&col.macro_target_name);
-            format!("File: {fname}")
+            (i18n::tf("trigger_file_macro", &[fname]), false)
         }
-        _ => "Current loaded macro".to_string(),
+        _ => (i18n::t("trigger_current_macro").to_string(), true),
     };
     ui.set_color_macro_label(macro_label.into());
+    ui.set_color_macro_is_current(is_current_macro);
     ui.set_color_button(col.button.min(2) as i32);
     ui.set_color_after_match(if col.stop_after_match { 1 } else { 0 });
     if update_text_fields {
@@ -141,18 +153,22 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     let bench = *eng.bench.lock().unwrap();
     ui.set_bench_running(bench.running);
     if bench.running {
-        let rem = bench.live_remaining_sec();
-        ui.set_bench_btn_label(format!("{:.1}s...", rem).into());
-        ui.set_bench_status_text(format!("Testing your CPU ({:.1}s left)", rem).into());
+        let rem = format!("{:.1}", bench.live_remaining_sec());
+        ui.set_bench_btn_label(format!("{rem}s...").into());
+        ui.set_bench_status_text(i18n::tf("clicker_bench_testing", &[&rem]).into());
         ui.set_bench_rec_cps(0);
+        ui.set_bench_apply_label("".into());
     } else if bench.done {
-        ui.set_bench_btn_label("Run test".into());
-        ui.set_bench_status_text(format!("Smooth max {:.0} clicks/s", bench.recommended_cps).into());
+        let rec_s = format!("{:.0}", bench.recommended_cps);
+        ui.set_bench_btn_label(i18n::t("clicker_bench_run").into());
+        ui.set_bench_status_text(i18n::tf("clicker_bench_result", &[&rec_s]).into());
         ui.set_bench_rec_cps(bench.recommended_cps as i32);
+        ui.set_bench_apply_label(i18n::tf("clicker_bench_use", &[&rec_s]).into());
     } else {
-        ui.set_bench_btn_label("Run test".into());
-        ui.set_bench_status_text("Find your fastest smooth clicks/s".into());
+        ui.set_bench_btn_label(i18n::t("clicker_bench_run").into());
+        ui.set_bench_status_text(i18n::t("clicker_bench_idle").into());
         ui.set_bench_rec_cps(0);
+        ui.set_bench_apply_label("".into());
     }
 
     // Clicker
@@ -160,14 +176,16 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     let eff = cl.effective_cps();
     ui.set_hero_cps(format_cps_value(eff).into());
     ui.set_hero_sub(
-        format!(
-            "every {} ms · {}",
-            format_interval_ms(eff),
-            if cl.humanize {
-                "Natural pace"
-            } else {
-                "Steady"
-            }
+        i18n::tf(
+            "clicker_hero_sub",
+            &[
+                &format_interval_ms(eff),
+                if cl.humanize {
+                    i18n::t("clicker_natural_pace")
+                } else {
+                    i18n::t("clicker_steady")
+                },
+            ],
         )
         .into(),
     );
@@ -217,7 +235,18 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     ui.set_multi_points(ModelRc::new(VecModel::from(pts)));
     let mp_len = cl.multi_points.len();
     ui.set_multi_points_label(
-        format!("{mp_len} {}", if mp_len == 1 { "spot" } else { "spots" }).into(),
+        i18n::tf(
+            "clicker_spots_count",
+            &[
+                &mp_len.to_string(),
+                if mp_len == 1 {
+                    i18n::t("common_spot_one")
+                } else {
+                    i18n::t("common_spot_many")
+                },
+            ],
+        )
+        .into(),
     );
 
     ui.set_clicker_cta_disabled(clicker_start_block_reason(&cfg).is_some());
@@ -239,15 +268,17 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         .into(),
     );
     ui.set_macro_header_meta(
-        format!(
-            "{} {}, {}",
-            doc.steps.len(),
-            if doc.steps.len() == 1 {
-                "step"
-            } else {
-                "steps"
-            },
-            dur_str,
+        i18n::tf(
+            "macro_header_meta",
+            &[
+                &doc.steps.len().to_string(),
+                if doc.steps.len() == 1 {
+                    i18n::t("common_step_one")
+                } else {
+                    i18n::t("common_step_many")
+                },
+                &dur_str,
+            ],
         )
         .into(),
     );
@@ -283,21 +314,27 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         .enumerate()
         .map(|(i, s)| {
             let desc = match s.step_type {
-                0 if s.max_delay_ms > s.delay_ms => {
-                    format!("Wait {}–{} ms", s.delay_ms, s.max_delay_ms)
-                }
-                0 => format!("Wait {} ms", s.delay_ms),
-                1 if !s.name.is_empty() => format!("Click \"{}\"", s.name),
-                1 => format!(
-                    "{} at ({}, {})",
-                    ["Click", "Right-click", "Middle-click"][s.button.min(2) as usize],
-                    s.x,
-                    s.y
+                0 if s.max_delay_ms > s.delay_ms => i18n::tf(
+                    "macro_step_wait_range",
+                    &[&s.delay_ms.to_string(), &s.max_delay_ms.to_string()],
                 ),
-                2 => format!("Press {}", format_hotkey(s.vk_code, s.modifiers)),
-                3 => format!("Type \"{}\"", s.text),
-                4 => format!("Scroll {}", s.scroll_delta),
-                _ => "Step".into(),
+                0 => i18n::tf("macro_step_wait", &[&s.delay_ms.to_string()]),
+                1 if !s.name.is_empty() => i18n::tf("macro_step_click_named", &[&s.name]),
+                1 => {
+                    let btn_key = match s.button.min(2) {
+                        1 => "macro_step_right_click",
+                        2 => "macro_step_middle_click",
+                        _ => "macro_step_left_click",
+                    };
+                    i18n::tf(
+                        "macro_step_click_at",
+                        &[i18n::t(btn_key), &s.x.to_string(), &s.y.to_string()],
+                    )
+                }
+                2 => i18n::tf("macro_step_press", &[&format_hotkey(s.vk_code, s.modifiers)]),
+                3 => i18n::tf("macro_step_type", &[&s.text]),
+                4 => i18n::tf("macro_step_scroll", &[&s.scroll_delta.to_string()]),
+                _ => i18n::t("macro_step_generic").into(),
             };
             let meta = if s.step_type == 0 {
                 String::new()
@@ -324,12 +361,19 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     if let Some(idx) = st.selected_step.filter(|&i| i < doc.steps.len()) {
         let s = &doc.steps[idx];
         ui.set_inspector_open(true);
-        ui.set_insp_title(format!("Step #{}", idx + 1).into());
+        ui.set_insp_title(i18n::tf("macro_step_title", &[&(idx + 1).to_string()]).into());
         ui.set_insp_type(s.step_type as i32);
         ui.set_insp_key_label(format_hotkey(s.vk_code, s.modifiers).into());
         ui.set_insp_key_listening(st.rebind_step_key);
-        ui.set_insp_btn_label(["Left", "Right", "Mid"][s.button.min(2) as usize].into());
-        ui.set_insp_hold_placeholder(pb.default_key_hold_ms.to_string().into());
+        let btn_lbl = match s.button.min(2) {
+            1 => i18n::t("common_right"),
+            2 => i18n::t("common_mid"),
+            _ => i18n::t("common_left"),
+        };
+        ui.set_insp_btn_label(btn_lbl.into());
+        let hold_ph = pb.default_key_hold_ms.to_string();
+        ui.set_insp_hold_placeholder(hold_ph.as_str().into());
+        ui.set_insp_hold_auto_label(i18n::tf("macro_insp_auto_hold", &[&hold_ph]).into());
         ui.set_insp_after_placeholder(pb.default_step_delay_ms.to_string().into());
         if update_text_fields {
             ui.set_insp_delay_text(s.delay_ms.to_string().into());
@@ -370,35 +414,58 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     let enabled_any = doc.steps.iter().any(|s| s.enabled);
     ui.set_macro_can_play(enabled_any);
     ui.set_macro_footer_top(
-        format!(
-            "{} {} · {}",
-            doc.steps.len(),
-            if doc.steps.len() == 1 {
-                "step"
-            } else {
-                "steps"
-            },
-            dur_str
+        i18n::tf(
+            "macro_footer_top",
+            &[
+                &doc.steps.len().to_string(),
+                if doc.steps.len() == 1 {
+                    i18n::t("common_step_one")
+                } else {
+                    i18n::t("common_step_many")
+                },
+                &dur_str,
+            ],
         )
         .into(),
     );
     ui.set_macro_footer_sub(
         if !enabled_any {
             if doc.steps.is_empty() {
-                "Add or record a step to play".to_string()
+                i18n::t("macro_footer_empty").to_string()
             } else {
-                "Enable at least one step to play".to_string()
+                i18n::t("macro_footer_none_enabled").to_string()
             }
         } else {
-            format!(
-                "Gap {} ms · Hold {} ms · Loop {} ms",
-                pb.default_step_delay_ms, pb.default_key_hold_ms, pb.loop_delay_ms
+            i18n::tf(
+                "macro_footer_timing",
+                &[
+                    &pb.default_step_delay_ms.to_string(),
+                    &pb.default_key_hold_ms.to_string(),
+                    &pb.loop_delay_ms.to_string(),
+                ],
             )
         }
         .into(),
     );
 
+    let hk_rec_str = format_hotkey(
+        cfg.hotkeys.macro_record.vk,
+        cfg.hotkeys.macro_record.modifiers,
+    );
+    ui.set_macro_empty_title(i18n::tf("macro_empty_title", &[&hk_rec_str]).into());
+
     // Settings
+    let cur_lang = i18n::current_meta();
+    ui.set_current_lang_flag(cur_lang.flag_emoji.into());
+    ui.set_current_lang_flag_icon(i18n::flags::flag_image(cur_lang.code));
+    ui.set_current_lang_name(
+        if cur_lang.native_name == cur_lang.english_name {
+            cur_lang.native_name.to_string()
+        } else {
+            format!("{} ({})", cur_lang.native_name, cur_lang.english_name)
+        }
+        .into(),
+    );
     ui.set_app_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
     ui.set_hk_clicker(
         format_hotkey(
@@ -432,7 +499,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     sfx::set_enabled(cfg.safety.sounds);
     ui.set_target_window_set(cfg.safety.target_hwnd != 0);
     ui.set_target_window_title(if cfg.safety.target_title.is_empty() {
-        "Any window (wherever I click)".into()
+        i18n::t("settings_any_window").into()
     } else {
         cfg.safety.target_title.clone().into()
     });
@@ -444,7 +511,11 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
             name: n.clone().into(),
             meta: format!(
                 "{step_count} {}",
-                if *step_count == 1 { "step" } else { "steps" }
+                if *step_count == 1 {
+                    i18n::t("common_step_one")
+                } else {
+                    i18n::t("common_step_many")
+                }
             )
             .into(),
             active: doc.name == *n,
@@ -463,20 +534,23 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         }
         .into(),
     );
+    ui.set_macro_update_btn_label(
+        i18n::tf("macro_update_btn", &[&doc.name]).into(),
+    );
     ui.set_macro_pending_load(match st.pending_macro_load {
         Some((idx, until)) if Instant::now() < until => idx,
         _ => -2,
     });
     let preset_lbl = if macro_is_saved {
         if macro_edited {
-            format!("{} · Edited", doc.name)
+            i18n::tf("macro_preset_edited", &[&doc.name])
         } else {
             doc.name.clone()
         }
     } else if doc.steps.is_empty() {
-        "Default (empty slot)".to_string()
+        String::new()
     } else {
-        "Unsaved".to_string()
+        i18n::t("macro_preset_unsaved").to_string()
     };
     ui.set_active_preset_label(preset_lbl.into());
     ui.set_saved_macros(ModelRc::new(VecModel::from(saved)));
@@ -526,17 +600,21 @@ pub(crate) fn sync_update_ui(ui: &MainWindow, st: &UiState) {
     );
     ui.set_update_busy(st.update_checking || st.update_downloading);
     ui.set_update_confirm_armed(armed);
-    ui.set_update_status_text(st.update_status.as_str().into());
+    let status_text = st
+        .update_status
+        .as_deref()
+        .unwrap_or_else(|| i18n::t("update_status_up_to_date"));
+    ui.set_update_status_text(status_text.into());
     let btn_label = if st.update_downloading {
-        "Downloading...".to_string()
+        i18n::t("update_btn_downloading").to_string()
     } else if st.update_checking {
-        "Checking...".to_string()
+        i18n::t("update_btn_checking").to_string()
     } else if armed {
-        "Confirm update?".to_string()
+        i18n::t("update_btn_confirm").to_string()
     } else if let Some(info) = st.update_available.as_ref() {
-        format!("Click to update ({})", info.tag)
+        i18n::tf("update_btn_install", &[&info.tag])
     } else {
-        "Check for updates".to_string()
+        i18n::t("update_btn_check").to_string()
     };
     ui.set_update_btn_label(btn_label.into());
 
@@ -546,9 +624,9 @@ pub(crate) fn sync_update_ui(ui: &MainWindow, st: &UiState) {
         .map(|r| r.changelog.clone())
         .unwrap_or_else(updater::current_version_changelog);
     let heading = if has_upd {
-        format!("What's new in {} (before updating)", notes.version)
+        i18n::tf("update_heading_before", &[&notes.version])
     } else {
-        format!("What's new in {}", notes.version)
+        i18n::tf("update_heading_current", &[&notes.version])
     };
     ui.set_changelog_heading(heading.into());
     ui.set_whats_new_version(notes.version.into());
@@ -557,12 +635,35 @@ pub(crate) fn sync_update_ui(ui: &MainWindow, st: &UiState) {
     } else {
         notes.simple
     };
+    let mut current_sec = 2i32;
     let items: Vec<ChangelogItem> = updater::grouped_rows(&list)
         .into_iter()
-        .map(|(kind, label, detail)| ChangelogItem {
-            kind,
-            label: label.into(),
-            detail: detail.into(),
+        .map(|(kind, label, detail)| {
+            if kind == 0 {
+                current_sec = match label.as_str() {
+                    "New" => 1,
+                    "Fixed" => 3,
+                    _ => 2,
+                };
+                let loc = match current_sec {
+                    1 => i18n::t("update_sec_new"),
+                    3 => i18n::t("update_sec_fixed"),
+                    _ => i18n::t("update_sec_improved"),
+                };
+                ChangelogItem {
+                    kind,
+                    section_kind: current_sec,
+                    label: loc.into(),
+                    detail: detail.into(),
+                }
+            } else {
+                ChangelogItem {
+                    kind,
+                    section_kind: current_sec,
+                    label: label.into(),
+                    detail: detail.into(),
+                }
+            }
         })
         .collect();
     ui.set_changelog_items(ModelRc::new(VecModel::from(items)));
@@ -571,33 +672,38 @@ pub(crate) fn sync_update_ui(ui: &MainWindow, st: &UiState) {
 /// Overlay banner line and the spots to mark for a pick mode.
 pub(crate) fn pick_overlay_content(e: &Engine, mode: PickMode, placed: usize) -> (String, Vec<(i32, i32)>) {
     let c = e.config.lock().unwrap();
-    let plural = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
     match mode {
         PickMode::FixedClick if c.clicker.target_mode == 1 => (
-            "Spot set. Click to move it, Enter to finish".into(),
+            i18n::t("pick_fixed_set").into(),
             vec![(c.clicker.fixed_x, c.clicker.fixed_y)],
         ),
-        PickMode::FixedClick => ("Click where Relay should click".into(), vec![]),
+        PickMode::FixedClick => (i18n::t("pick_fixed_empty").into(), vec![]),
         PickMode::MultiClick => {
             let n = c.clicker.multi_points.len();
             let line = if n == 0 {
-                "Click to place spots".into()
+                i18n::t("pick_multi_empty").to_string()
             } else {
-                format!("{}. Right-click a spot to delete, Enter to finish", plural(n, "spot"))
+                let unit = if n == 1 {
+                    i18n::t("common_spot_one")
+                } else {
+                    i18n::t("common_spot_many")
+                };
+                i18n::tf("pick_multi_set", &[&n.to_string(), unit])
             };
             (line, c.clicker.multi_points.clone())
         }
-        PickMode::MacroClick if placed > 0 => (
-            format!("{} added. Enter to finish", plural(placed, "click")),
-            vec![],
-        ),
-        PickMode::MacroClick => ("Click to add click steps".into(), vec![]),
-        PickMode::ColorArea => ("Hold and drag a box for the search area. Esc to cancel".into(), vec![]),
-        PickMode::ColorImage => (
-            "Click an object to auto-select, or drag a box  ·  Esc to cancel".into(),
-            vec![],
-        ),
-        _ => ("Click the new spot. Esc to cancel".into(), vec![]),
+        PickMode::MacroClick if placed > 0 => {
+            let unit = if placed == 1 {
+                i18n::t("common_click")
+            } else {
+                i18n::t("common_clicks")
+            };
+            (i18n::tf("pick_macro_set", &[&placed.to_string(), unit]), vec![])
+        }
+        PickMode::MacroClick => (i18n::t("pick_macro_empty").into(), vec![]),
+        PickMode::ColorArea => (i18n::t("pick_color_area").into(), vec![]),
+        PickMode::ColorImage => (i18n::t("pick_color_image").into(), vec![]),
+        _ => (i18n::t("pick_default").into(), vec![]),
     }
 }
 
@@ -788,66 +894,102 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
 
     if let Ok(bench) = eng.bench.lock() {
         if bench.running {
-            let rem = bench.live_remaining_sec();
-            ui.set_bench_btn_label(format!("{:.1}s...", rem).into());
-            ui.set_bench_status_text(format!("Testing your CPU ({:.1}s left)", rem).into());
+            let rem = format!("{:.1}", bench.live_remaining_sec());
+            ui.set_bench_btn_label(format!("{rem}s...").into());
+            ui.set_bench_status_text(i18n::tf("clicker_bench_testing", &[&rem]).into());
         }
     }
 
     let click_countdown = live.state == STATE_COUNTDOWN && !live.countdown_is_macro;
     let click_active = matches!(live.state, STATE_CLICKING | STATE_BURST) || click_countdown;
     ui.set_clicker_running(click_active);
-    ui.set_clicker_cta_label(if click_active { "Stop" } else { "Start" }.into());
+    ui.set_clicker_cta_label(
+        if click_active {
+            i18n::t("common_stop")
+        } else {
+            i18n::t("common_start")
+        }
+        .into(),
+    );
 
     let watching = live.state == STATE_WATCHING;
     ui.set_is_watching(watching);
     if watching {
         let hits = eng.color_hits.load(Ordering::Relaxed);
-        ui.set_color_footer_sub(format!("Watching · {hits} {}", if hits == 1 { "match" } else { "matches" }).into());
+        let unit = if hits == 1 {
+            i18n::t("common_match_one")
+        } else {
+            i18n::t("common_match_many")
+        };
+        ui.set_color_footer_sub(
+            i18n::tf("trigger_footer_watching", &[&hits.to_string(), unit]).into(),
+        );
     } else {
         let hits = eng.color_hits.load(Ordering::Relaxed);
         if hits > 0 {
-            ui.set_color_footer_sub(format!("Stopped · {hits} {}", if hits == 1 { "match" } else { "matches" }).into());
+            let unit = if hits == 1 {
+                i18n::t("common_match_one")
+            } else {
+                i18n::t("common_match_many")
+            };
+            ui.set_color_footer_sub(
+                i18n::tf("trigger_footer_stopped", &[&hits.to_string(), unit]).into(),
+            );
         } else {
-            ui.set_color_footer_sub("Ready".into());
+            ui.set_color_footer_sub(i18n::t("trigger_footer_ready").into());
         }
     }
 
     let top_stats = if click_countdown {
-        format!("Starting in {} s", live.countdown_sec)
+        i18n::tf("clicker_footer_countdown", &[&live.countdown_sec.to_string()])
     } else {
-        format!("{} clicks, {:.1}/s", live.click_count, live.actual_cps)
+        i18n::tf(
+            "clicker_footer_stats",
+            &[
+                &live.click_count.to_string(),
+                &format!("{:.1}", live.actual_cps),
+            ],
+        )
     };
     ui.set_clicker_footer_top(top_stats.into());
 
     // Clicker footer: live status, or the exact reason Start is disabled.
     let tgt_name = match clicker_target_mode {
-        2 => format!("{multi_len} spots"),
-        1 => format!("One spot ({clicker_fixed_x}, {clicker_fixed_y})"),
-        _ => "At mouse".to_string(),
+        2 => i18n::tf("clicker_tgt_multi", &[&multi_len.to_string()]),
+        1 => i18n::tf(
+            "clicker_tgt_one_spot",
+            &[&clicker_fixed_x.to_string(), &clicker_fixed_y.to_string()],
+        ),
+        _ => i18n::t("clicker_tgt_at_mouse").to_string(),
     };
-    let details = format!(
-        "{} click · {}/s · {}",
-        ["Left", "Right", "Middle"][(clicker_button as usize).min(2)],
-        format_cps_value(clicker_eff),
-        tgt_name
+    let btn_name = match clicker_button.min(2) {
+        1 => i18n::t("common_right"),
+        2 => i18n::t("common_middle"),
+        _ => i18n::t("common_left"),
+    };
+    let details = i18n::tf(
+        "clicker_footer_details",
+        &[btn_name, &format_cps_value(clicker_eff), &tgt_name],
     );
     let hk_clicker = format_hotkey(hk_click_bind.vk, hk_click_bind.modifiers);
     let click_sub = if live.state == STATE_COUNTDOWN && live.countdown_is_macro {
-        format!("Macro starts in {} s", live.countdown_sec)
+        i18n::tf(
+            "clicker_footer_macro_countdown",
+            &[&live.countdown_sec.to_string()],
+        )
     } else {
         match live.state {
-            STATE_COUNTDOWN => format!(
-                "Starting in {} s · press {} to cancel",
-                live.countdown_sec, hk_clicker
+            STATE_COUNTDOWN => i18n::tf(
+                "clicker_footer_countdown_sub",
+                &[&live.countdown_sec.to_string(), &hk_clicker],
             ),
-            STATE_CLICKING | STATE_BURST => format!("Clicking · {details}"),
-            STATE_PLAYING => "Macro is playing".to_string(),
-            STATE_RECORDING => "Macro is recording".to_string(),
-            STATE_WATCHING => "Trigger is watching".to_string(),
+            STATE_CLICKING | STATE_BURST => i18n::tf("clicker_footer_clicking", &[&details]),
+            STATE_PLAYING => i18n::t("clicker_status_macro_playing").to_string(),
+            STATE_RECORDING => i18n::t("clicker_status_macro_recording").to_string(),
+            STATE_WATCHING => i18n::t("clicker_status_trigger_watching").to_string(),
             _ => match &click_block {
                 Some(reason) => reason.clone(),
-                None => format!("Ready · {details}"),
+                None => i18n::tf("clicker_footer_ready", &[&details]),
             },
         }
     };
@@ -859,21 +1001,42 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     let play = live.state == STATE_PLAYING || macro_counting;
     ui.set_macro_recording(rec);
     ui.set_macro_playing(play);
-    ui.set_macro_rec_label(if rec { "Stop" } else { "Record" }.into());
-    ui.set_macro_play_label(if play { "Stop" } else { "Play" }.into());
+    ui.set_macro_rec_label(
+        if rec {
+            i18n::t("common_stop")
+        } else {
+            i18n::t("common_record")
+        }
+        .into(),
+    );
+    ui.set_macro_play_label(
+        if play {
+            i18n::t("common_stop")
+        } else {
+            i18n::t("common_play")
+        }
+        .into(),
+    );
 
     // Macro footer: live playback/recording status. Base text comes from sync_all.
     let hk_play = format_hotkey(hk_play_bind.vk, hk_play_bind.modifiers);
     let hk_record = format_hotkey(hk_rec_bind.vk, hk_rec_bind.modifiers);
     if macro_counting {
-        ui.set_macro_footer_top(format!("Starting in {} s", live.countdown_sec).into());
-        ui.set_macro_footer_sub(format!("Press {} to cancel", hk_play).into());
+        ui.set_macro_footer_top(
+            i18n::tf("clicker_footer_countdown", &[&live.countdown_sec.to_string()]).into(),
+        );
+        ui.set_macro_footer_sub(i18n::tf("macro_footer_countdown_sub", &[&hk_play]).into());
     } else if rec {
         let n = eng.macro_doc.lock().map(|d| d.steps.len()).unwrap_or(0);
+        let unit = if n == 1 {
+            i18n::t("common_step_one")
+        } else {
+            i18n::t("common_step_many")
+        };
         ui.set_macro_footer_top(
-            format!("Recording · {n} {}", if n == 1 { "step" } else { "steps" }).into(),
+            i18n::tf("macro_footer_recording", &[&n.to_string(), unit]).into(),
         );
-        ui.set_macro_footer_sub(format!("Press {} or Stop to finish", hk_record).into());
+        ui.set_macro_footer_sub(i18n::tf("macro_footer_recording_sub", &[&hk_record]).into());
     } else if live.state == STATE_PLAYING {
         let (total, current) = eng
             .macro_doc
@@ -884,8 +1047,14 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
                 (total, cur)
             })
             .unwrap_or((1, 1));
-        ui.set_macro_footer_top(format!("Playing step {current} of {total}").into());
-        ui.set_macro_footer_sub(format!("Press {} to stop", hk_play).into());
+        ui.set_macro_footer_top(
+            i18n::tf(
+                "macro_footer_playing",
+                &[&current.to_string(), &total.to_string()],
+            )
+            .into(),
+        );
+        ui.set_macro_footer_sub(i18n::tf("macro_footer_playing_sub", &[&hk_play]).into());
     }
 
     if let (Some(hud), Some(hud_cfg)) = (st.hud.as_ref(), hud_cfg) {
@@ -897,18 +1066,29 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
         };
         hud.set_status_kind(kind);
         let metrics = if live.state == STATE_COUNTDOWN {
-            format!("Starting in {} s", live.countdown_sec)
+            i18n::tf("clicker_footer_countdown", &[&live.countdown_sec.to_string()])
         } else if live.state == STATE_RECORDING {
             let n = eng.macro_doc.lock().map(|d| d.steps.len()).unwrap_or(0);
-            format!("Recording {n} {}", if n == 1 { "step" } else { "steps" })
+            let unit = if n == 1 {
+                i18n::t("common_step_one")
+            } else {
+                i18n::t("common_step_many")
+            };
+            i18n::tf("hud_recording", &[&n.to_string(), unit])
         } else if live.state == STATE_PLAYING {
             let total = eng.macro_doc.lock().map(|d| d.steps.len()).unwrap_or(0);
             let cur = (live.current_macro_step + 1).max(1);
-            format!("Playing {cur} of {total}")
+            i18n::tf("hud_playing", &[&cur.to_string(), &total.to_string()])
         } else {
             match (hud_cfg.show_clicks, hud_cfg.show_cps) {
-                (true, true) => format!("{} clicks, {:.1}/s", live.click_count, live.actual_cps),
-                (true, false) => format!("{} clicks", live.click_count),
+                (true, true) => i18n::tf(
+                    "clicker_footer_stats",
+                    &[
+                        &live.click_count.to_string(),
+                        &format!("{:.1}", live.actual_cps),
+                    ],
+                ),
+                (true, false) => format!("{} {}", live.click_count, i18n::t("common_clicks")),
                 (false, true) => format!("{:.1}/s", live.actual_cps),
                 (false, false) => String::new(),
             }
@@ -1020,6 +1200,7 @@ pub(crate) fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st:
                     let c = eng.config.lock().unwrap();
                     (c.hud, c.safety.effects)
                 };
+                i18n::apply_to_hud(&hud);
                 hud.global::<Fx>().set_on(fx_on);
                 apply_hud_layout(&hud, &hud_cfg, true);
                 let init_x = if hud_cfg.pos_x >= 0 {
@@ -1043,6 +1224,7 @@ pub(crate) fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st:
                 (c.hud, c.safety.effects)
             };
             h.global::<Fx>().set_on(fx_on);
+            i18n::apply_to_hud(h);
             apply_hud_layout(h, &hud_cfg, true);
             let _ = h.show();
             apply_rounded_corners_to_own_windows();

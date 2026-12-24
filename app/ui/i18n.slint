@@ -1,0 +1,202 @@
+export struct LanguageItem {
+    code: string,
+    flag: string,
+    flag-icon: image,
+    font-family: string,
+    name: string,
+    english-name: string,
+    active: bool,
+}
+
+export global Tr {
+    in-out property <string> font-family: "Segoe UI";
+    // Navigation & App
+    in-out property <string> app-title: "Relay";
+    in-out property <string> nav-clicker: "Auto Clicker";
+    in-out property <string> nav-macro: "Macro";
+    in-out property <string> nav-trigger: "Trigger";
+    in-out property <string> nav-settings: "Settings";
+
+    // Common
+    in-out property <string> start: "Start";
+    in-out property <string> stop: "Stop";
+    in-out property <string> clear: "Clear";
+    in-out property <string> confirm: "Confirm?";
+    in-out property <string> save: "Save";
+    in-out property <string> open: "Open";
+    in-out property <string> export: "Export";
+    in-out property <string> import: "Import";
+    in-out property <string> refresh: "Refresh";
+    in-out property <string> copy: "Copy";
+    in-out property <string> done: "Done";
+    in-out property <string> more: "More";
+    in-out property <string> less: "Less";
+    in-out property <string> pick-spot: "Pick spot";
+    in-out property <string> left: "Left";
+    in-out property <string> right: "Right";
+    in-out property <string> middle: "Middle";
+    in-out property <string> off: "Off";
+    in-out property <string> ms: "ms";
+    in-out property <string> sec-short: "s";
+    in-out property <string> sec: "sec";
+    in-out property <string> press-key: "Press key";
+    in-out property <string> press-key-dots: "Press key...";
+    in-out property <string> got-it: "Got it";
+    in-out property <string> simple: "Simple";
+    in-out property <string> advanced: "Advanced";
+    in-out property <string> hide-advanced: "Hide advanced";
+    in-out property <string> click: "Click";
+    in-out property <string> clicks: "clicks";
+    in-out property <string> play: "Play";
+    in-out property <string> rec: "Rec";
+    in-out property <string> speed: "Speed";
+    in-out property <string> status: "Status";
+    in-out property <string> discard: "Discard?";
+
+    // Clicker Tab
+    in-out property <string> clicker-subtab-clicker: "Clicker";
+    in-out property <string> clicker-subtab-options: "Options";
+    in-out property <string> clicker-speed: "Click speed";
+    in-out property <string> clicker-cps-unit: "clicks/s";
+    in-out property <string> clicker-ms-apart: "ms apart";
+    in-out property <string> clicker-quick-speeds: "Quick speeds";
+    in-out property <string> clicker-bench-title: "Smooth Speed Test";
+    in-out property <string> clicker-bench-desc: "Smooth Speed Test checks your CPU, Windows timer, and current load. It finds the fastest click speed your PC can hold without stutter.";
+    in-out property <string> clicker-mouse-section: "Mouse & where to click";
+    in-out property <string> clicker-mouse-button: "Mouse button";
+    in-out property <string> clicker-click-type: "Click type";
+    in-out property <string> clicker-single: "Single";
+    in-out property <string> clicker-double: "Double";
+    in-out property <string> clicker-hold: "Hold";
+    in-out property <string> clicker-where-to-click: "Where to click";
+    in-out property <string> clicker-my-mouse: "My mouse";
+    in-out property <string> clicker-one-spot: "One spot";
+    in-out property <string> clicker-multi-spot: "Multi-spot";
+    in-out property <string> clicker-screen-spot: "Screen spot";
+    in-out property <string> clicker-add-spot: "+ Add spot";
+    in-out property <string> clicker-stop-trigger-section: "Stop & trigger";
+    in-out property <string> clicker-stop-after: "Stop after";
+    in-out property <string> clicker-never: "Never";
+    in-out property <string> clicker-count: "Count";
+    in-out property <string> clicker-timer: "Timer";
+    in-out property <string> clicker-hotkey-style: "Hotkey style";
+    in-out property <string> clicker-on-off: "On / Off";
+    in-out property <string> clicker-hold-key: "Hold key";
+    in-out property <string> clicker-burst: "Burst";
+    in-out property <string> clicker-start-delay: "Start delay";
+    in-out property <string> clicker-speed-cap: "Speed cap";
+    in-out property <string> clicker-natural-pace: "Natural pace";
+
+    // Macro Tab
+    in-out property <string> macro-subtab-steps: "Steps";
+    in-out property <string> macro-subtab-speed: "Speed & Repeat";
+    in-out property <string> macro-subtab-saved: "Saved";
+    in-out property <string> macro-add-click: "+ Click";
+    in-out property <string> macro-add-key: "+ Key";
+    in-out property <string> macro-press-a-key: "Press a key";
+    in-out property <string> macro-add-wait: "+ Wait";
+    in-out property <string> macro-add-text: "+ Text";
+    in-out property <string> macro-empty-sub: "Or add steps above: click spots (pick several in a row), keys, waits or text";
+    in-out property <string> macro-edit-hint: "Click any step above to edit it";
+    in-out property <string> macro-insp-wait: "Wait";
+    in-out property <string> macro-insp-max: "max";
+    in-out property <string> macro-insp-key: "Key";
+    in-out property <string> macro-insp-text-placeholder: "Text to type";
+    in-out property <string> macro-insp-name-placeholder: "Name, e.g. Buy";
+    in-out property <string> macro-insp-hold-down: "Hold down";
+    in-out property <string> macro-insp-wait-after: "Wait after";
+    in-out property <string> macro-insp-times: "Times";
+    in-out property <string> macro-repeat-speed-section: "Repeat & speed";
+    in-out property <string> macro-repeat: "Repeat";
+    in-out property <string> macro-until-stop: "Until I stop";
+    in-out property <string> macro-seconds: "Seconds";
+    in-out property <string> macro-stop-with: "stop with";
+    in-out property <string> macro-playback-speed: "Playback speed";
+    in-out property <string> macro-natural-timing: "Natural timing";
+    in-out property <string> macro-pauses-section: "Pauses";
+    in-out property <string> macro-step-pause: "Step pause (ms)";
+    in-out property <string> macro-key-press: "Key press (ms)";
+    in-out property <string> macro-loop-pause: "Loop pause (ms)";
+    in-out property <string> macro-safety-pause: "Safety pause (ms)";
+    in-out property <string> macro-quick-pause: "Quick pause (ms)";
+    in-out property <string> macro-run-preview: "Run preview";
+    in-out property <string> macro-legend-action: "Action";
+    in-out property <string> macro-legend-between: "Between steps";
+    in-out property <string> macro-legend-before-repeat: "Before repeating";
+    in-out property <string> macro-freeze-warn: "Safety pause is 0 ms — set 5+ ms to avoid freezing";
+    in-out property <string> macro-current-macro: "Current macro";
+    in-out property <string> macro-save-this: "Save this macro";
+    in-out property <string> macro-unsaved-edits: "Unsaved edits";
+    in-out property <string> macro-saved: "Saved";
+    in-out property <string> macro-name-copy-placeholder: "Name for the copy";
+    in-out property <string> macro-name-placeholder: "Name this macro";
+    in-out property <string> macro-save-as-new: "Save as new";
+    in-out property <string> macro-saved-macros: "Saved macros";
+    in-out property <string> macro-new-macro: "New macro";
+    in-out property <string> macro-no-saved: "No saved macros yet — name your macro above and click Save";
+
+    // Trigger Tab
+    in-out property <string> trigger-desc: "Freezes screen on capture — click an object to auto-select or drag a box.";
+    in-out property <string> trigger-capture: "Capture";
+    in-out property <string> trigger-recapture: "Recapture";
+    in-out property <string> trigger-match: "Match";
+    in-out property <string> trigger-exact: "Exact";
+    in-out property <string> trigger-close: "Close";
+    in-out property <string> trigger-loose: "Loose";
+    in-out property <string> trigger-search: "Search";
+    in-out property <string> trigger-full-screen: "Full screen";
+    in-out property <string> trigger-area: "Area";
+    in-out property <string> trigger-search-area: "Search area";
+    in-out property <string> trigger-pick-area: "Pick area";
+    in-out property <string> trigger-when-matched: "When matched";
+    in-out property <string> trigger-run-macro: "Run macro";
+    in-out property <string> trigger-macro-to-run: "Macro to run";
+    in-out property <string> trigger-current-macro: "Current loaded macro";
+    in-out property <string> trigger-browse-json: "Browse .json file...";
+    in-out property <string> trigger-after-match: "After match";
+    in-out property <string> trigger-keep-watching: "Keep watching";
+    in-out property <string> trigger-cooldown: "Cooldown";
+    in-out property <string> trigger-hotkey: "Start / Stop hotkey";
+    in-out property <string> trigger-notice: "Use at your own risk: some games with anti-cheat may detect auto clickers, macros, or screen triggers.";
+
+    // Settings Tab
+    in-out property <string> settings-subtab-general: "General";
+    in-out property <string> settings-subtab-hotkeys: "Hotkeys";
+    in-out property <string> settings-subtab-updates: "Updates";
+    in-out property <string> settings-language-section: "Language";
+    in-out property <string> settings-app-language: "App language";
+    in-out property <string> settings-search-languages: "Search languages...";
+    in-out property <string> settings-no-languages: "No matching languages";
+    in-out property <string> settings-floating-bar: "Floating bar";
+    in-out property <string> settings-show-floating-bar: "Show floating bar";
+    in-out property <string> settings-safety: "Safety";
+    in-out property <string> settings-corner-stop: "Corner emergency stop";
+    in-out property <string> settings-target-window: "Target window";
+    in-out property <string> settings-any-window: "Any window (wherever I click)";
+    in-out property <string> settings-run-background: "Run in background";
+    in-out property <string> settings-window: "Window";
+    in-out property <string> settings-keep-running: "Keep running when closed";
+    in-out property <string> settings-start-menu: "Show in Start Menu & Search";
+    in-out property <string> settings-feel: "Feel";
+    in-out property <string> settings-effects: "Effects";
+    in-out property <string> settings-sounds: "Sounds";
+    in-out property <string> settings-shortcuts: "Keyboard shortcuts";
+    in-out property <string> settings-hk-clicker: "Start / stop auto clicker";
+    in-out property <string> settings-hk-record: "Record / stop macro";
+    in-out property <string> settings-hk-play: "Play / stop macro";
+    in-out property <string> settings-hk-trigger: "Start / stop trigger";
+    in-out property <string> settings-hk-stop: "Emergency stop all";
+    in-out property <string> settings-one-key-title: "One set of keys for all macros";
+    in-out property <string> settings-one-key-desc: "Saved macros keep their steps and timing only. Saving or loading one never changes these shortcuts or your floating bar.";
+    in-out property <string> settings-one-key-hint: "Floating bar setup is in General.";
+    in-out property <string> settings-whats-new: "What's new";
+    in-out property <string> settings-github-source: "GitHub source";
+    in-out property <string> settings-update-notifications: "Update notifications";
+    in-out property <string> settings-show-whats-new-after: "Show What's New after updating";
+
+    // HUD
+    in-out property <string> hud-bar-title: "Relay Bar";
+    in-out property <string> hud-clicks-label: "Clicks";
+    in-out property <string> hud-preview-metrics: "142 clicks, 20.0/s";
+    in-out property <string> hud-preview-clicks: "142 clicks";
+}

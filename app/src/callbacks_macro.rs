@@ -111,7 +111,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 .store(s.is_capturing_any_key(), Ordering::Relaxed);
             if let Some(u) = uw.upgrade() {
                 if s.capture_keys {
-                    show_toast(&u, &mut s, "Press any key or combo to add (Esc to stop)");
+                    show_toast(&u, &mut s, i18n::t("macro_toast_capture_keys"));
                 }
                 sync_all(&u, &e, &s, false);
             }
@@ -208,13 +208,15 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             if !confirmed {
                 if let Some(u) = uw.upgrade() {
                     u.set_clear_macro_armed(true);
+                    let unit = if count == 1 {
+                        i18n::t("common_step_one")
+                    } else {
+                        i18n::t("common_step_many")
+                    };
                     show_toast(
                         &u,
                         &mut st.borrow_mut(),
-                        format!(
-                            "Click Confirm? to clear {count} {}",
-                            if count == 1 { "step" } else { "steps" }
-                        ),
+                        i18n::tf("macro_toast_clear_confirm", &[&count.to_string(), unit]),
                     );
                 }
                 return;
@@ -235,7 +237,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             }
             if let Some(u) = uw.upgrade() {
                 u.set_clear_macro_armed(false);
-                show_toast(&u, &mut st.borrow_mut(), "Cleared macro steps");
+                show_toast(&u, &mut st.borrow_mut(), i18n::t("macro_toast_cleared"));
                 sync_all(&u, &e, &st.borrow(), true);
             }
         });
@@ -358,7 +360,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             };
             if new_idx.is_some() {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), "Duplicated step");
+                    show_toast(&u, &mut st.borrow_mut(), i18n::t("macro_toast_duplicated"));
                     sync_all(&u, &e, &st.borrow(), true);
                 }
             }
@@ -461,7 +463,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             s.snapshot_keys();
             e.suppress_hotkeys.store(true, Ordering::Relaxed);
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, "Press new key or combo for this step");
+                show_toast(&u, &mut s, i18n::t("macro_toast_rebind_step"));
                 sync_all(&u, &e, &s, false);
             }
         });
@@ -600,7 +602,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 let has_enabled = e.macro_doc.lock().unwrap().steps.iter().any(|s| s.enabled);
                 if !has_enabled {
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), "Add or enable a macro step first");
+                        show_toast(&u, &mut st.borrow_mut(), i18n::t("macro_toast_need_step"));
                     }
                     return;
                 }
@@ -612,7 +614,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                     show_toast(
                         &u,
                         &mut st.borrow_mut(),
-                        format!("Switch to target — playing in 2s (or press {hk})"),
+                        i18n::tf("macro_toast_play_grace", &[&hk]),
                     );
                 }
             }

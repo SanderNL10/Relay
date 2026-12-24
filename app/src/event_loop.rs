@@ -101,24 +101,30 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                         }
                         match result {
                             Ok(Some(info)) => {
-                                s.update_status = format!("{} is out", info.tag);
+                                s.update_status = Some(i18n::tf("update_status_out", &[&info.tag]));
                                 let tag = info.tag.clone();
                                 s.update_available = Some(info);
                                 if manual {
-                                    show_toast(&u, &mut s, format!("Update available: {tag}"));
+                                    show_toast(
+                                        &u,
+                                        &mut s,
+                                        i18n::tf("update_toast_available", &[&tag]),
+                                    );
                                 }
                             }
                             Ok(None) => {
                                 s.update_available = None;
-                                s.update_status =
-                                    format!("Up to date (v{})", updater::CURRENT_VERSION);
+                                s.update_status = Some(i18n::tf(
+                                    "update_status_up_to_date_ver",
+                                    &[updater::CURRENT_VERSION],
+                                ));
                                 if manual {
-                                    show_toast(&u, &mut s, "You're on the latest version");
+                                    show_toast(&u, &mut s, i18n::t("update_toast_latest"));
                                 }
                             }
                             Err(err) => {
                                 if manual {
-                                    s.update_status = err.clone();
+                                    s.update_status = Some(err.clone());
                                     show_toast(&u, &mut s, err);
                                 }
                             }
@@ -131,19 +137,16 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                         total_bytes,
                     } => {
                         u.set_update_progress(pct);
-                        let dl_mb = downloaded_bytes as f64 / (1024.0 * 1024.0);
-                        s.update_status = if total_bytes > 0 {
-                            let tot_mb = total_bytes as f64 / (1024.0 * 1024.0);
-                            format!(
-                                "Downloading... {:.1} / {:.1} MB ({:.0}%)",
-                                dl_mb,
-                                tot_mb,
-                                (pct * 100.0).round()
-                            )
+                        let dl_mb = format!("{:.1}", downloaded_bytes as f64 / (1024.0 * 1024.0));
+                        let msg = if total_bytes > 0 {
+                            let tot_mb = format!("{:.1}", total_bytes as f64 / (1024.0 * 1024.0));
+                            let pct_s = format!("{:.0}", (pct * 100.0).round());
+                            i18n::tf("update_status_dl_progress", &[&dl_mb, &tot_mb, &pct_s])
                         } else {
-                            format!("Downloading... {:.1} MB", dl_mb)
+                            i18n::tf("update_status_dl_bytes", &[&dl_mb])
                         };
-                        u.set_update_status_text(s.update_status.as_str().into());
+                        u.set_update_status_text(msg.as_str().into());
+                        s.update_status = Some(msg);
                     }
                     UpdateEvent::DownloadDone(res) => {
                         s.update_downloading = false;
@@ -160,13 +163,13 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                         return;
                                     }
                                     Err(err) => {
-                                        s.update_status = err.clone();
+                                        s.update_status = Some(err.clone());
                                         show_toast(&u, &mut s, err);
                                     }
                                 }
                             }
                             Err(err) => {
-                                s.update_status = err.clone();
+                                s.update_status = Some(err.clone());
                                 show_toast(&u, &mut s, err);
                             }
                         }
@@ -215,10 +218,19 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                         sfx::play(sfx::Sound::Success);
                     }
                     let msg = match (mode, placed) {
-                        (PickMode::ColorImage | PickMode::ColorArea, _) => "Capture cancelled".to_string(),
-                        (_, 0) => "Spot select closed".to_string(),
-                        (PickMode::FixedClick, _) => "Spot saved".to_string(),
-                        (_, n) => format!("Added {n} {}", if n == 1 { "spot" } else { "spots" }),
+                        (PickMode::ColorImage | PickMode::ColorArea, _) => {
+                            i18n::t("trigger_toast_capture_cancelled").to_string()
+                        }
+                        (_, 0) => i18n::t("pick_closed").to_string(),
+                        (PickMode::FixedClick, _) => i18n::t("pick_saved").to_string(),
+                        (_, n) => {
+                            let unit = if n == 1 {
+                                i18n::t("common_spot_one")
+                            } else {
+                                i18n::t("common_spot_many")
+                            };
+                            i18n::tf("pick_added", &[&n.to_string(), unit])
+                        }
                     };
                     show_toast(&u, &mut s, msg);
                     drop(s);
@@ -250,7 +262,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                         let ah = (py - y0).abs();
                         if s.pick_mode == PickMode::ColorArea {
                             if aw < 8 || ah < 8 {
-                                show_toast(&u, &mut s, "Drag a bigger area");
+                                show_toast(&u, &mut s, i18n::t("trigger_toast_area_too_small"));
                                 refresh_pick_overlay(&e, &s);
                             } else {
                                 {
@@ -264,7 +276,14 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                 }
                                 let cleanup = take_pick_cleanup(&mut s);
                                 sfx::play(sfx::Sound::Success);
-                                show_toast(&u, &mut s, format!("Area set: {aw}x{ah}"));
+                                show_toast(
+                                    &u,
+                                    &mut s,
+                                    i18n::tf(
+                                        "trigger_toast_area_set",
+                                        &[&aw.to_string(), &ah.to_string()],
+                                    ),
+                                );
                                 drop(s);
                                 cleanup.finish(&u, &st);
                                 sync_all(&u, &e, &st.borrow(), true);
@@ -288,7 +307,14 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                     *e.color_template.lock().unwrap() = Some(Arc::new(tmpl));
                                     let cleanup = take_pick_cleanup(&mut s);
                                     sfx::play(sfx::Sound::Success);
-                                    show_toast(&u, &mut s, format!("Cut out object ({tw}×{th})"));
+                                    show_toast(
+                                        &u,
+                                        &mut s,
+                                        i18n::tf(
+                                            "trigger_toast_cutout",
+                                            &[&tw.to_string(), &th.to_string()],
+                                        ),
+                                    );
                                     drop(s);
                                     cleanup.finish(&u, &st);
                                     sync_all(&u, &e, &st.borrow(), true);
@@ -297,13 +323,13 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                     refresh_pick_overlay(&e, &s);
                                 }
                             } else {
-                                show_toast(&u, &mut s, "No object here — drag a box");
+                                show_toast(&u, &mut s, i18n::t("trigger_toast_no_object"));
                                 refresh_pick_overlay(&e, &s);
                             }
                         } else if aw < color_scan::MIN_TEMPLATE_DIM as i32
                             || ah < color_scan::MIN_TEMPLATE_DIM as i32
                         {
-                            show_toast(&u, &mut s, "Drag a bigger box (min 10x10)");
+                            show_toast(&u, &mut s, i18n::t("trigger_toast_box_too_small"));
                             refresh_pick_overlay(&e, &s);
                         } else if let Some((tmpl, cutout)) = s
                             .color_snapshot
@@ -315,10 +341,12 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                             *e.color_template.lock().unwrap() = Some(Arc::new(tmpl));
                             let cleanup = take_pick_cleanup(&mut s);
                             sfx::play(sfx::Sound::Success);
+                            let tw_s = tw.to_string();
+                            let th_s = th.to_string();
                             let msg = if cutout {
-                                format!("Cut out object ({tw}×{th})")
+                                i18n::tf("trigger_toast_cutout", &[&tw_s, &th_s])
                             } else {
-                                format!("Captured {tw}×{th} image")
+                                i18n::tf("trigger_toast_captured", &[&tw_s, &th_s])
                             };
                             show_toast(&u, &mut s, msg);
                             drop(s);
@@ -327,7 +355,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                             return;
                         } else {
                             let cleanup = take_pick_cleanup(&mut s);
-                            show_toast(&u, &mut s, "Couldn't capture image");
+                            show_toast(&u, &mut s, i18n::t("trigger_toast_capture_image_failed"));
                             drop(s);
                             cleanup.finish(&u, &st);
                             return;
@@ -405,7 +433,10 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                     show_toast(
                                         &u,
                                         &mut s,
-                                        format!("Updated step click ({px}, {py})"),
+                                        i18n::tf(
+                                            "macro_toast_updated_step_click",
+                                            &[&px.to_string(), &py.to_string()],
+                                        ),
                                     );
                                     sync_all(&u, &e, &s, true);
                                 }
@@ -432,7 +463,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                             s.rebinding_slot = None;
                             e.suppress_hotkeys.store(false, Ordering::Relaxed);
                             if vk == 0x1B && mods == 0 {
-                                show_toast(&u, &mut s, "Hotkey rebind cancelled");
+                                show_toast(&u, &mut s, i18n::t("settings_toast_rebind_cancelled"));
                             } else {
                                 let bind = HotkeyBind {
                                     vk,
@@ -455,13 +486,11 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                         })
                                 };
                                 if dup {
+                                    let hk_name = format_hotkey(vk, mods);
                                     show_toast(
                                         &u,
                                         &mut s,
-                                        format!(
-                                            "{} is already bound to another action",
-                                            format_hotkey(vk, mods)
-                                        ),
+                                        i18n::tf("settings_toast_hotkey_dup", &[&hk_name]),
                                     );
                                 } else {
                                     {
@@ -475,10 +504,11 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                         }
                                         storage::save_config(&c);
                                     }
+                                    let hk_name = format_hotkey(vk, mods);
                                     show_toast(
                                         &u,
                                         &mut s,
-                                        format!("Hotkey set to {}", format_hotkey(vk, mods)),
+                                        i18n::tf("settings_toast_hotkey_set", &[&hk_name]),
                                     );
                                 }
                             }

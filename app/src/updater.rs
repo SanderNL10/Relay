@@ -100,11 +100,33 @@ pub fn current_version_changelog() -> ChangelogNotes {
     ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
-            entry(ChangeKind::Improved, "No CPS cap", "Removed the 2000 clicks/s limit. Type any click speed."),
+            entry(
+                ChangeKind::New,
+                "29 languages",
+                "Added a searchable language selector with country flags in Settings → General.",
+            ),
+            entry(
+                ChangeKind::Improved,
+                "Full-app translation",
+                "Translated every tab, control, tooltip, tray menu, and toast into 29 major languages.",
+            ),
         ],
         advanced: vec![
-            entry(ChangeKind::Improved, "Uncapped clicking", "Speeds above 2000 clicks/s are no longer clamped. The optional Speed cap still limits any rate."),
-            entry(ChangeKind::Improved, "Speed display", "Very fast sub-millisecond intervals show extra decimals, and the Speed cap accepts values above 2000 too."),
+            entry(
+                ChangeKind::New,
+                "Searchable language picker",
+                "Search by English name, native name, language code, country alias, or flag emoji with pure-Rust 40×28 flag icons.",
+            ),
+            entry(
+                ChangeKind::New,
+                "Zero-dependency i18n",
+                "Embedded JSON catalogs for 29 languages (en, zh-CN, zh-TW, ru, de, pl, es, fr, it, pt, ja, ko, nl, uk, cs, bg, hu, el, ro, sv, da, no, fi, tr, ar, hi, vi, th, id) with instant switching and English fallback.",
+            ),
+            entry(
+                ChangeKind::Improved,
+                "Saved preference",
+                "Selected language persists in config_rs.json and applies to the main window, floating bar, and system tray.",
+            ),
         ],
     }
 }

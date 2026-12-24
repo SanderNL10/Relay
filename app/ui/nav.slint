@@ -1,4 +1,5 @@
 import { Mac, Fx } from "theme.slint";
+import { Tr } from "i18n.slint";
 import { KbdCap, MacBtn, MacDivider, MacGroup, MacSwitch } from "widgets.slint";
 
 export component SubTabPane inherits Rectangle {
@@ -195,7 +196,7 @@ export component FloatingBarEditor inherits MacGroup {
             height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
             VerticalLayout {
                 alignment: center;
-                Text { text: "Show floating bar"; font-size: 14px; font-weight: 500; color: Mac.label; }
+                Text { text: Tr.settings-show-floating-bar; font-size: 14px; font-weight: 500; color: Mac.label; }
             }
             MacSwitch { y: (parent.height - self.height) / 2; checked: root.hud-enabled; toggled => { root.toggle-hud(); } }
         }
@@ -207,14 +208,14 @@ export component FloatingBarEditor inherits MacGroup {
             HorizontalLayout {
                 spacing: 6px;
                 alignment: start;
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Status"; toggle-dot: true; chip-active: root.show-status; clicked => { root.toggle-widget(0); } }
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Clicks"; toggle-dot: true; chip-active: root.show-clicks; clicked => { root.toggle-widget(1); } }
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Speed"; toggle-dot: true; chip-active: root.show-cps; clicked => { root.toggle-widget(2); } }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.status; toggle-dot: true; chip-active: root.show-status; clicked => { root.toggle-widget(0); } }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.hud-clicks-label; toggle-dot: true; chip-active: root.show-clicks; clicked => { root.toggle-widget(1); } }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.speed; toggle-dot: true; chip-active: root.show-cps; clicked => { root.toggle-widget(2); } }
                 Rectangle { width: 1px; height: 18px; y: (parent.height - self.height) / 2; background: Mac.divider; }
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Click"; toggle-dot: true; chip-active: root.show-clicker-btn; clicked => { root.toggle-widget(3); } }
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Play"; toggle-dot: true; chip-active: root.show-play-btn; clicked => { root.toggle-widget(4); } }
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Rec"; toggle-dot: true; chip-active: root.show-rec-btn; clicked => { root.toggle-widget(5); } }
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: "Open"; toggle-dot: true; chip-active: root.show-open-btn; clicked => { root.toggle-widget(6); } }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.click; toggle-dot: true; chip-active: root.show-clicker-btn; clicked => { root.toggle-widget(3); } }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.play; toggle-dot: true; chip-active: root.show-play-btn; clicked => { root.toggle-widget(4); } }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.rec; toggle-dot: true; chip-active: root.show-rec-btn; clicked => { root.toggle-widget(5); } }
+                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.open; toggle-dot: true; chip-active: root.show-open-btn; clicked => { root.toggle-widget(6); } }
             }
 
             Rectangle {
@@ -264,8 +265,8 @@ export component FloatingBarEditor inherits MacGroup {
                             }
 
                             if root.show-clicks || root.show-cps : Text {
-                                text: (root.show-clicks && root.show-cps) ? "142 clicks, 20.0/s"
-                                    : root.show-clicks ? "142 clicks"
+                                text: (root.show-clicks && root.show-cps) ? Tr.hud-preview-metrics
+                                    : root.show-clicks ? Tr.hud-preview-clicks
                                     : "20.0/s";
                                 font-family: "Cascadia Mono";
                                 font-size: 12px;
@@ -281,7 +282,7 @@ export component FloatingBarEditor inherits MacGroup {
                                 background: #FFFFFF;
                                 HorizontalLayout {
                                     padding-left: 7px; padding-right: 6px; spacing: 5px;
-                                    Text { text: "Click"; font-size: 12px; font-weight: 700; color: #09090B; vertical-alignment: center; }
+                                    Text { text: Tr.click; font-size: 12px; font-weight: 700; color: #09090B; vertical-alignment: center; }
                                     KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-clicker; on-light: true; }
                                 }
                             }
@@ -295,7 +296,7 @@ export component FloatingBarEditor inherits MacGroup {
                                 border-color: #FFFFFF10;
                                 HorizontalLayout {
                                     padding-left: 7px; padding-right: 6px; spacing: 5px;
-                                    Text { text: "Play"; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
+                                    Text { text: Tr.play; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
                                     KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-play; }
                                 }
                             }
@@ -310,7 +311,7 @@ export component FloatingBarEditor inherits MacGroup {
                                 HorizontalLayout {
                                     padding-left: 7px; padding-right: 6px; spacing: 5px;
                                     Rectangle { width: 7px; height: 7px; y: (parent.height - self.height) / 2; border-radius: 3.5px; background: Mac.red; }
-                                    Text { text: "Rec"; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
+                                    Text { text: Tr.rec; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
                                     KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-record; }
                                 }
                             }
@@ -324,7 +325,7 @@ export component FloatingBarEditor inherits MacGroup {
                                 border-color: #FFFFFF10;
                                 HorizontalLayout {
                                     padding-left: 8px; padding-right: 8px;
-                                    Text { text: "Open"; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
+                                    Text { text: Tr.open; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
                                 }
                             }
 

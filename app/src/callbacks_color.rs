@@ -47,7 +47,7 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                     let mut s = st2.borrow_mut();
                     let Some(snap) = snap else {
                         end_pick(&u2, &mut s);
-                        show_toast(&u2, &mut s, "Couldn't capture screen");
+                        show_toast(&u2, &mut s, i18n::t("trigger_toast_capture_failed"));
                         return;
                     };
                     s.pick_mode = PickMode::ColorImage;
@@ -201,13 +201,13 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                     }
                     sfx::play(sfx::Sound::Success);
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), "Macro file linked to trigger");
+                        show_toast(&u, &mut st.borrow_mut(), i18n::t("trigger_toast_linked"));
                         sync_all(&u, &e, &st.borrow(), false);
                     }
                 }
                 Ok(_) => {
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), "Macro file has no enabled steps");
+                        show_toast(&u, &mut st.borrow_mut(), i18n::t("trigger_toast_no_enabled"));
                     }
                 }
                 Err(msg) => {
@@ -276,13 +276,13 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             };
             if !has_tmpl {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), "Capture an image first");
+                    show_toast(&u, &mut st.borrow_mut(), i18n::t("trigger_toast_capture_first"));
                 }
                 return;
             }
             if color_cfg.search_scope == 1 && !color_cfg.area_picked {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), "Pick a search area first");
+                    show_toast(&u, &mut st.borrow_mut(), i18n::t("trigger_toast_pick_area_first"));
                 }
                 return;
             }
@@ -306,9 +306,9 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 if !valid {
                     if let Some(u) = uw.upgrade() {
                         let msg = if color_cfg.macro_target_kind == 0 {
-                            "Add or record macro steps first"
+                            i18n::t("trigger_toast_add_steps")
                         } else {
-                            "Selected macro is missing or empty"
+                            i18n::t("trigger_toast_macro_missing")
                         };
                         show_toast(&u, &mut st.borrow_mut(), msg);
                     }

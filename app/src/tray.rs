@@ -99,7 +99,7 @@ impl TrayHandle {
                 nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
                 nid.uCallbackMessage = WM_TRAY;
                 nid.hIcon = icon;
-                for (i, u) in "Relay — Auto Clicker & Macro"
+                for (i, u) in crate::i18n::t("tray_tooltip")
                     .encode_utf16()
                     .take(127)
                     .enumerate()
@@ -154,10 +154,10 @@ unsafe extern "system" fn tray_proc(
             } else if ev == WM_RBUTTONUP {
                 let menu = CreatePopupMenu();
                 if !menu.is_null() {
-                    let s_open = wide("Open Relay");
-                    let s_tog = wide("Start / Stop Clicker");
-                    let s_hud = wide("Toggle Floating Bar");
-                    let s_exit = wide("Exit");
+                    let s_open = wide(crate::i18n::t("tray_open"));
+                    let s_tog = wide(crate::i18n::t("tray_toggle_clicker"));
+                    let s_hud = wide(crate::i18n::t("tray_toggle_hud"));
+                    let s_exit = wide(crate::i18n::t("tray_exit"));
                     AppendMenuW(menu, MF_STRING, CMD_OPEN, s_open.as_ptr());
                     AppendMenuW(menu, MF_STRING, CMD_TOGGLE, s_tog.as_ptr());
                     AppendMenuW(menu, MF_STRING, CMD_HUD, s_hud.as_ptr());

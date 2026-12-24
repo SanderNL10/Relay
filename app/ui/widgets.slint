@@ -19,12 +19,13 @@ export component SectionLabel inherits HorizontalLayout {
 // Grouped changelog row: kind 0 = section header with colored dot + rule, kind 1..3 = clean unboxed entry.
 export component ChangelogRow inherits VerticalLayout {
     in property <int> kind;
+    in property <int> section-kind: 2;
     in property <string> label;
     in property <string> detail;
     in property <bool> first: false;
 
-    property <color> dot: label == "New" ? Mac.green
-        : label == "Fixed" ? Mac.amber
+    property <color> dot: root.section-kind == 1 ? Mac.green
+        : root.section-kind == 3 ? Mac.amber
         : Mac.accent-blue;
 
     if root.kind == 0 : VerticalLayout {
@@ -390,6 +391,7 @@ export component MacSegmented inherits Rectangle {
             animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             horizontal-alignment: center;
             vertical-alignment: center;
+            overflow: elide;
         }
     }
 
@@ -416,6 +418,7 @@ export component MacSegmented inherits Rectangle {
                 color: current == 1 ? #09090B : (ta1.has-hover ? #FFFFFF : Mac.label-sec);
                 animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 vertical-alignment: center;
+                overflow: elide;
             }
             if root.b-badge != "" : Rectangle {
                 height: 15px;
@@ -461,6 +464,7 @@ export component MacSegmented inherits Rectangle {
             animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             horizontal-alignment: center;
             vertical-alignment: center;
+            overflow: elide;
         }
     }
 
@@ -487,6 +491,7 @@ export component MacSegmented inherits Rectangle {
                 color: current == 3 ? #09090B : (ta3.has-hover ? #FFFFFF : Mac.label-sec);
                 animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 vertical-alignment: center;
+                overflow: elide;
             }
             if root.d-badge != "" : Rectangle {
                 height: 15px;

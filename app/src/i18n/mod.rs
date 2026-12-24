@@ -1,0 +1,657 @@
+//! Zero-dependency built-in i18n catalog for 29 major languages.
+//! Every string lives in `langs/<code>.json`, embedded at compile time with
+//! English fallback so lookups never panic.
+
+pub mod flags;
+
+use crate::{FloatingBarWindow, MainWindow, Tr};
+use slint::ComponentHandle;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
+
+pub struct LanguageMeta {
+    pub code: &'static str,
+    pub english_name: &'static str,
+    pub native_name: &'static str,
+    pub flag_emoji: &'static str,
+    pub search_aliases: &'static str,
+    raw_json: &'static str,
+}
+
+pub const LANGUAGES: &[LanguageMeta] = &[
+    LanguageMeta {
+        code: "en",
+        english_name: "English",
+        native_name: "English",
+        flag_emoji: "\u{1F1FA}\u{1F1F8}",
+        search_aliases: "en us uk united states america britain eng",
+        raw_json: include_str!("langs/en.json"),
+    },
+    LanguageMeta {
+        code: "zh-CN",
+        english_name: "Chinese (Simplified)",
+        native_name: "简体中文",
+        flag_emoji: "\u{1F1E8}\u{1F1F3}",
+        search_aliases: "zh cn chinese simplified mandarin china 简体 中文 汉语",
+        raw_json: include_str!("langs/zh-CN.json"),
+    },
+    LanguageMeta {
+        code: "zh-TW",
+        english_name: "Chinese (Traditional)",
+        native_name: "繁體中文",
+        flag_emoji: "\u{1F1F9}\u{1F1FC}",
+        search_aliases: "zh tw hk chinese traditional taiwan hong kong 繁體 繁体 中文",
+        raw_json: include_str!("langs/zh-TW.json"),
+    },
+    LanguageMeta {
+        code: "ru",
+        english_name: "Russian",
+        native_name: "Русский",
+        flag_emoji: "\u{1F1F7}\u{1F1FA}",
+        search_aliases: "ru russian russia русский россия",
+        raw_json: include_str!("langs/ru.json"),
+    },
+    LanguageMeta {
+        code: "de",
+        english_name: "German",
+        native_name: "Deutsch",
+        flag_emoji: "\u{1F1E9}\u{1F1EA}",
+        search_aliases: "de german germany deutsch deutschland austria",
+        raw_json: include_str!("langs/de.json"),
+    },
+    LanguageMeta {
+        code: "pl",
+        english_name: "Polish",
+        native_name: "Polski",
+        flag_emoji: "\u{1F1F5}\u{1F1F1}",
+        search_aliases: "pl polish poland polski polska",
+        raw_json: include_str!("langs/pl.json"),
+    },
+    LanguageMeta {
+        code: "es",
+        english_name: "Spanish",
+        native_name: "Español",
+        flag_emoji: "\u{1F1EA}\u{1F1F8}",
+        search_aliases: "es spanish spain espanol español mexico latam",
+        raw_json: include_str!("langs/es.json"),
+    },
+    LanguageMeta {
+        code: "fr",
+        english_name: "French",
+        native_name: "Français",
+        flag_emoji: "\u{1F1EB}\u{1F1F7}",
+        search_aliases: "fr french france francais français",
+        raw_json: include_str!("langs/fr.json"),
+    },
+    LanguageMeta {
+        code: "it",
+        english_name: "Italian",
+        native_name: "Italiano",
+        flag_emoji: "\u{1F1EE}\u{1F1F9}",
+        search_aliases: "it italian italy italiano italia",
+        raw_json: include_str!("langs/it.json"),
+    },
+    LanguageMeta {
+        code: "pt",
+        english_name: "Portuguese",
+        native_name: "Português",
+        flag_emoji: "\u{1F1E7}\u{1F1F7}",
+        search_aliases: "pt br portuguese brazil portugal portugues português brasil",
+        raw_json: include_str!("langs/pt.json"),
+    },
+    LanguageMeta {
+        code: "ja",
+        english_name: "Japanese",
+        native_name: "日本語",
+        flag_emoji: "\u{1F1EF}\u{1F1F5}",
+        search_aliases: "ja jp japanese japan nihongo 日本語",
+        raw_json: include_str!("langs/ja.json"),
+    },
+    LanguageMeta {
+        code: "ko",
+        english_name: "Korean",
+        native_name: "한국어",
+        flag_emoji: "\u{1F1F0}\u{1F1F7}",
+        search_aliases: "ko kr korean korea hangul 한국어",
+        raw_json: include_str!("langs/ko.json"),
+    },
+    LanguageMeta {
+        code: "nl",
+        english_name: "Dutch",
+        native_name: "Nederlands",
+        flag_emoji: "\u{1F1F3}\u{1F1F1}",
+        search_aliases: "nl dutch netherlands holland nederlands",
+        raw_json: include_str!("langs/nl.json"),
+    },
+    LanguageMeta {
+        code: "uk",
+        english_name: "Ukrainian",
+        native_name: "Українська",
+        flag_emoji: "\u{1F1FA}\u{1F1E6}",
+        search_aliases: "uk ua ukrainian ukraine українська",
+        raw_json: include_str!("langs/uk.json"),
+    },
+    LanguageMeta {
+        code: "cs",
+        english_name: "Czech",
+        native_name: "Čeština",
+        flag_emoji: "\u{1F1E8}\u{1F1FF}",
+        search_aliases: "cs cz czech czechia cestina čeština",
+        raw_json: include_str!("langs/cs.json"),
+    },
+    LanguageMeta {
+        code: "bg",
+        english_name: "Bulgarian",
+        native_name: "Български",
+        flag_emoji: "\u{1F1E7}\u{1F1EC}",
+        search_aliases: "bg bulgarian bulgaria български",
+        raw_json: include_str!("langs/bg.json"),
+    },
+    LanguageMeta {
+        code: "hu",
+        english_name: "Hungarian",
+        native_name: "Magyar",
+        flag_emoji: "\u{1F1ED}\u{1F1FA}",
+        search_aliases: "hu hungarian hungary magyar",
+        raw_json: include_str!("langs/hu.json"),
+    },
+    LanguageMeta {
+        code: "el",
+        english_name: "Greek",
+        native_name: "Ελληνικά",
+        flag_emoji: "\u{1F1EC}\u{1F1F7}",
+        search_aliases: "el gr greek greece ελληνικά",
+        raw_json: include_str!("langs/el.json"),
+    },
+    LanguageMeta {
+        code: "ro",
+        english_name: "Romanian",
+        native_name: "Română",
+        flag_emoji: "\u{1F1F7}\u{1F1F4}",
+        search_aliases: "ro romanian romania romana română",
+        raw_json: include_str!("langs/ro.json"),
+    },
+    LanguageMeta {
+        code: "sv",
+        english_name: "Swedish",
+        native_name: "Svenska",
+        flag_emoji: "\u{1F1F8}\u{1F1EA}",
+        search_aliases: "sv se swedish sweden svenska",
+        raw_json: include_str!("langs/sv.json"),
+    },
+    LanguageMeta {
+        code: "da",
+        english_name: "Danish",
+        native_name: "Dansk",
+        flag_emoji: "\u{1F1E9}\u{1F1F0}",
+        search_aliases: "da dk danish denmark dansk",
+        raw_json: include_str!("langs/da.json"),
+    },
+    LanguageMeta {
+        code: "no",
+        english_name: "Norwegian",
+        native_name: "Norsk",
+        flag_emoji: "\u{1F1F3}\u{1F1F4}",
+        search_aliases: "no nb norwegian norway norsk",
+        raw_json: include_str!("langs/no.json"),
+    },
+    LanguageMeta {
+        code: "fi",
+        english_name: "Finnish",
+        native_name: "Suomi",
+        flag_emoji: "\u{1F1EB}\u{1F1EE}",
+        search_aliases: "fi finnish finland suomi",
+        raw_json: include_str!("langs/fi.json"),
+    },
+    LanguageMeta {
+        code: "tr",
+        english_name: "Turkish",
+        native_name: "Türkçe",
+        flag_emoji: "\u{1F1F9}\u{1F1F7}",
+        search_aliases: "tr turkish turkey turkce türkçe",
+        raw_json: include_str!("langs/tr.json"),
+    },
+    LanguageMeta {
+        code: "ar",
+        english_name: "Arabic",
+        native_name: "العربية",
+        flag_emoji: "\u{1F1F8}\u{1F1E6}",
+        search_aliases: "ar sa arabic saudi arabia العربية",
+        raw_json: include_str!("langs/ar.json"),
+    },
+    LanguageMeta {
+        code: "hi",
+        english_name: "Hindi",
+        native_name: "हिन्दी",
+        flag_emoji: "\u{1F1EE}\u{1F1F3}",
+        search_aliases: "hi in hindi india हिन्दी",
+        raw_json: include_str!("langs/hi.json"),
+    },
+    LanguageMeta {
+        code: "vi",
+        english_name: "Vietnamese",
+        native_name: "Tiếng Việt",
+        flag_emoji: "\u{1F1FB}\u{1F1F3}",
+        search_aliases: "vi vn vietnamese vietnam tieng viet tiếng việt",
+        raw_json: include_str!("langs/vi.json"),
+    },
+    LanguageMeta {
+        code: "th",
+        english_name: "Thai",
+        native_name: "ไทย",
+        flag_emoji: "\u{1F1F9}\u{1F1ED}",
+        search_aliases: "th thai thailand ไทย",
+        raw_json: include_str!("langs/th.json"),
+    },
+    LanguageMeta {
+        code: "id",
+        english_name: "Indonesian",
+        native_name: "Bahasa Indonesia",
+        flag_emoji: "\u{1F1EE}\u{1F1E9}",
+        search_aliases: "id indonesian indonesia bahasa",
+        raw_json: include_str!("langs/id.json"),
+    },
+];
+
+static ACTIVE_IDX: AtomicUsize = AtomicUsize::new(0);
+static TABLES: [OnceLock<HashMap<String, String>>; 29] = [const { OnceLock::new() }; 29];
+
+fn table_at(idx: usize) -> &'static HashMap<String, String> {
+    let i = idx.min(LANGUAGES.len() - 1);
+    TABLES[i].get_or_init(|| {
+        serde_json::from_str::<HashMap<String, String>>(LANGUAGES[i].raw_json)
+            .expect("embedded i18n JSON must be valid")
+    })
+}
+
+pub fn set_language(code: &str) -> &'static LanguageMeta {
+    let idx = LANGUAGES
+        .iter()
+        .position(|l| l.code.eq_ignore_ascii_case(code.trim()))
+        .unwrap_or(0);
+    ACTIVE_IDX.store(idx, Ordering::Relaxed);
+    &LANGUAGES[idx]
+}
+
+pub fn current_code() -> &'static str {
+    current_meta().code
+}
+
+pub fn current_meta() -> &'static LanguageMeta {
+    let idx = ACTIVE_IDX.load(Ordering::Relaxed).min(LANGUAGES.len() - 1);
+    &LANGUAGES[idx]
+}
+
+pub fn t(key: &str) -> &'static str {
+    let idx = ACTIVE_IDX.load(Ordering::Relaxed).min(LANGUAGES.len() - 1);
+    if let Some(val) = table_at(idx).get(key) {
+        return val.as_str();
+    }
+    if let Some(val) = table_at(0).get(key) {
+        return val.as_str();
+    }
+    debug_assert!(false, "missing i18n key: {key}");
+    ""
+}
+
+pub fn tf(key: &str, args: &[&str]) -> String {
+    let mut out = t(key).to_string();
+    for (i, arg) in args.iter().enumerate() {
+        let token = format!("{{{i}}}");
+        out = out.replace(&token, arg);
+    }
+    out
+}
+
+pub fn filter_languages(query: &str) -> Vec<&'static LanguageMeta> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return LANGUAGES.iter().collect();
+    }
+    let mut prefix_hits = Vec::new();
+    let mut sub_hits = Vec::new();
+    for lang in LANGUAGES {
+        let en = lang.english_name.to_lowercase();
+        let nat = lang.native_name.to_lowercase();
+        let code = lang.code.to_lowercase();
+        let aliases = lang.search_aliases.to_lowercase();
+        let is_prefix = en.starts_with(&q) || nat.starts_with(&q) || code.starts_with(&q);
+        let is_match = is_prefix
+            || en.contains(&q)
+            || nat.contains(&q)
+            || code.contains(&q)
+            || aliases.contains(&q)
+            || lang.flag_emoji.contains(query.trim());
+        if is_prefix {
+            prefix_hits.push(lang);
+        } else if is_match {
+            sub_hits.push(lang);
+        }
+    }
+    prefix_hits.extend(sub_hits);
+    prefix_hits
+}
+
+pub fn font_for_code(code: &str) -> &'static str {
+    match code {
+        "zh-CN" => "Microsoft YaHei UI",
+        "zh-TW" => "Microsoft JhengHei UI",
+        "ja" => "Yu Gothic UI",
+        "ko" => "Malgun Gothic",
+        "hi" => "Nirmala UI",
+        "th" => "Leelawadee UI",
+        _ => "Segoe UI",
+    }
+}
+
+pub fn apply_to_main(ui: &MainWindow) {
+    let tr = ui.global::<Tr>();
+    tr.set_font_family(font_for_code(current_code()).into());
+    tr.set_app_title(t("app_title").into());
+    tr.set_nav_clicker(t("nav_clicker").into());
+    tr.set_nav_macro(t("nav_macro").into());
+    tr.set_nav_trigger(t("nav_trigger").into());
+    tr.set_nav_settings(t("nav_settings").into());
+
+    tr.set_start(t("common_start").into());
+    tr.set_stop(t("common_stop").into());
+    tr.set_clear(t("common_clear").into());
+    tr.set_confirm(t("common_confirm").into());
+    tr.set_save(t("common_save").into());
+    tr.set_open(t("common_open").into());
+    tr.set_export(t("common_export").into());
+    tr.set_import(t("common_import").into());
+    tr.set_refresh(t("common_refresh").into());
+    tr.set_copy(t("common_copy").into());
+    tr.set_done(t("common_done").into());
+    tr.set_more(t("common_more").into());
+    tr.set_less(t("common_less").into());
+    tr.set_pick_spot(t("common_pick_spot").into());
+    tr.set_left(t("common_left").into());
+    tr.set_right(t("common_right").into());
+    tr.set_middle(t("common_middle").into());
+    tr.set_off(t("common_off").into());
+    tr.set_ms(t("common_ms").into());
+    tr.set_sec_short(t("common_s").into());
+    tr.set_sec(t("common_sec").into());
+    tr.set_press_key(t("common_press_key").into());
+    tr.set_press_key_dots(t("common_press_key_dots").into());
+    tr.set_got_it(t("common_got_it").into());
+    tr.set_simple(t("common_simple").into());
+    tr.set_advanced(t("common_advanced").into());
+    tr.set_hide_advanced(t("common_hide_advanced").into());
+    tr.set_click(t("common_click").into());
+    tr.set_clicks(t("common_clicks").into());
+    tr.set_play(t("common_play").into());
+    tr.set_rec(t("common_rec").into());
+    tr.set_speed(t("common_speed").into());
+    tr.set_status(t("common_status").into());
+    tr.set_discard(t("common_discard").into());
+
+    tr.set_clicker_subtab_clicker(t("clicker_subtab_clicker").into());
+    tr.set_clicker_subtab_options(t("clicker_subtab_options").into());
+    tr.set_clicker_speed(t("clicker_speed").into());
+    tr.set_clicker_cps_unit(t("clicker_cps_unit").into());
+    tr.set_clicker_ms_apart(t("clicker_ms_apart").into());
+    tr.set_clicker_quick_speeds(t("clicker_quick_speeds").into());
+    tr.set_clicker_bench_title(t("clicker_bench_title").into());
+    tr.set_clicker_bench_desc(t("clicker_bench_desc").into());
+    tr.set_clicker_mouse_section(t("clicker_mouse_section").into());
+    tr.set_clicker_mouse_button(t("clicker_mouse_button").into());
+    tr.set_clicker_click_type(t("clicker_click_type").into());
+    tr.set_clicker_single(t("clicker_single").into());
+    tr.set_clicker_double(t("clicker_double").into());
+    tr.set_clicker_hold(t("clicker_hold").into());
+    tr.set_clicker_where_to_click(t("clicker_where_to_click").into());
+    tr.set_clicker_my_mouse(t("clicker_my_mouse").into());
+    tr.set_clicker_one_spot(t("clicker_one_spot").into());
+    tr.set_clicker_multi_spot(t("clicker_multi_spot").into());
+    tr.set_clicker_screen_spot(t("clicker_screen_spot").into());
+    tr.set_clicker_add_spot(t("clicker_add_spot").into());
+    tr.set_clicker_stop_trigger_section(t("clicker_stop_trigger_section").into());
+    tr.set_clicker_stop_after(t("clicker_stop_after").into());
+    tr.set_clicker_never(t("clicker_never").into());
+    tr.set_clicker_count(t("clicker_count").into());
+    tr.set_clicker_timer(t("clicker_timer").into());
+    tr.set_clicker_hotkey_style(t("clicker_hotkey_style").into());
+    tr.set_clicker_on_off(t("clicker_on_off").into());
+    tr.set_clicker_hold_key(t("clicker_hold_key").into());
+    tr.set_clicker_burst(t("clicker_burst").into());
+    tr.set_clicker_start_delay(t("clicker_start_delay").into());
+    tr.set_clicker_speed_cap(t("clicker_speed_cap").into());
+    tr.set_clicker_natural_pace(t("clicker_natural_pace").into());
+
+    tr.set_macro_subtab_steps(t("macro_subtab_steps").into());
+    tr.set_macro_subtab_speed(t("macro_subtab_speed").into());
+    tr.set_macro_subtab_saved(t("macro_subtab_saved").into());
+    tr.set_macro_add_click(t("macro_add_click").into());
+    tr.set_macro_add_key(t("macro_add_key").into());
+    tr.set_macro_press_a_key(t("macro_press_a_key").into());
+    tr.set_macro_add_wait(t("macro_add_wait").into());
+    tr.set_macro_add_text(t("macro_add_text").into());
+    tr.set_macro_empty_sub(t("macro_empty_sub").into());
+    tr.set_macro_edit_hint(t("macro_edit_hint").into());
+    tr.set_macro_insp_wait(t("macro_insp_wait").into());
+    tr.set_macro_insp_max(t("macro_insp_max").into());
+    tr.set_macro_insp_key(t("macro_insp_key").into());
+    tr.set_macro_insp_text_placeholder(t("macro_insp_text_placeholder").into());
+    tr.set_macro_insp_name_placeholder(t("macro_insp_name_placeholder").into());
+    tr.set_macro_insp_hold_down(t("macro_insp_hold_down").into());
+    tr.set_macro_insp_wait_after(t("macro_insp_wait_after").into());
+    tr.set_macro_insp_times(t("macro_insp_times").into());
+    tr.set_macro_repeat_speed_section(t("macro_repeat_speed_section").into());
+    tr.set_macro_repeat(t("macro_repeat").into());
+    tr.set_macro_until_stop(t("macro_until_stop").into());
+    tr.set_macro_seconds(t("macro_seconds").into());
+    tr.set_macro_stop_with(t("macro_stop_with").into());
+    tr.set_macro_playback_speed(t("macro_playback_speed").into());
+    tr.set_macro_natural_timing(t("macro_natural_timing").into());
+    tr.set_macro_pauses_section(t("macro_pauses_section").into());
+    tr.set_macro_step_pause(t("macro_step_pause").into());
+    tr.set_macro_key_press(t("macro_key_press").into());
+    tr.set_macro_loop_pause(t("macro_loop_pause").into());
+    tr.set_macro_safety_pause(t("macro_safety_pause").into());
+    tr.set_macro_quick_pause(t("macro_quick_pause").into());
+    tr.set_macro_run_preview(t("macro_run_preview").into());
+    tr.set_macro_legend_action(t("macro_legend_action").into());
+    tr.set_macro_legend_between(t("macro_legend_between").into());
+    tr.set_macro_legend_before_repeat(t("macro_legend_before_repeat").into());
+    tr.set_macro_freeze_warn(t("macro_freeze_warn").into());
+    tr.set_macro_current_macro(t("macro_current_macro").into());
+    tr.set_macro_save_this(t("macro_save_this").into());
+    tr.set_macro_unsaved_edits(t("macro_unsaved_edits").into());
+    tr.set_macro_saved(t("macro_saved").into());
+    tr.set_macro_name_copy_placeholder(t("macro_name_copy_placeholder").into());
+    tr.set_macro_name_placeholder(t("macro_name_placeholder").into());
+    tr.set_macro_save_as_new(t("macro_save_as_new").into());
+    tr.set_macro_saved_macros(t("macro_saved_macros").into());
+    tr.set_macro_new_macro(t("macro_new_macro").into());
+    tr.set_macro_no_saved(t("macro_no_saved").into());
+
+    tr.set_trigger_desc(t("trigger_desc").into());
+    tr.set_trigger_capture(t("trigger_capture").into());
+    tr.set_trigger_recapture(t("trigger_recapture").into());
+    tr.set_trigger_match(t("trigger_match").into());
+    tr.set_trigger_exact(t("trigger_exact").into());
+    tr.set_trigger_close(t("trigger_close").into());
+    tr.set_trigger_loose(t("trigger_loose").into());
+    tr.set_trigger_search(t("trigger_search").into());
+    tr.set_trigger_full_screen(t("trigger_full_screen").into());
+    tr.set_trigger_area(t("trigger_area").into());
+    tr.set_trigger_search_area(t("trigger_search_area").into());
+    tr.set_trigger_pick_area(t("trigger_pick_area").into());
+    tr.set_trigger_when_matched(t("trigger_when_matched").into());
+    tr.set_trigger_run_macro(t("trigger_run_macro").into());
+    tr.set_trigger_macro_to_run(t("trigger_macro_to_run").into());
+    tr.set_trigger_current_macro(t("trigger_current_macro").into());
+    tr.set_trigger_browse_json(t("trigger_browse_json").into());
+    tr.set_trigger_after_match(t("trigger_after_match").into());
+    tr.set_trigger_keep_watching(t("trigger_keep_watching").into());
+    tr.set_trigger_cooldown(t("trigger_cooldown").into());
+    tr.set_trigger_hotkey(t("trigger_hotkey").into());
+    tr.set_trigger_notice(t("trigger_notice").into());
+
+    tr.set_settings_subtab_general(t("settings_subtab_general").into());
+    tr.set_settings_subtab_hotkeys(t("settings_subtab_hotkeys").into());
+    tr.set_settings_subtab_updates(t("settings_subtab_updates").into());
+    tr.set_settings_language_section(t("settings_language_section").into());
+    tr.set_settings_app_language(t("settings_app_language").into());
+    tr.set_settings_search_languages(t("settings_search_languages").into());
+    tr.set_settings_no_languages(t("settings_no_languages").into());
+    tr.set_settings_floating_bar(t("settings_floating_bar").into());
+    tr.set_settings_show_floating_bar(t("settings_show_floating_bar").into());
+    tr.set_settings_safety(t("settings_safety").into());
+    tr.set_settings_corner_stop(t("settings_corner_stop").into());
+    tr.set_settings_target_window(t("settings_target_window").into());
+    tr.set_settings_any_window(t("settings_any_window").into());
+    tr.set_settings_run_background(t("settings_run_background").into());
+    tr.set_settings_window(t("settings_window").into());
+    tr.set_settings_keep_running(t("settings_keep_running").into());
+    tr.set_settings_start_menu(t("settings_start_menu").into());
+    tr.set_settings_feel(t("settings_feel").into());
+    tr.set_settings_effects(t("settings_effects").into());
+    tr.set_settings_sounds(t("settings_sounds").into());
+    tr.set_settings_shortcuts(t("settings_shortcuts").into());
+    tr.set_settings_hk_clicker(t("settings_hk_clicker").into());
+    tr.set_settings_hk_record(t("settings_hk_record").into());
+    tr.set_settings_hk_play(t("settings_hk_play").into());
+    tr.set_settings_hk_trigger(t("settings_hk_trigger").into());
+    tr.set_settings_hk_stop(t("settings_hk_stop").into());
+    tr.set_settings_one_key_title(t("settings_one_key_title").into());
+    tr.set_settings_one_key_desc(t("settings_one_key_desc").into());
+    tr.set_settings_one_key_hint(t("settings_one_key_hint").into());
+    tr.set_settings_whats_new(t("settings_whats_new").into());
+    tr.set_settings_github_source(t("settings_github_source").into());
+    tr.set_settings_update_notifications(t("settings_update_notifications").into());
+    tr.set_settings_show_whats_new_after(t("settings_show_whats_new_after").into());
+
+    tr.set_hud_bar_title(t("hud_bar_title").into());
+    let clicks_raw = t("common_clicks");
+    let mut chars = clicks_raw.chars();
+    let hud_clicks = match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    };
+    tr.set_hud_clicks_label(hud_clicks.into());
+    tr.set_hud_preview_metrics(t("hud_preview_metrics").into());
+    tr.set_hud_preview_clicks(t("hud_preview_clicks").into());
+}
+
+pub fn apply_to_hud(hud: &FloatingBarWindow) {
+    let tr = hud.global::<Tr>();
+    tr.set_font_family(font_for_code(current_code()).into());
+    tr.set_stop(t("common_stop").into());
+    tr.set_click(t("common_click").into());
+    tr.set_play(t("common_play").into());
+    tr.set_rec(t("common_rec").into());
+    tr.set_open(t("common_open").into());
+    tr.set_hud_bar_title(t("hud_bar_title").into());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn extract_placeholders(s: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let bytes = s.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'{' {
+                if let Some(rel) = bytes[i + 1..].iter().position(|&b| b == b'}') {
+                    let inner = &s[i + 1..i + 1 + rel];
+                    if !inner.is_empty() && inner.bytes().all(|b| b.is_ascii_digit()) {
+                        out.push(format!("{{{inner}}}"));
+                    }
+                    i += rel + 2;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    #[test]
+    fn all_29_languages_match_english_keys_and_placeholders() {
+        assert_eq!(LANGUAGES.len(), 29);
+        assert_eq!(TABLES.len(), LANGUAGES.len());
+        let en = table_at(0);
+        assert!(!en.is_empty());
+        for (idx, lang) in LANGUAGES.iter().enumerate() {
+            let tbl = table_at(idx);
+            let mut missing = Vec::new();
+            let mut extra = Vec::new();
+            for k in en.keys() {
+                if !tbl.contains_key(k) {
+                    missing.push(k.as_str());
+                }
+            }
+            for k in tbl.keys() {
+                if !en.contains_key(k) {
+                    extra.push(k.as_str());
+                }
+            }
+            assert!(
+                missing.is_empty() && extra.is_empty(),
+                "language {} key mismatch: missing={missing:?} extra={extra:?}",
+                lang.code
+            );
+            for (k, en_val) in en {
+                let val = tbl.get(k).unwrap();
+                assert!(
+                    !val.trim().is_empty(),
+                    "language {} key {k} is empty",
+                    lang.code
+                );
+                let ep = extract_placeholders(en_val);
+                let vp = extract_placeholders(val);
+                assert_eq!(
+                    ep, vp,
+                    "language {} key {k} placeholder mismatch: expected {ep:?}, got {vp:?}",
+                    lang.code
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn filter_languages_supports_english_native_code_alias_and_flag() {
+        assert_eq!(filter_languages("").len(), 29);
+        assert_eq!(filter_languages("ger").first().map(|l| l.code), Some("de"));
+        assert_eq!(
+            filter_languages("deutsch").first().map(|l| l.code),
+            Some("de")
+        );
+        assert_eq!(filter_languages("中文").len(), 2);
+        assert_eq!(
+            filter_languages("рус").first().map(|l| l.code),
+            Some("ru")
+        );
+        assert_eq!(
+            filter_languages("pt").first().map(|l| l.code),
+            Some("pt")
+        );
+        assert_eq!(
+            filter_languages("\u{1F1F5}\u{1F1F1}")
+                .first()
+                .map(|l| l.code),
+            Some("pl")
+        );
+        assert!(filter_languages("zzzz-nonexistent").is_empty());
+    }
+
+    #[test]
+    fn all_29_flags_render_valid_rgba() {
+        for lang in LANGUAGES {
+            let rgba = flags::flag_rgba(lang.code);
+            assert_eq!(rgba.len(), 40 * 28 * 4, "bad buffer size for {}", lang.code);
+            let center = (14 * 40 + 20) * 4;
+            assert_eq!(rgba[center + 3], 255, "center alpha missing for {}", lang.code);
+            assert_eq!(rgba[3], 0, "rounded corner should be transparent for {}", lang.code);
+        }
+    }
+}

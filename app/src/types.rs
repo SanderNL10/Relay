@@ -364,9 +364,15 @@ impl ColorConfig {
     }
 }
 
+fn default_language() -> String {
+    "en".to_string()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SafetyConfig {
+    #[serde(default = "default_language")]
+    pub language: String,
     pub minimize_to_tray: bool,
     pub corner_flick_failsafe: bool,
     pub background_window_mode: bool,
@@ -386,6 +392,7 @@ pub struct SafetyConfig {
 impl Default for SafetyConfig {
     fn default() -> Self {
         Self {
+            language: default_language(),
             minimize_to_tray: false,
             corner_flick_failsafe: true,
             background_window_mode: false,

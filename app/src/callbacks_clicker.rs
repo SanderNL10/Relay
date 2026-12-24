@@ -352,14 +352,14 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                         show_toast(
                             &u,
                             &mut st.borrow_mut(),
-                            format!("Hold {hk_str} to click (switch to Toggle to use Start)"),
+                            i18n::tf("clicker_toast_hold", &[&hk_str]),
                         );
                     }
                     return;
                 }
                 if target_mode == 2 && mp_empty {
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), "Add at least 1 Multi point first");
+                        show_toast(&u, &mut st.borrow_mut(), i18n::t("clicker_toast_multi"));
                     }
                     return;
                 }
@@ -368,7 +368,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                         show_toast(
                             &u,
                             &mut st.borrow_mut(),
-                            "Pick a Target window in Settings first",
+                            i18n::t("clicker_toast_bg_window"),
                         );
                     }
                     return;
@@ -378,7 +378,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                         show_toast(
                             &u,
                             &mut st.borrow_mut(),
-                            format!("Move cursor to target — starting in 2s (or press {hk_str})"),
+                            i18n::tf("clicker_toast_grace", &[&hk_str]),
                         );
                     }
                 }

@@ -31,6 +31,7 @@ export struct TimelineSegItem {
 
 export struct ChangelogItem {
     kind: int, // 0 = section header, 1 = New, 2 = Improved, 3 = Fixed
+    section-kind: int, // 1 = New, 2 = Improved, 3 = Fixed
     label: string,
     detail: string,
 }

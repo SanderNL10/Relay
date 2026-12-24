@@ -2,6 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import {
     StepRow, MultiPointItem, SavedMacroItem, WindowItem, TimelineSegItem, ChangelogItem, Mac, Fx
 } from "theme.slint";
+import { LanguageItem, Tr } from "i18n.slint";
 import {
     SectionLabel, ChangelogRow, KbdCap, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented
 } from "widgets.slint";
@@ -12,12 +13,12 @@ import { MacroTab } from "macro_tab.slint";
 import { ColorTab } from "color_tab.slint";
 import { SettingsTab } from "settings_tab.slint";
 export {
-    StepRow, MultiPointItem, SavedMacroItem, WindowItem, TimelineSegItem, ChangelogItem, Fx, FloatingBarWindow
+    StepRow, MultiPointItem, SavedMacroItem, WindowItem, TimelineSegItem, ChangelogItem, LanguageItem, Tr, Fx, FloatingBarWindow
 }
 
 export component MainWindow inherits Window {
     title: "Relay";
-    default-font-family: "Segoe UI";
+    default-font-family: Tr.font-family;
     icon: @image-url("../assets/relay_icon.png");
     no-frame: true;
     width: 760px;
@@ -42,6 +43,7 @@ export component MainWindow inherits Window {
     in-out property <int> cps-preset: 10;
     in-out property <string> speed-cap-text: "";
     in-out property <bool> bench-running: false;
+    in-out property <string> bench-apply-label: "";
     in-out property <string> bench-btn-label: "Run test";
     in-out property <string> bench-status-text: "Find your fastest smooth clicks/s";
     in-out property <int> bench-rec-cps: 0;
@@ -108,6 +110,9 @@ export component MainWindow inherits Window {
     in-out property <bool> macro-edited: false;
     in-out property <bool> macro-is-saved: false;
     in-out property <int> macro-pending-load: -2;
+    in-out property <string> macro-empty-title: "Press F7 to record";
+    in-out property <string> macro-update-btn-label: "Update";
+    in-out property <string> insp-hold-auto-label: "Auto (25)";
     in-out property <string> macro-saved-name: "";
     in-out property <bool> macro-recording: false;
     in-out property <bool> macro-playing: false;
@@ -141,6 +146,12 @@ export component MainWindow inherits Window {
     in-out property <bool> corner-failsafe: true;
     in-out property <string> target-window-title: "None (foreground)";
     in-out property <bool> target-window-set: false;
+    in-out property <string> current-lang-flag: "🇺🇸";
+    in-out property <image> current-lang-flag-icon;
+    in-out property <string> current-lang-name: "English";
+    in-out property <[LanguageItem]> filtered-languages: [];
+    in-out property <bool> lang-menu-open: false;
+    in-out property <string> lang-search-text: "";
     in-out property <bool> win-menu-open: false;
     in-out property <[WindowItem]> open-windows: [];
     in-out property <bool> bg-mode: false;
@@ -220,6 +231,7 @@ export component MainWindow inherits Window {
     in-out property <int> color-tol-preset: 1;
     in-out property <int> color-action: 0;
     in-out property <string> color-macro-label: "Current loaded macro";
+    in-out property <bool> color-macro-is-current: true;
     in-out property <bool> color-macro-menu-open: false;
     in-out property <[WindowItem]> color-macro-options: [];
     in-out property <int> color-button: 0;
@@ -270,6 +282,10 @@ export component MainWindow inherits Window {
     callback open-whats-new();
     callback close-whats-new();
     callback open-github-repo();
+    callback open-language-picker();
+    callback search-languages(string);
+    callback select-first-language();
+    callback select-language(string);
     callback update-action();
     callback tab-changed();
     callback normalize-inputs();
@@ -400,25 +416,25 @@ export component MainWindow inherits Window {
                 spacing: 4px;
 
                 SidebarItem {
-                    label: "Auto Clicker";
+                    label: Tr.nav-clicker;
                     icon-kind: 0;
                     active: root.active-tab == 0;
                     clicked => { root.active-tab = 0; root.tab-changed(); }
                 }
                 SidebarItem {
-                    label: "Macro";
+                    label: Tr.nav-macro;
                     icon-kind: 1;
                     active: root.active-tab == 1;
                     clicked => { root.active-tab = 1; root.tab-changed(); }
                 }
                 SidebarItem {
-                    label: "Trigger";
+                    label: Tr.nav-trigger;
                     icon-kind: 3;
                     active: root.active-tab == 2;
                     clicked => { root.active-tab = 2; root.tab-changed(); }
                 }
                 SidebarItem {
-                    label: "Settings";
+                    label: Tr.nav-settings;
                     badge: (root.update-available && root.update-notify-enabled) ? "+1" : "";
                     badge-accent: root.update-available && root.update-notify-enabled;
                     icon-kind: 2;
@@ -463,6 +479,7 @@ export component MainWindow inherits Window {
             if active-tab == 0 : ClickerTab {
                 width: parent.width;
                 height: parent.height;
+                bench-apply-label : root.bench-apply-label;
                 bench-btn-label : root.bench-btn-label;
                 bench-rec-cps : root.bench-rec-cps;
                 bench-running : root.bench-running;
@@ -523,6 +540,9 @@ export component MainWindow inherits Window {
                 width: parent.width;
                 height: parent.height;
                 active-preset-label : root.active-preset-label;
+                macro-empty-title : root.macro-empty-title;
+                macro-update-btn-label : root.macro-update-btn-label;
+                insp-hold-auto-label : root.insp-hold-auto-label;
                 capture-keys-active : root.capture-keys-active;
                 clear-macro-armed : root.clear-macro-armed;
                 hk-play : root.hk-play;
@@ -653,6 +673,12 @@ export component MainWindow inherits Window {
                 changelog-heading : root.changelog-heading;
                 changelog-items : root.changelog-items;
                 corner-failsafe : root.corner-failsafe;
+                current-lang-flag : root.current-lang-flag;
+                current-lang-flag-icon : root.current-lang-flag-icon;
+                current-lang-name : root.current-lang-name;
+                filtered-languages : root.filtered-languages;
+                lang-menu-open <=> root.lang-menu-open;
+                lang-search-text <=> root.lang-search-text;
                 hk-clicker : root.hk-clicker;
                 hk-color : root.hk-color;
                 hk-play : root.hk-play;
@@ -685,10 +711,14 @@ export component MainWindow inherits Window {
                 windows-app-registered : root.windows-app-registered;
                 clear-target-window() => { root.clear-target-window(); }
                 open-github-repo() => { root.open-github-repo(); }
+                open-language-picker() => { root.open-language-picker(); }
                 open-whats-new() => { root.open-whats-new(); }
                 open-window-picker() => { root.open-window-picker(); }
                 rebind-hotkey(a0) => { root.rebind-hotkey(a0); }
                 refresh-windows() => { root.refresh-windows(); }
+                search-languages(a0) => { root.search-languages(a0); }
+                select-first-language() => { root.select-first-language(); }
+                select-language(a0) => { root.select-language(a0); }
                 select-target-window(a0) => { root.select-target-window(a0); }
                 set-changelog-detail-mode(a0) => { root.set-changelog-detail-mode(a0); }
                 toggle-bg-mode() => { root.toggle-bg-mode(); }
@@ -751,7 +781,7 @@ export component MainWindow inherits Window {
                     Rectangle {
                         height: 28px;
                         border-radius: 6px;
-                        background: root.color-macro-label == "Current loaded macro" ? Mac.chip-active-bg : (cmcur-ta.has-hover ? #FFFFFF10 : transparent);
+                        background: root.color-macro-is-current ? Mac.chip-active-bg : (cmcur-ta.has-hover ? #FFFFFF10 : transparent);
                         cmcur-ta := TouchArea {
                             mouse-cursor: pointer;
                             clicked => {
@@ -763,10 +793,10 @@ export component MainWindow inherits Window {
                             padding-left: 8px;
                             padding-right: 8px;
                             Text {
-                                text: "Current loaded macro";
+                                text: Tr.trigger-current-macro;
                                 font-size: 13px;
-                                font-weight: root.color-macro-label == "Current loaded macro" ? 700 : 500;
-                                color: root.color-macro-label == "Current loaded macro" ? #FFFFFF : Mac.label;
+                                font-weight: root.color-macro-is-current ? 700 : 500;
+                                color: root.color-macro-is-current ? #FFFFFF : Mac.label;
                                 vertical-alignment: center;
                             }
                         }
@@ -814,7 +844,7 @@ export component MainWindow inherits Window {
                             padding-left: 8px;
                             padding-right: 8px;
                             Text {
-                                text: "Browse .json file...";
+                                text: Tr.trigger-browse-json;
                                 font-size: 13px;
                                 font-weight: 500;
                                 color: Mac.label-sec;
@@ -859,7 +889,7 @@ export component MainWindow inherits Window {
                     alignment: space-between;
                     HorizontalLayout {
                         spacing: 8px;
-                        Text { text: "What's new"; font-size: 17px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                        Text { text: Tr.settings-whats-new; font-size: 17px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
                         Rectangle {
                             width: wnv.preferred-width + 18px; height: 22px; y: (parent.height - self.height) / 2;
                             wnv := Text { text: root.whats-new-version; font-size: 12px; font-weight: 600; color: Mac.label-sec; }
@@ -870,8 +900,8 @@ export component MainWindow inherits Window {
 
                 MacSegmented {
                     height: 28px;
-                    a: "Simple";
-                    b: "Advanced";
+                    a: Tr.simple;
+                    b: Tr.advanced;
                     current: root.changelog-detail-mode;
                     select(i) => { root.set-changelog-detail-mode(i); }
                 }
@@ -890,7 +920,7 @@ export component MainWindow inherits Window {
                             spacing: 4px;
                             alignment: start;
 
-                            for item[idx] in root.changelog-items : ChangelogRow { kind: item.kind; label: item.label; detail: item.detail; first: idx == 0; }
+                            for item[idx] in root.changelog-items : ChangelogRow { kind: item.kind; section-kind: item.section-kind; label: item.label; detail: item.detail; first: idx == 0; }
                         }
                     }
                 }
@@ -903,7 +933,7 @@ export component MainWindow inherits Window {
                         height: 30px;
                         primary: true;
                         font-sz: 13px;
-                        text: "Got it";
+                        text: Tr.got-it;
                         clicked => { root.close-whats-new(); }
                     }
                 }

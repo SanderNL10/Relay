@@ -111,38 +111,38 @@ pub fn export_macro_to_path(path: &Path, doc: &MacroDoc) -> Result<(), String> {
 }
 
 pub fn import_macro_from_path(path: &Path) -> Result<MacroDoc, String> {
-    let meta = fs::metadata(path).map_err(|_| "Couldn't read that file.".to_string())?;
+    let meta = fs::metadata(path).map_err(|_| crate::i18n::t("storage_err_read").to_string())?;
     if meta.len() > MAX_IMPORT_BYTES {
-        return Err("Macro file is too large (max 2 MB).".to_string());
+        return Err(crate::i18n::t("storage_err_too_large").to_string());
     }
     let raw = fs::read_to_string(path)
-        .map_err(|_| "Couldn't read that file — pick a Relay macro .json file.".to_string())?;
+        .map_err(|_| crate::i18n::t("storage_err_pick_json").to_string())?;
     let val: serde_json::Value = serde_json::from_str(&raw)
-        .map_err(|_| "Couldn't read that file — pick a Relay macro .json file.".to_string())?;
+        .map_err(|_| crate::i18n::t("storage_err_pick_json").to_string())?;
     let obj = val
         .as_object()
-        .ok_or_else(|| "Couldn't read that file — pick a Relay macro .json file.".to_string())?;
+        .ok_or_else(|| crate::i18n::t("storage_err_pick_json").to_string())?;
     if !obj.get("steps").is_some_and(|s| s.is_array()) {
-        return Err("That file doesn't look like a Relay macro.".to_string());
+        return Err(crate::i18n::t("storage_err_not_macro").to_string());
     }
     if let Some(sv) = obj.get("schema_version") {
         let ver = sv
             .as_u64()
-            .ok_or_else(|| "Invalid macro schema version.".to_string())?;
+            .ok_or_else(|| crate::i18n::t("storage_err_bad_schema").to_string())?;
         if ver > MACRO_SCHEMA_VERSION as u64 {
-            return Err(
-                "This macro was made in a newer version of Relay — update Relay to import it."
-                    .to_string(),
-            );
+            return Err(crate::i18n::t("storage_err_newer").to_string());
         }
     }
     let mut doc = parse_macro_value(val)
-        .ok_or_else(|| "Couldn't read that file — pick a Relay macro .json file.".to_string())?;
+        .ok_or_else(|| crate::i18n::t("storage_err_pick_json").to_string())?;
     if doc.steps.is_empty() {
-        return Err("That macro has no steps.".to_string());
+        return Err(crate::i18n::t("storage_err_no_steps").to_string());
     }
     if doc.steps.len() > MAX_IMPORT_STEPS {
-        return Err(format!("Macro has too many steps (max {MAX_IMPORT_STEPS})."));
+        return Err(crate::i18n::tf(
+            "storage_err_too_many_steps",
+            &[&MAX_IMPORT_STEPS.to_string()],
+        ));
     }
 
     if doc.name.trim().is_empty() || doc.name.eq_ignore_ascii_case("untitled") {
