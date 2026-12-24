@@ -345,9 +345,34 @@ pub fn font_for_code(code: &str) -> &'static str {
     }
 }
 
+/// Visual size multiplier calibrated against Windows TTF/TTC cap-height metrics
+/// so every language matches Segoe UI's optical size.
+pub fn font_scale_for_code(code: &str) -> f32 {
+    match code {
+        "zh-CN" | "zh-TW" => 0.90,
+        "ko" => 0.91,
+        "ja" => 0.92,
+        "ar" | "hi" => 0.95,
+        "th" => 1.04,
+        _ => 1.00,
+    }
+}
+
+/// Fonts without a SemiBold (600) face snap 600 up to heavy 700 Bold; use 500
+/// on non-active UI labels so those scripts render cleanly at Regular weight.
+pub fn ui_weight_for_code(code: &str) -> i32 {
+    match code {
+        "zh-CN" | "zh-TW" | "ko" | "th" | "hi" => 500,
+        _ => 600,
+    }
+}
+
 pub fn apply_to_main(ui: &MainWindow) {
     let tr = ui.global::<Tr>();
-    tr.set_font_family(font_for_code(current_code()).into());
+    let code = current_code();
+    tr.set_font_family(font_for_code(code).into());
+    tr.set_font_scale(font_scale_for_code(code));
+    tr.set_weight_ui(ui_weight_for_code(code));
     tr.set_app_title(t("app_title").into());
     tr.set_nav_clicker(t("nav_clicker").into());
     tr.set_nav_macro(t("nav_macro").into());
@@ -540,7 +565,10 @@ pub fn apply_to_main(ui: &MainWindow) {
 
 pub fn apply_to_hud(hud: &FloatingBarWindow) {
     let tr = hud.global::<Tr>();
-    tr.set_font_family(font_for_code(current_code()).into());
+    let code = current_code();
+    tr.set_font_family(font_for_code(code).into());
+    tr.set_font_scale(font_scale_for_code(code));
+    tr.set_weight_ui(ui_weight_for_code(code));
     tr.set_stop(t("common_stop").into());
     tr.set_click(t("common_click").into());
     tr.set_play(t("common_play").into());
@@ -652,6 +680,24 @@ mod tests {
             let center = (14 * 40 + 20) * 4;
             assert_eq!(rgba[center + 3], 255, "center alpha missing for {}", lang.code);
             assert_eq!(rgba[3], 0, "rounded corner should be transparent for {}", lang.code);
+        }
+    }
+
+    #[test]
+    fn font_scale_and_weight_valid_for_all_29_languages() {
+        for lang in LANGUAGES {
+            let scale = font_scale_for_code(lang.code);
+            assert!(
+                (0.85..=1.10).contains(&scale),
+                "font scale out of range for {}: {scale}",
+                lang.code
+            );
+            let w = ui_weight_for_code(lang.code);
+            assert!(
+                w == 500 || w == 600,
+                "unexpected ui weight for {}: {w}",
+                lang.code
+            );
         }
     }
 }

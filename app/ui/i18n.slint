@@ -3,6 +3,7 @@ export struct LanguageItem {
     flag: string,
     flag-icon: image,
     font-family: string,
+    font-scale: float,
     name: string,
     english-name: string,
     active: bool,
@@ -10,6 +11,14 @@ export struct LanguageItem {
 
 export global Tr {
     in-out property <string> font-family: "Segoe UI";
+    in-out property <float> font-scale: 1.0;
+    in-out property <int> weight-ui: 600;
+    out property <length> fs-12: 12px * self.font-scale;
+    out property <length> fs-13: 13px * self.font-scale;
+    out property <length> fs-14: 14px * self.font-scale;
+    out property <length> fs-15: 15px * self.font-scale;
+    out property <length> fs-17: 17px * self.font-scale;
+    out property <length> fs-18: 18px * self.font-scale;
     // Navigation & App
     in-out property <string> app-title: "Relay";
     in-out property <string> nav-clicker: "Auto Clicker";

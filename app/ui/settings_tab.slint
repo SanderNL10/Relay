@@ -80,7 +80,7 @@ export component SettingsTab inherits VerticalLayout {
 
     HorizontalLayout {
         alignment: space-between;
-        Text { text: Tr.nav-settings; font-size: 18px; font-weight: 600; color: Mac.label; }
+        Text { text: Tr.nav-settings; font-size: Tr.fs-18; font-weight: Tr.weight-ui; color: Mac.label; }
     }
 
     // Sub-navigation: General | Hotkeys | Updates
@@ -128,7 +128,7 @@ export component SettingsTab inherits VerticalLayout {
                         padding-right: 14px;
                         spacing: 10px;
                         alignment: space-between;
-                        Text { text: Tr.settings-app-language; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                        Text { text: Tr.settings-app-language; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                         lang-box := Rectangle {
                             width: 280px;
                             height: 28px;
@@ -161,8 +161,8 @@ export component SettingsTab inherits VerticalLayout {
                                         horizontal-stretch: 1;
                                         text: root.current-lang-name;
                                         font-family: Tr.font-family;
-                                        font-size: 13px;
-                                        font-weight: 600;
+                                        font-size: Tr.fs-13;
+                                        font-weight: Tr.weight-ui;
                                         color: Mac.label;
                                         vertical-alignment: center;
                                         overflow: elide;
@@ -215,14 +215,14 @@ export component SettingsTab inherits VerticalLayout {
                             height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                             VerticalLayout {
                                 alignment: center;
-                                Text { text: Tr.settings-corner-stop; font-size: 14px; font-weight: 500; color: Mac.label; }
+                                Text { text: Tr.settings-corner-stop; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
                             }
                             MacSwitch { y: (parent.height - self.height) / 2; checked: root.corner-failsafe; toggled => { root.toggle-corner(); } }
                         }
                         MacDivider {}
                         HorizontalLayout {
                             height: 44px; padding-left: 14px; padding-right: 14px; spacing: 8px;
-                            Text { text: Tr.settings-target-window; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                            Text { text: Tr.settings-target-window; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                             twin := MacBtn { horizontal-stretch: 1; height: 26px; y: (parent.height - self.height) / 2; align-left: true; chevron: true; selected: root.win-menu-open; text: root.target-window-title; clicked => { root.open-window-picker(); } }
                             if root.target-window-set : MacBtn { min-width: 52px; height: 26px; compact: true; ghost: true; y: (parent.height - self.height) / 2; text: Tr.clear; clicked => { root.clear-target-window(); } }
                             MacBtn { min-width: 68px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: Tr.refresh; clicked => { root.refresh-windows(); } }
@@ -236,7 +236,7 @@ export component SettingsTab inherits VerticalLayout {
                                 padding-left: 14px; padding-right: 14px; alignment: space-between;
                                 VerticalLayout {
                                     alignment: center;
-                                    Text { text: Tr.settings-run-background; font-size: 14px; font-weight: 500; color: Mac.label; }
+                                    Text { text: Tr.settings-run-background; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
                                 }
                                 MacSwitch { y: (parent.height - self.height) / 2; checked: root.bg-mode; toggled => { root.toggle-bg-mode(); } }
                             }
@@ -254,7 +254,7 @@ export component SettingsTab inherits VerticalLayout {
                             height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                             VerticalLayout {
                                 alignment: center;
-                                Text { text: Tr.settings-keep-running; font-size: 14px; font-weight: 500; color: Mac.label; }
+                                Text { text: Tr.settings-keep-running; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
                             }
                             MacSwitch { y: (parent.height - self.height) / 2; checked: root.minimize-to-tray; toggled => { root.toggle-tray(); } }
                         }
@@ -263,7 +263,7 @@ export component SettingsTab inherits VerticalLayout {
                             height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                             VerticalLayout {
                                 alignment: center;
-                                Text { text: Tr.settings-start-menu; font-size: 14px; font-weight: 500; color: Mac.label; }
+                                Text { text: Tr.settings-start-menu; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
                             }
                             MacSwitch { y: (parent.height - self.height) / 2; checked: root.windows-app-registered; toggled => { root.toggle-windows-app(); } }
                         }
@@ -280,7 +280,7 @@ export component SettingsTab inherits VerticalLayout {
                             height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                             VerticalLayout {
                                 alignment: center;
-                                Text { text: Tr.settings-effects; font-size: 14px; font-weight: 500; color: Mac.label; }
+                                Text { text: Tr.settings-effects; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
                             }
                             MacSwitch { y: (parent.height - self.height) / 2; checked: Fx.on; toggled => { root.toggle-effects(); } }
                         }
@@ -289,7 +289,7 @@ export component SettingsTab inherits VerticalLayout {
                             height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                             VerticalLayout {
                                 alignment: center;
-                                Text { text: Tr.settings-sounds; font-size: 14px; font-weight: 500; color: Mac.label; }
+                                Text { text: Tr.settings-sounds; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
                             }
                             MacSwitch { y: (parent.height - self.height) / 2; checked: root.sounds-on; toggled => { root.toggle-sounds(); } }
                         }
@@ -316,31 +316,31 @@ export component SettingsTab inherits VerticalLayout {
                         VerticalLayout {
                             HorizontalLayout {
                                 height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                                Text { text: Tr.settings-hk-clicker; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                                Text { text: Tr.settings-hk-clicker; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                 MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 0 ? Tr.press-key : root.hk-clicker; selected: root.rebinding-slot == 0; clicked => { root.rebind-hotkey(0); } }
                             }
                             MacDivider {}
                             HorizontalLayout {
                                 height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                                Text { text: Tr.settings-hk-record; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                                Text { text: Tr.settings-hk-record; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                 MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 1 ? Tr.press-key : root.hk-record; selected: root.rebinding-slot == 1; clicked => { root.rebind-hotkey(1); } }
                             }
                             MacDivider {}
                             HorizontalLayout {
                                 height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                                Text { text: Tr.settings-hk-play; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                                Text { text: Tr.settings-hk-play; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                 MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 2 ? Tr.press-key : root.hk-play; selected: root.rebinding-slot == 2; clicked => { root.rebind-hotkey(2); } }
                             }
                             MacDivider {}
                             HorizontalLayout {
                                 height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                                Text { text: Tr.settings-hk-trigger; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                                Text { text: Tr.settings-hk-trigger; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                 MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 4 ? Tr.press-key : root.hk-color; selected: root.rebinding-slot == 4; clicked => { root.rebind-hotkey(4); } }
                             }
                             MacDivider {}
                             HorizontalLayout {
                                 height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
-                                Text { text: Tr.settings-hk-stop; font-size: 14px; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                                Text { text: Tr.settings-hk-stop; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                                 MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 3 ? Tr.press-key : root.hk-stop; selected: root.rebinding-slot == 3; clicked => { root.rebind-hotkey(3); } }
                             }
                         }
@@ -351,14 +351,14 @@ export component SettingsTab inherits VerticalLayout {
                     VerticalLayout {
                         padding: 12px;
                         spacing: 4px;
-                        Text { text: Tr.settings-one-key-title; font-size: 13px; font-weight: 600; color: Mac.label; }
+                        Text { text: Tr.settings-one-key-title; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label; }
                         Text {
                             text: Tr.settings-one-key-desc;
-                            font-size: 12px;
+                            font-size: Tr.fs-12;
                             color: Mac.label-sec;
                             wrap: word-wrap;
                         }
-                        Text { text: Tr.settings-one-key-hint; font-size: 12px; color: Mac.label-ter; }
+                        Text { text: Tr.settings-one-key-hint; font-size: Tr.fs-12; color: Mac.label-ter; }
                     }
                 }
             }
@@ -381,8 +381,8 @@ export component SettingsTab inherits VerticalLayout {
                     alignment: space-between;
                     VerticalLayout {
                         spacing: 2px;
-                        Text { text: "Relay " + root.app-version; font-size: 15px; font-weight: 600; color: Mac.label; }
-                        Text { text: root.update-status-text; font-size: 13px; font-weight: 500; color: Mac.label-sec; }
+                        Text { text: "Relay " + root.app-version; font-family: "Segoe UI"; font-size: 15px; font-weight: 600; color: Mac.label; }
+                        Text { text: root.update-status-text; font-size: Tr.fs-13; font-weight: 500; color: Mac.label-sec; }
                     }
                 }
 
@@ -443,7 +443,7 @@ export component SettingsTab inherits VerticalLayout {
 
                 HorizontalLayout {
                     alignment: space-between;
-                    Text { text: root.changelog-heading; font-size: 14px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                    Text { text: root.changelog-heading; font-size: Tr.fs-14; font-weight: Tr.weight-ui; color: Mac.label; vertical-alignment: center; }
                     MacSegmented {
                         width: 170px;
                         height: 24px;
@@ -482,7 +482,7 @@ export component SettingsTab inherits VerticalLayout {
                     height: 42px; padding-left: 14px; padding-right: 12px; alignment: space-between;
                     VerticalLayout {
                         alignment: center;
-                        Text { text: Tr.settings-update-notifications; font-size: 14px; font-weight: 600; color: Mac.label; }
+                        Text { text: Tr.settings-update-notifications; font-size: Tr.fs-14; font-weight: Tr.weight-ui; color: Mac.label; }
                     }
                     MacSwitch { y: (parent.height - self.height) / 2; checked: root.update-notify-enabled; toggled => { root.toggle-update-notify(); } }
                 }
@@ -491,7 +491,7 @@ export component SettingsTab inherits VerticalLayout {
                     height: 42px; padding-left: 14px; padding-right: 12px; alignment: space-between;
                     VerticalLayout {
                         alignment: center;
-                        Text { text: Tr.settings-show-whats-new-after; font-size: 14px; font-weight: 600; color: Mac.label; }
+                        Text { text: Tr.settings-show-whats-new-after; font-size: Tr.fs-14; font-weight: Tr.weight-ui; color: Mac.label; }
                     }
                     MacSwitch { y: (parent.height - self.height) / 2; checked: root.whats-new-after-update; toggled => { root.toggle-whats-new-after-update(); } }
                 }
@@ -558,7 +558,7 @@ export component SettingsTab inherits VerticalLayout {
                                     width: parent.width;
                                     height: parent.height;
                                     text: Tr.settings-search-languages;
-                                    font-size: 13px;
+                                    font-size: Tr.fs-13;
                                     font-weight: 400;
                                     color: Mac.label-ter;
                                     vertical-alignment: center;
@@ -569,7 +569,7 @@ export component SettingsTab inherits VerticalLayout {
                                     width: parent.width;
                                     height: parent.height;
                                     text <=> root.lang-search-text;
-                                    font-size: 13px;
+                                    font-size: Tr.fs-13;
                                     font-weight: 500;
                                     color: #FFFFFF;
                                     vertical-alignment: center;
@@ -604,6 +604,7 @@ export component SettingsTab inherits VerticalLayout {
                                 }
                                 Text {
                                     text: "×";
+                                    font-family: "Segoe UI";
                                     font-size: 13px;
                                     color: lclr-ta.has-hover ? #FFFFFF : Mac.label-sec;
                                     horizontal-alignment: center;
@@ -645,7 +646,7 @@ export component SettingsTab inherits VerticalLayout {
                         height: 44px;
                         Text {
                             text: Tr.settings-no-languages;
-                            font-size: 13px;
+                            font-size: Tr.fs-13;
                             color: Mac.label-ter;
                             horizontal-alignment: center;
                             vertical-alignment: center;
@@ -690,7 +691,7 @@ export component SettingsTab inherits VerticalLayout {
                                         Text {
                                             text: lang.name;
                                             font-family: lang.font-family;
-                                            font-size: 13px;
+                                            font-size: 13px * lang.font-scale;
                                             font-weight: lang.active ? 700 : 500;
                                             color: lang.active ? #FFFFFF : Mac.label;
                                             vertical-alignment: center;
@@ -699,6 +700,7 @@ export component SettingsTab inherits VerticalLayout {
                                         if lang.english-name != lang.name : Text {
                                             horizontal-stretch: 1;
                                             text: lang.english-name;
+                                            font-family: "Segoe UI";
                                             font-size: 12px;
                                             font-weight: 400;
                                             color: Mac.label-ter;
@@ -709,6 +711,7 @@ export component SettingsTab inherits VerticalLayout {
 
                                     if lang.active : Text {
                                         text: "✓";
+                                        font-family: "Segoe UI";
                                         font-size: 13px;
                                         font-weight: 700;
                                         color: #FFFFFF;
@@ -765,7 +768,7 @@ export component SettingsTab inherits VerticalLayout {
                                 padding-right: 8px;
                                 Text {
                                     text: Tr.settings-any-window;
-                                    font-size: 13px;
+                                    font-size: Tr.fs-13;
                                     font-weight: !root.target-window-set ? 700 : 500;
                                     color: !root.target-window-set ? #FFFFFF : Mac.label-sec;
                                     vertical-alignment: center;
@@ -789,7 +792,7 @@ export component SettingsTab inherits VerticalLayout {
                                 padding-right: 8px;
                                 Text {
                                     text: w.title;
-                                    font-size: 13px;
+                                    font-size: Tr.fs-13;
                                     font-weight: w.active ? 700 : 500;
                                     color: w.active ? #FFFFFF : Mac.label;
                                     vertical-alignment: center;

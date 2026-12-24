@@ -141,8 +141,8 @@ export component SidebarItem inherits Rectangle {
 
                 Text {
                     text: root.label;
-                    font-size: 13px;
-                    font-weight: active ? 700 : 600;
+                    font-size: Tr.fs-13;
+                    font-weight: active ? 700 : Tr.weight-ui;
                     color: active ? #FFFFFF : (ta.has-hover ? #D4D4DC : Mac.label-sec);
                     animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     vertical-alignment: center;
@@ -196,7 +196,7 @@ export component FloatingBarEditor inherits MacGroup {
             height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
             VerticalLayout {
                 alignment: center;
-                Text { text: Tr.settings-show-floating-bar; font-size: 14px; font-weight: 500; color: Mac.label; }
+                Text { text: Tr.settings-show-floating-bar; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
             }
             MacSwitch { y: (parent.height - self.height) / 2; checked: root.hud-enabled; toggled => { root.toggle-hud(); } }
         }
@@ -269,7 +269,7 @@ export component FloatingBarEditor inherits MacGroup {
                                     : root.show-clicks ? Tr.hud-preview-clicks
                                     : "20.0/s";
                                 font-family: "Cascadia Mono";
-                                font-size: 12px;
+                                font-size: Tr.fs-12;
                                 font-weight: 600;
                                 color: Mac.label;
                                 vertical-alignment: center;
@@ -282,7 +282,7 @@ export component FloatingBarEditor inherits MacGroup {
                                 background: #FFFFFF;
                                 HorizontalLayout {
                                     padding-left: 7px; padding-right: 6px; spacing: 5px;
-                                    Text { text: Tr.click; font-size: 12px; font-weight: 700; color: #09090B; vertical-alignment: center; }
+                                    Text { text: Tr.click; font-size: Tr.fs-12; font-weight: 700; color: #09090B; vertical-alignment: center; }
                                     KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-clicker; on-light: true; }
                                 }
                             }
@@ -296,7 +296,7 @@ export component FloatingBarEditor inherits MacGroup {
                                 border-color: #FFFFFF10;
                                 HorizontalLayout {
                                     padding-left: 7px; padding-right: 6px; spacing: 5px;
-                                    Text { text: Tr.play; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
+                                    Text { text: Tr.play; font-size: Tr.fs-12; font-weight: Tr.weight-ui; color: #FFFFFF; vertical-alignment: center; }
                                     KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-play; }
                                 }
                             }
@@ -311,7 +311,7 @@ export component FloatingBarEditor inherits MacGroup {
                                 HorizontalLayout {
                                     padding-left: 7px; padding-right: 6px; spacing: 5px;
                                     Rectangle { width: 7px; height: 7px; y: (parent.height - self.height) / 2; border-radius: 3.5px; background: Mac.red; }
-                                    Text { text: Tr.rec; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
+                                    Text { text: Tr.rec; font-size: Tr.fs-12; font-weight: Tr.weight-ui; color: #FFFFFF; vertical-alignment: center; }
                                     KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-record; }
                                 }
                             }
@@ -325,7 +325,7 @@ export component FloatingBarEditor inherits MacGroup {
                                 border-color: #FFFFFF10;
                                 HorizontalLayout {
                                     padding-left: 8px; padding-right: 8px;
-                                    Text { text: Tr.open; font-size: 12px; font-weight: 600; color: #FFFFFF; vertical-alignment: center; }
+                                    Text { text: Tr.open; font-size: Tr.fs-12; font-weight: Tr.weight-ui; color: #FFFFFF; vertical-alignment: center; }
                                 }
                             }
 

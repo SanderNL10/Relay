@@ -425,6 +425,7 @@
                 flag: l.flag_emoji.into(),
                 flag_icon: i18n::flags::flag_image(l.code),
                 font_family: i18n::font_for_code(l.code).into(),
+                font_scale: i18n::font_scale_for_code(l.code),
                 name: l.native_name.into(),
                 english_name: l.english_name.into(),
                 active: l.code == "en",
@@ -447,6 +448,7 @@
                 flag: l.flag_emoji.into(),
                 flag_icon: i18n::flags::flag_image(l.code),
                 font_family: i18n::font_for_code(l.code).into(),
+                font_scale: i18n::font_scale_for_code(l.code),
                 name: l.native_name.into(),
                 english_name: l.english_name.into(),
                 active: false,
@@ -471,7 +473,7 @@
         ui.set_lang_menu_open(false);
         ui.set_lang_search_text("".into());
 
-        // Verify live switching across all script families
+        // Verify live switching across all script families (Settings + Clicker)
         for (code, file) in [
             ("de", "lang_de.bmp"),
             ("zh-CN", "lang_zh_cn.bmp"),
@@ -497,6 +499,23 @@
                 save_rgb_bmp(&p.join(file), hw, hh, &buf);
             }
         }
+        ui.set_active_tab(0);
+        for (code, file) in [
+            ("en", "clicker_en.bmp"),
+            ("zh-CN", "clicker_zh_cn.bmp"),
+            ("de", "clicker_de.bmp"),
+        ] {
+            i18n::set_language(code);
+            i18n::apply_to_main(&ui);
+            sync_all(&ui, &eng, &st, true);
+            draw_into(&mut buf, hw as usize);
+            if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+                let p = std::path::PathBuf::from(&dir);
+                let _ = std::fs::create_dir_all(&p);
+                save_rgb_bmp(&p.join(file), hw, hh, &buf);
+            }
+        }
+        ui.set_active_tab(3);
         i18n::set_language("en");
         i18n::apply_to_main(&ui);
         sync_all(&ui, &eng, &st, true);

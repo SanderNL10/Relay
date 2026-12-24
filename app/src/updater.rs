@@ -101,31 +101,31 @@ pub fn current_version_changelog() -> ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
             entry(
-                ChangeKind::New,
-                "29 languages",
-                "Added a searchable language selector with country flags in Settings → General.",
+                ChangeKind::Improved,
+                "Uniform text sizing",
+                "Normalized font sizes and weights across all 29 languages so every script matches cleanly.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Full-app translation",
-                "Translated every tab, control, tooltip, tray menu, and toast into 29 major languages.",
+                "Faster builds",
+                "Kept the build cache between runs and switched to parallel ThinLTO for faster rebuilds.",
             ),
         ],
         advanced: vec![
             entry(
-                ChangeKind::New,
-                "Searchable language picker",
-                "Search by English name, native name, language code, country alias, or flag emoji with pure-Rust 40×28 flag icons.",
-            ),
-            entry(
-                ChangeKind::New,
-                "Zero-dependency i18n",
-                "Embedded JSON catalogs for 29 languages (en, zh-CN, zh-TW, ru, de, pl, es, fr, it, pt, ja, ko, nl, uk, cs, bg, hu, el, ro, sv, da, no, fi, tr, ar, hi, vi, th, id) with instant switching and English fallback.",
+                ChangeKind::Improved,
+                "Optical font scaling",
+                "Calibrated font_scale_for_code against Windows TTF/TTC cap-height metrics and ui_weight_for_code (500 for fonts without SemiBold, 600 otherwise) via Tr.fs-12 to Tr.fs-18 and Tr.weight-ui.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Saved preference",
-                "Selected language persists in config_rs.json and applies to the main window, floating bar, and system tray.",
+                "Locked chrome & dropdown rows",
+                "Pinned Relay titlebar/footer/version labels to Segoe UI and numeric/hotkey readouts to Cascadia Mono; each language dropdown row scales with its own font family and factor.",
+            ),
+            entry(
+                ChangeKind::Improved,
+                "Permanent fast-build setup",
+                "Removed automatic cargo clean from build.bat (added explicit build.bat clean), switched release to lto = \"thin\" + codegen-units = 16, and enabled incremental = true on release-fast.",
             ),
         ],
     }

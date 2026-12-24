@@ -11,7 +11,8 @@ if /I "%MODE%"=="arm64" goto :arm64
 if /I "%MODE%"=="release" goto :release
 if /I "%MODE%"=="all" goto :release
 if /I "%MODE%"=="both" goto :release
-echo Usage: build.bat [x64 ^| arm64 ^| release]
+if /I "%MODE%"=="clean" goto :clean
+echo Usage: build.bat [x64 ^| arm64 ^| release ^| clean]
 endlocal
 exit /b 2
 
@@ -24,9 +25,8 @@ if errorlevel 1 goto :fail_build
 popd
 copy /Y "%~dp0app\target\%TARGET_X64%\release\Relay.exe" "%~dp0Relay.exe" >nul
 if errorlevel 1 goto :fail_copy
-call :cleanbuild
 echo.
-echo [OK] Built Relay.exe (x64). Build files removed.
+echo [OK] Built Relay.exe (x64). Build cache kept for fast rebuilds (run "build.bat clean" to clear).
 endlocal
 exit /b 0
 
@@ -39,9 +39,8 @@ if errorlevel 1 goto :fail_build
 popd
 copy /Y "%~dp0app\target\%TARGET_ARM64%\release\Relay.exe" "%~dp0Relay-arm64.exe" >nul
 if errorlevel 1 goto :fail_copy
-call :cleanbuild
 echo.
-echo [OK] Built Relay-arm64.exe (ARM64). Build files removed.
+echo [OK] Built Relay-arm64.exe (ARM64). Build cache kept for fast rebuilds (run "build.bat clean" to clear).
 endlocal
 exit /b 0
 
@@ -65,24 +64,25 @@ copy /Y "%~dp0app\target\%TARGET_ARM64%\release\Relay.exe" "%~dp0dist\Relay-arm6
 if errorlevel 1 goto :fail_copy
 copy /Y "%~dp0app\target\%TARGET_ARM64%\release\Relay.exe" "%~dp0Relay-arm64.exe" >nul
 if errorlevel 1 goto :fail_copy
-call :cleanbuild
 echo.
-echo [OK] Built dist\Relay.exe (x64) and dist\Relay-arm64.exe (ARM64). Build files removed.
+echo [OK] Built dist\Relay.exe (x64) and dist\Relay-arm64.exe (ARM64). Build cache kept.
 echo Next: .\release.ps1 vX.Y.Z
+endlocal
+exit /b 0
+
+:clean
+pushd "%~dp0app"
+cargo clean
+popd
+echo.
+echo [OK] Build cache removed.
 endlocal
 exit /b 0
 
 :fail_build
 popd
 :fail_copy
-call :cleanbuild
 echo.
-echo [FAIL] Build failed. Build files removed.
+echo [FAIL] Build failed. Build cache kept for fast retry (run "build.bat clean" to clear).
 endlocal
 exit /b 1
-
-:cleanbuild
-pushd "%~dp0app"
-cargo clean
-popd
-exit /b 0

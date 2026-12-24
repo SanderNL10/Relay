@@ -340,6 +340,7 @@ export component MainWindow inherits Window {
                         }
                         Text {
                             text: "Relay";
+                            font-family: "Segoe UI";
                             font-size: 13px;
                             font-weight: 600;
                             color: Mac.label;
@@ -448,7 +449,7 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     height: 36px;
                     padding-left: 8px;
-                    Text { text: "Relay " + root.app-version; font-size: 13px; font-weight: 500; color: Mac.label-sec; vertical-alignment: center; }
+                    Text { text: "Relay " + root.app-version; font-family: "Segoe UI"; font-size: 13px; font-weight: 500; color: Mac.label-sec; vertical-alignment: center; }
                 }
             }
 
@@ -794,7 +795,7 @@ export component MainWindow inherits Window {
                             padding-right: 8px;
                             Text {
                                 text: Tr.trigger-current-macro;
-                                font-size: 13px;
+                                font-size: Tr.fs-13;
                                 font-weight: root.color-macro-is-current ? 700 : 500;
                                 color: root.color-macro-is-current ? #FFFFFF : Mac.label;
                                 vertical-alignment: center;
@@ -818,7 +819,7 @@ export component MainWindow inherits Window {
                             padding-right: 8px;
                             Text {
                                 text: m.title;
-                                font-size: 13px;
+                                font-size: Tr.fs-13;
                                 font-weight: m.active ? 700 : 500;
                                 color: m.active ? #FFFFFF : Mac.label;
                                 vertical-alignment: center;
@@ -845,7 +846,7 @@ export component MainWindow inherits Window {
                             padding-right: 8px;
                             Text {
                                 text: Tr.trigger-browse-json;
-                                font-size: 13px;
+                                font-size: Tr.fs-13;
                                 font-weight: 500;
                                 color: Mac.label-sec;
                                 vertical-alignment: center;
@@ -889,10 +890,10 @@ export component MainWindow inherits Window {
                     alignment: space-between;
                     HorizontalLayout {
                         spacing: 8px;
-                        Text { text: Tr.settings-whats-new; font-size: 17px; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                        Text { text: Tr.settings-whats-new; font-size: Tr.fs-17; font-weight: Tr.weight-ui; color: Mac.label; vertical-alignment: center; }
                         Rectangle {
                             width: wnv.preferred-width + 18px; height: 22px; y: (parent.height - self.height) / 2;
-                            wnv := Text { text: root.whats-new-version; font-size: 12px; font-weight: 600; color: Mac.label-sec; }
+                            wnv := Text { text: root.whats-new-version; font-family: "Segoe UI"; font-size: 12px; font-weight: 600; color: Mac.label-sec; }
                         }
                     }
                     MacBtn { width: 26px; height: 26px; compact: true; ghost: true; font-sz: 13px; text: "×"; clicked => { root.close-whats-new(); } }
@@ -958,8 +959,8 @@ export component MainWindow inherits Window {
             width: parent.width - 24px;
             height: parent.height;
             text: root.toast-text;
-            font-size: 12px;
-            font-weight: 600;
+            font-size: Tr.fs-12;
+            font-weight: Tr.weight-ui;
             color: #FFFFFF;
             horizontal-alignment: center;
             vertical-alignment: center;

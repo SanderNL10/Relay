@@ -9,6 +9,7 @@ fn build_language_items(query: &str) -> Vec<LanguageItem> {
             flag: lang.flag_emoji.into(),
             flag_icon: i18n::flags::flag_image(lang.code),
             font_family: i18n::font_for_code(lang.code).into(),
+            font_scale: i18n::font_scale_for_code(lang.code),
             name: lang.native_name.into(),
             english_name: lang.english_name.into(),
             active: lang.code == active,
