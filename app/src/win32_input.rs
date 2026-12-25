@@ -10,6 +10,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     CreateRoundRectRgn, DeleteObject, ScreenToClient, SetWindowRgn,
 };
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
+use windows_sys::Win32::System::Memory::SetProcessWorkingSetSizeEx;
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetCurrentThread, GetSystemTimes,
     ProcessPowerThrottling,
@@ -46,6 +47,13 @@ impl HighResTimerGuard {
 impl Drop for HighResTimerGuard {
     fn drop(&mut self) {
         unsafe { timeEndPeriod(1) };
+    }
+}
+
+/// Hints Windows to trim cold initialization pages from the working set.
+pub fn trim_working_set() {
+    unsafe {
+        let _ = SetProcessWorkingSetSizeEx(GetCurrentProcess(), usize::MAX, usize::MAX, 0);
     }
 }
 

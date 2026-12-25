@@ -1,6 +1,6 @@
 [package]
 name = "relay"
-version = "2.13.0"
+version = "2.13.1"
 edition = "2021"
 
 [[bin]]
@@ -10,6 +10,7 @@ path = "src/main.rs"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 slint = { version = "1.9", default-features = false, features = [
     "compat-1-18",
     "std",
@@ -26,6 +27,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_Security_Cryptography",
     "Win32_System_Com",
     "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
     "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_UI_Controls_Dialogs",
@@ -36,6 +38,7 @@ windows-sys = { version = "0.59", features = [
 ] }
 
 [build-dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 slint-build = "1.9"
 winresource = "0.1"
 
@@ -57,12 +60,8 @@ strip = true
 panic = "abort"
 debug = false
 
-# Keep software rendering pixel-blending and rasterization vectorized at opt-level 3 for monitor-Hz smoothness.
+# Keep software rendering pixel-blending vectorized at opt-level 3 for monitor-Hz smoothness.
 [profile.dist.package.i-slint-renderer-software]
-opt-level = 3
-[profile.dist.package.swash]
-opt-level = 3
-[profile.dist.package.zeno]
 opt-level = 3
 [profile.dist.package.softbuffer]
 opt-level = 3

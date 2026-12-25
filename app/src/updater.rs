@@ -101,46 +101,36 @@ pub fn current_version_changelog() -> ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
             entry(
-                ChangeKind::New,
-                "Plugins tab",
-                "Added an empty Plugins tab in the sidebar with a modular icon, ready for future optional plugins.",
+                ChangeKind::Improved,
+                "Thinner tab indicator",
+                "Slimmed down the glowing rounded white vertical bar next to the active sidebar tab for a cleaner, more balanced look.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Monitor-Hz smooth animations",
-                "Unlocked full monitor refresh rate pacing and restored wobbly spring physics across buttons, switches, tabs, and dropdowns.",
+                "Smaller executable",
+                "Trimmed the bundled translation data and build optimization overrides to shrink the portable app without losing smooth monitor-Hz animations.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Neutral polish & glowing tab pill",
-                "Refined spacing, neutral graphite colors, rounded glowing sidebar tab pill, active tab icon/label glow, and animated Language dropdown unfold/scroll/filter rows.",
-            ),
-            entry(
-                ChangeKind::Fixed,
-                "Macro & Trigger UI fixes",
-                "Fixed clipped step delete icons, Saved macro Update button label, Trigger red Stop state, and Target window/Language dropdown layouts.",
+                "Lower memory footprint",
+                "Added startup and tray working-set trimming, lazy sound initialization, and closed-dropdown cleanup so idle overhead stays lower.",
             ),
         ],
         advanced: vec![
             entry(
-                ChangeKind::New,
-                "Extensible Plugins framework",
-                "Added plugins_tab.slint, plugins.rs (empty REGISTRY), callbacks_plugins.rs, and PluginConfig { enabled_ids } with 7 core keys translated across all 29 languages.",
+                ChangeKind::Improved,
+                "Sidebar indicator geometry (app.slint)",
+                "Slimmed the active sidebar tab indicator pill from 4.5x15px to 3x16px (border-radius 1.5px, x: 17px) while keeping the white glow and 260ms spring glide.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Monitor-Hz pacing & SIMD",
-                "Held HighResTimerGuard (timeBeginPeriod(1)) in main.rs so Slint's refresh_rate_millihertz throttle hits full monitor Hz, and added opt-level = 3 overrides in [profile.dist] for i-slint-renderer-software, swash, zeno, and softbuffer.",
+                "Binary size reductions (Cargo.toml, build.rs, config.toml)",
+                "Removed opt-level = 3 overrides on swash and zeno (kept on i-slint-renderer-software and softbuffer), compressed each of the 29 language packs individually with flate2 (rust_backend), and upgraded MSVC linker flags to /OPT:ICF=10 and /DEBUG:NONE.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Wobbly spring animations",
-                "Switched main tabs back to conditional rendering (zero full-window CPU alpha-blend), added gliding rounded active surface pill + glowing 4.5x15px capsule indicator, active-only feathered icon/label glow, always-mounted animated Language dropdown unfold/scroll/filter rows, and elastic spring curves across controls.",
-            ),
-            entry(
-                ChangeKind::Fixed,
-                "Unslop craft & bug fixes",
-                "Pure neutral grey palette (removed decorative green/blue/amber accents), Macro 24x24 Path delete button + timeline cycle readout/ticks + Update <name> CTA, Clicker running pill + reordered multi-spot chips + Pacing group, Trigger red Stop CTA + 44x44 preview + KbdCap shortcut, white overlay marker #3, and compact keycap Hotkeys.",
+                "Memory cleanup (win32_input.rs, main.rs, i18n, callbacks_settings.rs)",
+                "Only decompresses the active language block on demand via OnceLock, trims cold startup pages via SetProcessWorkingSetSize once after startup and on hide-to-tray, skips sfx::warm() when sounds are disabled, and clears the language dropdown model after its close animation.",
             ),
         ],
     }

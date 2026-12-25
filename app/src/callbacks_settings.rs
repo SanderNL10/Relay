@@ -35,8 +35,14 @@ fn apply_selected_language(
     }
     u.set_lang_menu_open(false);
     u.set_lang_search_text("".into());
-    let items = build_language_items("");
-    u.set_filtered_languages(ModelRc::new(VecModel::from(items)));
+    let uw_clear = u.as_weak();
+    Timer::single_shot(Duration::from_millis(260), move || {
+        if let Some(u) = uw_clear.upgrade() {
+            if !u.get_lang_menu_open() {
+                u.set_filtered_languages(ModelRc::default());
+            }
+        }
+    });
     show_toast(
         u,
         s,
@@ -58,6 +64,15 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     u.set_lang_search_text("".into());
                     let items = build_language_items("");
                     u.set_filtered_languages(ModelRc::new(VecModel::from(items)));
+                } else {
+                    let uw_clear = u.as_weak();
+                    Timer::single_shot(Duration::from_millis(260), move || {
+                        if let Some(u) = uw_clear.upgrade() {
+                            if !u.get_lang_menu_open() {
+                                u.set_filtered_languages(ModelRc::default());
+                            }
+                        }
+                    });
                 }
                 u.set_lang_menu_open(opening);
             }

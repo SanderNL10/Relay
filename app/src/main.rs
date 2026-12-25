@@ -212,6 +212,7 @@ fn main() {
 
     let hud_on_start = cfg.safety.hud_enabled;
     let notify_updates_on_start = cfg.safety.update_notifications;
+    let sounds_on_start = cfg.safety.sounds;
     let doc = types::MacroDoc::default();
     let eng = Engine::new(cfg, doc);
 
@@ -286,6 +287,8 @@ fn main() {
                 }
                 tr.shutdown();
                 let _ = slint::quit_event_loop();
+            } else {
+                win32_input::trim_working_set();
             }
         });
     }
@@ -298,6 +301,7 @@ fn main() {
         ui.window().on_close_requested(move || {
             let to_tray = e.config.lock().unwrap().safety.minimize_to_tray;
             if to_tray {
+                win32_input::trim_working_set();
                 CloseRequestResponse::HideWindow
             } else {
                 if let Some(h) = st.borrow().hud.as_ref() {
@@ -436,7 +440,12 @@ fn main() {
     }
     let _ = ui.show();
     apply_rounded_corners_to_own_windows();
-    sfx::warm();
+    if sounds_on_start {
+        sfx::warm();
+    }
+    Timer::single_shot(Duration::from_millis(1500), || {
+        win32_input::trim_working_set();
+    });
     // Keep event loop alive when MainWindow hides (for frozen screen capture & minimize-to-tray).
     let _ = slint::run_event_loop_until_quit();
     if let Some(h) = state.borrow().hud.as_ref() {

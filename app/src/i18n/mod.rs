@@ -249,12 +249,47 @@ fn search_index() -> &'static [LangSearchEntry] {
     })
 }
 
+use flate2::read::DeflateDecoder;
+use std::io::Read as _;
+
+struct DecodedLang {
+    data: Box<str>,
+    offsets: Box<[u32]>,
+}
+
+static DECODED_LANGS: [OnceLock<DecodedLang>; 29] = [const { OnceLock::new() }; 29];
+
+fn decoded_lang(lang_idx: usize) -> &'static DecodedLang {
+    DECODED_LANGS[lang_idx].get_or_init(|| {
+        let (start, end) = I18N_LANG_RANGES[lang_idx];
+        let mut decoder = DeflateDecoder::new(&I18N_COMPRESSED[start as usize..end as usize]);
+        let mut raw = Vec::new();
+        decoder.read_to_end(&mut raw).expect("failed to decompress i18n block");
+        let n = I18N_KEYS.len();
+        let header_len = n * 2;
+        let mut offsets = Vec::with_capacity(n + 1);
+        let mut cur = 0u32;
+        offsets.push(0);
+        for i in 0..n {
+            let len = u16::from_le_bytes([raw[i * 2], raw[i * 2 + 1]]) as u32;
+            cur += len;
+            offsets.push(cur);
+        }
+        let text = String::from_utf8(raw[header_len..].to_vec())
+            .expect("i18n block contains invalid utf-8");
+        DecodedLang {
+            data: text.into_boxed_str(),
+            offsets: offsets.into_boxed_slice(),
+        }
+    })
+}
+
 #[inline]
 fn value_at(lang_idx: usize, key_idx: usize) -> &'static str {
-    let slot = lang_idx * I18N_KEYS.len() + key_idx;
-    let start = I18N_OFFSETS[slot] as usize;
-    let end = I18N_OFFSETS[slot + 1] as usize;
-    std::str::from_utf8(&I18N_DATA[start..end]).unwrap_or("")
+    let lang = decoded_lang(lang_idx);
+    let start = lang.offsets[key_idx] as usize;
+    let end = lang.offsets[key_idx + 1] as usize;
+    &lang.data[start..end]
 }
 
 pub fn set_language(code: &str) -> &'static LanguageMeta {
@@ -625,7 +660,7 @@ mod tests {
         assert_eq!(LANGUAGES.len(), 29);
         assert_eq!(I18N_LANG_CODES.len(), LANGUAGES.len());
         assert!(!I18N_KEYS.is_empty());
-        assert_eq!(I18N_OFFSETS.len(), I18N_LANG_CODES.len() * I18N_KEYS.len() + 1);
+        assert_eq!(I18N_LANG_RANGES.len(), LANGUAGES.len());
         for (idx, lang) in LANGUAGES.iter().enumerate() {
             assert_eq!(
                 I18N_LANG_CODES[idx], lang.code,
