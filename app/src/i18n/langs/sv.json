@@ -4,7 +4,6 @@
   "nav_macro": "Makro",
   "nav_trigger": "Utlösare",
   "nav_settings": "Inställningar",
-
   "common_start": "Starta",
   "common_stop": "Stoppa",
   "common_clear": "Rensa",
@@ -48,7 +47,6 @@
   "common_spot_many": "punkter",
   "common_match_one": "träff",
   "common_match_many": "träffar",
-
   "clicker_subtab_clicker": "Klickare",
   "clicker_subtab_options": "Alternativ",
   "clicker_speed": "Klickhastighet",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "Flytta muspekaren till målet — startar om 2 s (eller tryck {0})",
   "clicker_toast_applied_cps": "Tillämpade {0} klick/s",
   "clicker_toast_applied_cps_cap": "Tillämpade {0} klick/s (tog bort lägre hastighetsgräns)",
-
   "macro_subtab_steps": "Steg",
   "macro_subtab_speed": "Fart & upprepning",
   "macro_subtab_saved": "Sparade",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "Importerat som \"{0}\"",
   "macro_toast_imported": "Importerade \"{0}\"",
   "macro_toast_updated_step_click": "Uppdaterade klickpunkt ({0}, {1})",
-
   "trigger_desc": "Fryser skärmen vid hämtning — klicka på ett objekt för att välja automatiskt eller dra en ruta.",
   "trigger_capture": "Hämta",
   "trigger_recapture": "Hämta igen",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "Dra en större ruta (minst 10x10)",
   "trigger_toast_captured": "Hämtade bild ({0}×{1})",
   "trigger_toast_capture_image_failed": "Kunde inte hämta bilden",
-
   "settings_subtab_general": "Allmänt",
   "settings_subtab_hotkeys": "Snabbknappar",
   "settings_subtab_updates": "Uppdateringar",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Borttagen från Windows Sök och Start-menyn",
   "settings_toast_locate_exe": "Kunde inte hitta Relay.exe",
   "settings_toast_keep_hud_widget": "Behåll minst en widget på fältet",
-
   "update_status_up_to_date": "Du är uppdaterad",
   "update_status_up_to_date_ver": "Uppdaterad (v{0})",
   "update_status_out": "{0} har släppts",
@@ -332,13 +326,11 @@
   "update_sec_new": "Nytt",
   "update_sec_improved": "Förbättrat",
   "update_sec_fixed": "Åtgärdat",
-
   "hud_bar_title": "Relay-fält",
   "hud_recording": "Spelar in {0} {1}",
   "hud_playing": "Spelar {0} av {1}",
   "hud_preview_metrics": "142 klick, 20.0/s",
   "hud_preview_clicks": "142 klick",
-
   "pick_fixed_set": "Punkt sparad. Klicka för att flytta, Enter för att avsluta",
   "pick_fixed_empty": "Klicka där Relay ska klicka",
   "pick_multi_empty": "Klicka för att placera punkter",
@@ -353,16 +345,13 @@
   "pick_closed": "Punktval stängt",
   "pick_saved": "Punkt sparad",
   "pick_added": "Lade till {0} {1}",
-
   "tray_tooltip": "Relay — Autoklickare och makro",
   "tray_open": "Öppna Relay",
   "tray_toggle_clicker": "Starta / stoppa klickare",
   "tray_toggle_hud": "Visa / dölj flytande fält",
   "tray_exit": "Avsluta",
-
   "dialog_export_macro": "Exportera makro",
   "dialog_import_macro": "Importera makro",
-
   "storage_err_read": "Kunde inte läsa filen.",
   "storage_err_too_large": "Makrofilen är för stor (max 2 MB).",
   "storage_err_pick_json": "Kunde inte läsa filen — välj en Relay-makrofil (.json).",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "Ogiltig schemaversion för makro.",
   "storage_err_newer": "Detta makro skapades i en nyare version av Relay — uppdatera Relay för att importera det.",
   "storage_err_no_steps": "Makrot har inga steg.",
-  "storage_err_too_many_steps": "Makrot har för många steg (max {0})."
+  "storage_err_too_many_steps": "Makrot har för många steg (max {0}).",
+  "nav_plugins": "Tillägg",
+  "plugins_title": "Tillägg",
+  "plugins_subtitle": "Valfria inbyggda moduler. Alla är avstängda som standard.",
+  "plugins_status_none": "0 aktiva",
+  "plugins_status_active": "{0} aktiva",
+  "plugins_search": "Sök",
+  "plugins_empty": "Inga matchande tillägg"
 }

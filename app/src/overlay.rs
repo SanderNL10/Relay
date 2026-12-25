@@ -24,12 +24,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 /// Darkness in each screen corner.
-const VIG_CORNER: f32 = 0.7;
-/// Banner and badge fill, sRGB 0xRRGGBB (#18181B), and the accent for the newest spot (#34D399).
-const PANEL: u32 = 0x18_18_1B;
-const ACCENT: u32 = 0x34_D3_99;
-/// GDI text color (BGR): #FAFAFA.
+const VIG_CORNER: f32 = 0.55;
+/// Banner and badge fill, sRGB 0xRRGGBB (#171717), and the pure-white accent for the newest spot.
+const PANEL: u32 = 0x17_17_17;
+const ACCENT: u32 = 0xFF_FF_FF;
+/// GDI text color (BGR): #FAFAFA on dark, #09090B on inverted white badge.
 const INK_TEXT: COLORREF = 0x00FA_FAFA;
+const INK_DARK: COLORREF = 0x000B_0909;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -66,7 +67,7 @@ struct Surface {
     /// Reusable scratch buffers to avoid per-frame allocations at 40 Hz.
     title_buf: Vec<u16>,
     text_rects: Vec<(i32, i32, i32, i32)>,
-    badges: Vec<(i32, i32, usize)>,
+    badges: Vec<(i32, i32, usize, bool)>,
 }
 
 impl Surface {
@@ -558,17 +559,15 @@ fn render_core(
             }
         }
 
-        // Spot markers. The newest spot carries the accent.
+        // Spot markers. The newest spot uses a thicker white ring and an inverted white badge.
         let (halo, ring_r, ring_w, dot_r, badge_r) =
             (scf(30.0), scf(14.0), scf(2.0), scf(2.5), scf(11.0));
         surface.badges.clear();
         for (i, &(sx, sy)) in spots.iter().enumerate() {
             let (mx, my) = ((sx - ox) as f32 + 0.5, (sy - oy) as f32 + 0.5);
-            let tint = if i + 1 == spots.len() {
-                ACCENT
-            } else {
-                0xFFFFFF
-            };
+            let is_newest = i + 1 == spots.len();
+            let tint = ACCENT;
+            let rw = if is_newest { scf(3.0) } else { ring_w };
             let r = halo as i32 + 2;
             surface
                 .prev_dirty_rects
@@ -584,7 +583,7 @@ fn render_core(
                 |x, y| {
                     let d = ((x - mx).powi(2) + (y - my).powi(2)).sqrt();
                     let glow = 0.35 * (1.0 - smooth((d / halo).min(1.0))); // dark halo lifts the ring off any background
-                    let ring = cover((d - ring_r).abs() - ring_w / 2.0);
+                    let ring = cover((d - ring_r).abs() - rw / 2.0);
                     let dot = cover(d - dot_r);
                     [(0x000000, glow), (tint, ring.max(dot))]
                 },
@@ -598,6 +597,11 @@ fn render_core(
             surface
                 .prev_dirty_rects
                 .push((bx as i32 - br, by as i32 - br, bx as i32 + br, by as i32 + br));
+            let (badge_fill, rim_rgb, rim_a) = if is_newest {
+                (0xFF_FF_FF, 0x00_00_00, 0.25)
+            } else {
+                (PANEL, 0xFF_FF_FF, 0.7)
+            };
             shade(
                 px,
                 w,
@@ -608,14 +612,14 @@ fn render_core(
                 by as i32 + br,
                 |x, y| {
                     let d = ((x - bx).powi(2) + (y - by).powi(2)).sqrt() - badge_r;
-                    [(PANEL, cover(d)), (tint, cover(d.abs() - 0.5) * 0.5)]
+                    [(badge_fill, cover(d)), (rim_rgb, cover(d.abs() - 0.6) * rim_a)]
                 },
             );
-            surface.badges.push((bx as i32, by as i32, i + 1));
+            surface.badges.push((bx as i32, by as i32, i + 1, is_newest));
         }
         SelectObject(mem, font_num);
-        SetTextColor(mem, INK_TEXT);
-        for &(bx, by, n) in &surface.badges {
+        for &(bx, by, n, is_newest) in &surface.badges {
+            SetTextColor(mem, if is_newest { INK_DARK } else { INK_TEXT });
             let n: Vec<u16> = n.to_string().encode_utf16().collect();
             let ns = measure(mem, &n);
             let nx = bx - ns.cx / 2;

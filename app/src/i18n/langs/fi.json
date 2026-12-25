@@ -4,7 +4,6 @@
   "nav_macro": "Makro",
   "nav_trigger": "Laukaisin",
   "nav_settings": "Asetukset",
-
   "common_start": "Käynnistä",
   "common_stop": "Pysäytä",
   "common_clear": "Tyhjennä",
@@ -48,7 +47,6 @@
   "common_spot_many": "pistettä",
   "common_match_one": "osuma",
   "common_match_many": "osumaa",
-
   "clicker_subtab_clicker": "Klikkeri",
   "clicker_subtab_options": "Asetukset",
   "clicker_speed": "Klikkausnopeus",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "Siirrä kohdistin kohteeseen — alkaa 2 s kuluttua (tai paina {0})",
   "clicker_toast_applied_cps": "Käytössä {0} klikkausta/s",
   "clicker_toast_applied_cps_cap": "Käytössä {0} klikkausta/s (alempi nopeusraja poistettu)",
-
   "macro_subtab_steps": "Vaiheet",
   "macro_subtab_speed": "Nopeus ja toisto",
   "macro_subtab_saved": "Tallennetut",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "Tuotu nimellä \"{0}\"",
   "macro_toast_imported": "Tuotu \"{0}\"",
   "macro_toast_updated_step_click": "Vaiheen klikkaus päivitetty ({0}, {1})",
-
   "trigger_desc": "Jäädyttää näytön kaappauksessa — klikkaa kohdetta automaattista valintaa varten tai vedä laatikko.",
   "trigger_capture": "Kaappaa",
   "trigger_recapture": "Kaappaa uudelleen",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "Vedä suurempi laatikko (väh. 10x10)",
   "trigger_toast_captured": "Kaapattu {0}×{1} kuva",
   "trigger_toast_capture_image_failed": "Kuvan kaappaus epäonnistui",
-
   "settings_subtab_general": "Yleiset",
   "settings_subtab_hotkeys": "Pikanäppäimet",
   "settings_subtab_updates": "Päivitykset",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Poistettu Windowsin hausta ja Käynnistä-valikosta",
   "settings_toast_locate_exe": "Tiedostoa Relay.exe ei löytynyt",
   "settings_toast_keep_hud_widget": "Pidä palkissa vähintään yksi elementti",
-
   "update_status_up_to_date": "Olet ajan tasalla",
   "update_status_up_to_date_ver": "Ajan tasalla (v{0})",
   "update_status_out": "{0} on julkaistu",
@@ -332,13 +326,11 @@
   "update_sec_new": "Uutta",
   "update_sec_improved": "Parannettu",
   "update_sec_fixed": "Korjattu",
-
   "hud_bar_title": "Relay-palkki",
   "hud_recording": "Nauhoittaa {0} {1}",
   "hud_playing": "Toistaa {0}/{1}",
   "hud_preview_metrics": "142 klikkausta, 20.0/s",
   "hud_preview_clicks": "142 klikkausta",
-
   "pick_fixed_set": "Piste asetettu. Siirrä klikkaamalla, lopeta Enterillä",
   "pick_fixed_empty": "Klikkaa kohtaa, johon Relayn tulee klikata",
   "pick_multi_empty": "Klikkaa lisätäksesi pisteitä",
@@ -353,16 +345,13 @@
   "pick_closed": "Pistevalinta suljettu",
   "pick_saved": "Piste tallennettu",
   "pick_added": "Lisätty {0} {1}",
-
   "tray_tooltip": "Relay — Autoklikkeri ja makro",
   "tray_open": "Avaa Relay",
   "tray_toggle_clicker": "Käynnistä / pysäytä klikkeri",
   "tray_toggle_hud": "Näytä / piilota kelluva palkki",
   "tray_exit": "Lopeta",
-
   "dialog_export_macro": "Vie makro",
   "dialog_import_macro": "Tuo makro",
-
   "storage_err_read": "Tiedoston lukeminen epäonnistui.",
   "storage_err_too_large": "Makrotiedosto on liian suuri (enint. 2 MB).",
   "storage_err_pick_json": "Tiedoston lukeminen epäonnistui — valitse Relay-makrotiedosto (.json).",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "Virheellinen makron skeemaversio.",
   "storage_err_newer": "Tämä makro on luotu uudemmassa Relay-versiossa — päivitä Relay tuodaksesi sen.",
   "storage_err_no_steps": "Makrossa ei ole vaiheita.",
-  "storage_err_too_many_steps": "Makrossa on liikaa vaiheita (enint. {0})."
+  "storage_err_too_many_steps": "Makrossa on liikaa vaiheita (enint. {0}).",
+  "nav_plugins": "Lisäosat",
+  "plugins_title": "Lisäosat",
+  "plugins_subtitle": "Valinnaiset sisäänrakennetut moduulit. Kaikki oletuksena pois käytöstä.",
+  "plugins_status_none": "0 käytössä",
+  "plugins_status_active": "{0} käytössä",
+  "plugins_search": "Haku",
+  "plugins_empty": "Ei vastaavia lisäosia"
 }

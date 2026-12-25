@@ -4,7 +4,6 @@
   "nav_macro": "Makro",
   "nav_trigger": "Tetikleyici",
   "nav_settings": "Ayarlar",
-
   "common_start": "Başlat",
   "common_stop": "Durdur",
   "common_clear": "Temizle",
@@ -48,7 +47,6 @@
   "common_spot_many": "nokta",
   "common_match_one": "eşleşme",
   "common_match_many": "eşleşme",
-
   "clicker_subtab_clicker": "Tıklayıcı",
   "clicker_subtab_options": "Seçenekler",
   "clicker_speed": "Tıklama hızı",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "İmleci hedefe getirin — 2 sn sonra başlıyor (veya {0} tuşuna basın)",
   "clicker_toast_applied_cps": "{0} tık/sn uygulandı",
   "clicker_toast_applied_cps_cap": "{0} tık/sn uygulandı (daha düşük hız sınırı kaldırıldı)",
-
   "macro_subtab_steps": "Adımlar",
   "macro_subtab_speed": "Hız ve Tekrar",
   "macro_subtab_saved": "Kayıtlı",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "\"{0}\" olarak içe aktarıldı",
   "macro_toast_imported": "\"{0}\" içe aktarıldı",
   "macro_toast_updated_step_click": "Adım tıklaması güncellendi ({0}, {1})",
-
   "trigger_desc": "Yakalarken ekranı dondurur — otomatik seçim için bir nesneye tıklayın veya kutu çizin.",
   "trigger_capture": "Yakala",
   "trigger_recapture": "Yeniden yakala",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "Daha büyük bir kutu çizin (en az 10x10)",
   "trigger_toast_captured": "{0}×{1} görüntü yakalandı",
   "trigger_toast_capture_image_failed": "Görüntü yakalanamadı",
-
   "settings_subtab_general": "Genel",
   "settings_subtab_hotkeys": "Kısayollar",
   "settings_subtab_updates": "Güncellemeler",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Windows Arama ve Başlat Menüsü'nden kaldırıldı",
   "settings_toast_locate_exe": "Relay.exe bulunamadı",
   "settings_toast_keep_hud_widget": "Çubukta en az bir bileşen bırakın",
-
   "update_status_up_to_date": "Güncelsiniz",
   "update_status_up_to_date_ver": "Güncel (v{0})",
   "update_status_out": "{0} yayınlandı",
@@ -332,13 +326,11 @@
   "update_sec_new": "Yeni",
   "update_sec_improved": "İyileştirildi",
   "update_sec_fixed": "Düzeltildi",
-
   "hud_bar_title": "Relay Çubuğu",
   "hud_recording": "Kayıt {0} {1}",
   "hud_playing": "Oynatma {0}/{1}",
   "hud_preview_metrics": "142 tık, 20.0/sn",
   "hud_preview_clicks": "142 tık",
-
   "pick_fixed_set": "Nokta ayarlandı. Taşımak için tıklayın, bitirmek için Enter",
   "pick_fixed_empty": "Relay'in tıklamasını istediğiniz yere tıklayın",
   "pick_multi_empty": "Nokta yerleştirmek için tıklayın",
@@ -353,16 +345,13 @@
   "pick_closed": "Nokta seçimi kapatıldı",
   "pick_saved": "Nokta kaydedildi",
   "pick_added": "{0} {1} eklendi",
-
   "tray_tooltip": "Relay — Oto Tıklayıcı ve Makro",
   "tray_open": "Relay'i Aç",
   "tray_toggle_clicker": "Tıklayıcıyı Başlat / Durdur",
   "tray_toggle_hud": "Kayan Çubuğu Aç / Kapat",
   "tray_exit": "Çıkış",
-
   "dialog_export_macro": "Makroyu Dışa Aktar",
   "dialog_import_macro": "Makroyu İçe Aktar",
-
   "storage_err_read": "Dosya okunamadı.",
   "storage_err_too_large": "Makro dosyası çok büyük (en fazla 2 MB).",
   "storage_err_pick_json": "Dosya okunamadı — bir Relay makro .json dosyası seçin.",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "Geçersiz makro şema sürümü.",
   "storage_err_newer": "Bu makro Relay'in daha yeni bir sürümünde oluşturulmuş — içe aktarmak için Relay'i güncelleyin.",
   "storage_err_no_steps": "Bu makroda hiç adım yok.",
-  "storage_err_too_many_steps": "Makroda çok fazla adım var (en fazla {0})."
+  "storage_err_too_many_steps": "Makroda çok fazla adım var (en fazla {0}).",
+  "nav_plugins": "Eklentiler",
+  "plugins_title": "Eklentiler",
+  "plugins_subtitle": "İsteğe bağlı yerleşik modüller. Varsayılan olarak tümü kapalıdır.",
+  "plugins_status_none": "0 etkin",
+  "plugins_status_active": "{0} etkin",
+  "plugins_search": "Ara",
+  "plugins_empty": "Eşleşen eklenti yok"
 }

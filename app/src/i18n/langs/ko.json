@@ -4,7 +4,6 @@
   "nav_macro": "매크로",
   "nav_trigger": "트리거",
   "nav_settings": "설정",
-
   "common_start": "시작",
   "common_stop": "정지",
   "common_clear": "지우기",
@@ -48,7 +47,6 @@
   "common_spot_many": "지점",
   "common_match_one": "건 일치",
   "common_match_many": "건 일치",
-
   "clicker_subtab_clicker": "클리커",
   "clicker_subtab_options": "옵션",
   "clicker_speed": "클릭 속도",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "대상으로 커서를 이동하세요 — 2초 후 시작 (또는 {0})",
   "clicker_toast_applied_cps": "{0} 회/초 적용됨",
   "clicker_toast_applied_cps_cap": "{0} 회/초 적용됨 (낮은 속도 제한 해제)",
-
   "macro_subtab_steps": "단계",
   "macro_subtab_speed": "속도 및 반복",
   "macro_subtab_saved": "저장됨",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "\"{0}\"(으)로 가져옴",
   "macro_toast_imported": "\"{0}\" 가져옴",
   "macro_toast_updated_step_click": "클릭 좌표 업데이트 ({0}, {1})",
-
   "trigger_desc": "캡처 시 화면 고정 — 개체 클릭으로 자동 선택하거나 드래그로 영역 지정.",
   "trigger_capture": "캡처",
   "trigger_recapture": "다시 캡처",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "더 큰 상자를 드래그하세요 (최소 10x10)",
   "trigger_toast_captured": "{0}×{1} 이미지 캡처됨",
   "trigger_toast_capture_image_failed": "이미지를 캡처할 수 없습니다",
-
   "settings_subtab_general": "일반",
   "settings_subtab_hotkeys": "단축키",
   "settings_subtab_updates": "업데이트",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Windows 검색 및 시작 메뉴에서 제거됨",
   "settings_toast_locate_exe": "Relay.exe를 찾을 수 없습니다",
   "settings_toast_keep_hud_widget": "바에 위젯을 최소 1개 유지하세요",
-
   "update_status_up_to_date": "최신 버전입니다",
   "update_status_up_to_date_ver": "최신 버전 (v{0})",
   "update_status_out": "{0} 출시됨",
@@ -332,13 +326,11 @@
   "update_sec_new": "추가",
   "update_sec_improved": "개선",
   "update_sec_fixed": "수정",
-
   "hud_bar_title": "Relay 바",
   "hud_recording": "녹화 중 {0} {1}",
   "hud_playing": "재생 중 {0} / {1}",
   "hud_preview_metrics": "142회 클릭, 20.0/초",
   "hud_preview_clicks": "142회 클릭",
-
   "pick_fixed_set": "지점 설정됨. 클릭하여 이동, Enter로 완료",
   "pick_fixed_empty": "Relay가 클릭할 위치 클릭",
   "pick_multi_empty": "클릭하여 지점 배치",
@@ -353,16 +345,13 @@
   "pick_closed": "위치 선택 닫힘",
   "pick_saved": "위치 저장됨",
   "pick_added": "{0} {1} 추가됨",
-
   "tray_tooltip": "Relay — 오토클릭 & 매크로",
   "tray_open": "Relay 열기",
   "tray_toggle_clicker": "클리커 시작 / 정지",
   "tray_toggle_hud": "플로팅 바 전환",
   "tray_exit": "종료",
-
   "dialog_export_macro": "매크로 내보내기",
   "dialog_import_macro": "매크로 가져오기",
-
   "storage_err_read": "파일을 읽을 수 없습니다.",
   "storage_err_too_large": "매크로 파일이 너무 큽니다 (최대 2 MB).",
   "storage_err_pick_json": "파일을 읽을 수 없습니다 — Relay 매크로 .json 파일을 선택하세요.",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "잘못된 매크로 스키마 버전입니다.",
   "storage_err_newer": "이 매크로는 최신 버전의 Relay에서 만들어졌습니다 — 가져오려면 Relay를 업데이트하세요.",
   "storage_err_no_steps": "이 매크로에는 단계가 없습니다.",
-  "storage_err_too_many_steps": "매크로 단계가 너무 많습니다 (최대 {0}개)."
+  "storage_err_too_many_steps": "매크로 단계가 너무 많습니다 (최대 {0}개).",
+  "nav_plugins": "플러그인",
+  "plugins_title": "플러그인",
+  "plugins_subtitle": "선택형 내장 모듈입니다. 기본값은 모두 꺼져 있습니다.",
+  "plugins_status_none": "0개 활성",
+  "plugins_status_active": "{0}개 활성",
+  "plugins_search": "검색",
+  "plugins_empty": "일치하는 플러그인이 없습니다"
 }

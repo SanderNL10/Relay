@@ -4,7 +4,6 @@
   "nav_macro": "マクロ",
   "nav_trigger": "トリガー",
   "nav_settings": "設定",
-
   "common_start": "開始",
   "common_stop": "停止",
   "common_clear": "クリア",
@@ -48,7 +47,6 @@
   "common_spot_many": "か所",
   "common_match_one": "件一致",
   "common_match_many": "件一致",
-
   "clicker_subtab_clicker": "クリッカー",
   "clicker_subtab_options": "オプション",
   "clicker_speed": "クリック速度",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "カーソルを対象へ移動 — 2秒後に開始（または {0}）",
   "clicker_toast_applied_cps": "{0} 回/秒を適用しました",
   "clicker_toast_applied_cps_cap": "{0} 回/秒を適用しました（低い速度上限を解除）",
-
   "macro_subtab_steps": "ステップ",
   "macro_subtab_speed": "速度と繰り返し",
   "macro_subtab_saved": "保存済み",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "\"{0}\" として読み込みました",
   "macro_toast_imported": "\"{0}\" を読み込みました",
   "macro_toast_updated_step_click": "クリック座標を更新 ({0}, {1})",
-
   "trigger_desc": "キャプチャ時に画面を固定 — 対象をクリックで自動選択、またはドラッグで範囲指定。",
   "trigger_capture": "キャプチャ",
   "trigger_recapture": "再キャプチャ",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "もっと大きく囲んでください（最小 10x10）",
   "trigger_toast_captured": "{0}×{1} の画像をキャプチャしました",
   "trigger_toast_capture_image_failed": "画像をキャプチャできませんでした",
-
   "settings_subtab_general": "一般",
   "settings_subtab_hotkeys": "ホットキー",
   "settings_subtab_updates": "アップデート",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Windows 検索とスタートメニューから削除しました",
   "settings_toast_locate_exe": "Relay.exe が見つかりませんでした",
   "settings_toast_keep_hud_widget": "バーに少なくとも1つのウィジェットを残してください",
-
   "update_status_up_to_date": "最新バージョンです",
   "update_status_up_to_date_ver": "最新バージョンです (v{0})",
   "update_status_out": "{0} が公開されています",
@@ -332,13 +326,11 @@
   "update_sec_new": "新機能",
   "update_sec_improved": "改善",
   "update_sec_fixed": "修正",
-
   "hud_bar_title": "Relay バー",
   "hud_recording": "記録中 {0} {1}",
   "hud_playing": "再生中 {0} / {1}",
   "hud_preview_metrics": "142 回, 20.0/秒",
   "hud_preview_clicks": "142 回",
-
   "pick_fixed_set": "位置を設定しました。クリックで移動、Enter で完了",
   "pick_fixed_empty": "Relay がクリックする位置をクリック",
   "pick_multi_empty": "クリックして位置を配置",
@@ -353,16 +345,13 @@
   "pick_closed": "位置指定を閉じました",
   "pick_saved": "位置を保存しました",
   "pick_added": "{0} {1} を追加しました",
-
   "tray_tooltip": "Relay — 自動クリッカー & マクロ",
   "tray_open": "Relay を開く",
   "tray_toggle_clicker": "クリッカー開始 / 停止",
   "tray_toggle_hud": "フローティングバー切替",
   "tray_exit": "終了",
-
   "dialog_export_macro": "マクロを書き出し",
   "dialog_import_macro": "マクロを読み込み",
-
   "storage_err_read": "ファイルを読み込めませんでした。",
   "storage_err_too_large": "マクロファイルが大きすぎます（最大 2 MB）。",
   "storage_err_pick_json": "ファイルを読み込めません — Relay のマクロ .json ファイルを選択してください。",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "無効なマクロスキーマバージョンです。",
   "storage_err_newer": "このマクロは新しいバージョンの Relay で作成されました — 読み込むには Relay を更新してください。",
   "storage_err_no_steps": "このマクロにはステップがありません。",
-  "storage_err_too_many_steps": "マクロのステップが多すぎます（最大 {0}）。"
+  "storage_err_too_many_steps": "マクロのステップが多すぎます（最大 {0}）。",
+  "nav_plugins": "プラグイン",
+  "plugins_title": "プラグイン",
+  "plugins_subtitle": "オプションの内蔵モジュールです。初期状態ではすべて無効です。",
+  "plugins_status_none": "0 件有効",
+  "plugins_status_active": "{0} 件有効",
+  "plugins_search": "検索",
+  "plugins_empty": "一致するプラグインがありません"
 }

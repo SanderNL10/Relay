@@ -1,0 +1,305 @@
+import { ScrollView } from "std-widgets.slint";
+import { PluginItem, Mac, Fx } from "theme.slint";
+import { Tr } from "i18n.slint";
+import { MacGroup, MacDivider, MacBtn, MacInput, MacSwitch } from "widgets.slint";
+
+component PluginIconTile inherits Rectangle {
+    in property <int> kind;
+    in property <bool> active;
+
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
+    background: #09090B;
+    border-width: 1px;
+    border-color: active ? #FFFFFF28 : #FFFFFF12;
+    animate border-color { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    // 0: Auto-Pause on Move (cursor + pause bars)
+    if root.kind == 0 : Path {
+        x: 8px; y: 8px; width: 16px; height: 16px;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: #FFFFFF; stroke-width: 1.5px;
+        MoveTo { x: 3.5; y: 2.5; }
+        LineTo { x: 10.5; y: 8.8; }
+        LineTo { x: 6.8; y: 8.8; }
+        LineTo { x: 3.5; y: 12.2; }
+        Close {}
+        MoveTo { x: 12.0; y: 10.5; }
+        LineTo { x: 12.0; y: 14.0; }
+        MoveTo { x: 14.2; y: 10.5; }
+        LineTo { x: 14.2; y: 14.0; }
+    }
+
+    // 1: Scheduled Breaks (cup / rest clock)
+    if root.kind == 1 : Path {
+        x: 8px; y: 8px; width: 16px; height: 16px;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: #FFFFFF; stroke-width: 1.5px;
+        MoveTo { x: 13.5; y: 8.0; }
+        ArcTo { x: 2.5; y: 8.0; radius-x: 5.5; radius-y: 5.5; sweep: false; large-arc: false; }
+        ArcTo { x: 13.5; y: 8.0; radius-x: 5.5; radius-y: 5.5; sweep: false; large-arc: false; }
+        MoveTo { x: 8.0; y: 4.8; }
+        LineTo { x: 8.0; y: 8.0; }
+        LineTo { x: 10.4; y: 9.6; }
+    }
+
+    // 2: Session Auto-Stop (stopwatch)
+    if root.kind == 2 : Path {
+        x: 8px; y: 8px; width: 16px; height: 16px;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: #FFFFFF; stroke-width: 1.5px;
+        MoveTo { x: 6.0; y: 2.0; }
+        LineTo { x: 10.0; y: 2.0; }
+        MoveTo { x: 8.0; y: 2.0; }
+        LineTo { x: 8.0; y: 4.0; }
+        MoveTo { x: 13.0; y: 9.0; }
+        ArcTo { x: 3.0; y: 9.0; radius-x: 5.0; radius-y: 5.0; sweep: false; large-arc: false; }
+        ArcTo { x: 13.0; y: 9.0; radius-x: 5.0; radius-y: 5.0; sweep: false; large-arc: false; }
+        MoveTo { x: 6.8; y: 7.8; }
+        LineTo { x: 9.2; y: 10.2; }
+        MoveTo { x: 9.2; y: 7.8; }
+        LineTo { x: 6.8; y: 10.2; }
+    }
+
+    // 3: App-Focus Guard (shield)
+    if root.kind == 3 : Path {
+        x: 8px; y: 8px; width: 16px; height: 16px;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: #FFFFFF; stroke-width: 1.5px;
+        MoveTo { x: 8.0; y: 2.0; }
+        LineTo { x: 13.0; y: 4.0; }
+        LineTo { x: 13.0; y: 8.0; }
+        QuadraticTo { control-x: 12.6; control-y: 12.0; x: 8.0; y: 14.0; }
+        QuadraticTo { control-x: 3.4; control-y: 12.0; x: 3.0; y: 8.0; }
+        LineTo { x: 3.0; y: 4.0; }
+        Close {}
+    }
+
+    // 4: Session Stats (bars)
+    if root.kind == 4 : Path {
+        x: 8px; y: 8px; width: 16px; height: 16px;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: #FFFFFF; stroke-width: 1.5px;
+        MoveTo { x: 2.5; y: 13.0; }
+        LineTo { x: 13.5; y: 13.0; }
+        MoveTo { x: 4.5; y: 13.0; }
+        LineTo { x: 4.5; y: 9.0; }
+        MoveTo { x: 8.0; y: 13.0; }
+        LineTo { x: 8.0; y: 4.5; }
+        MoveTo { x: 11.5; y: 13.0; }
+        LineTo { x: 11.5; y: 7.0; }
+    }
+}
+
+export component PluginsTab inherits VerticalLayout {
+    in property <string> plugins-status-text: "0 active";
+    in-out property <string> plugin-search-text: "";
+    in property <[PluginItem]> plugins: [];
+    callback search-plugins(string);
+    callback toggle-plugin(string);
+    callback set-plugin-setting-text(string, string, string);
+    callback plugin-setting-action(string, string);
+
+    padding-left: 28px;
+    padding-right: 28px;
+    padding-top: 24px;
+    padding-bottom: 24px;
+    spacing: 16px;
+
+    // Header
+    HorizontalLayout {
+        alignment: space-between;
+        spacing: 12px;
+
+        VerticalLayout {
+            spacing: 4px;
+            Text {
+                text: Tr.plugins-title;
+                font-size: Tr.fs-18;
+                font-weight: Tr.weight-ui;
+                color: Mac.label;
+            }
+            Text {
+                text: Tr.plugins-subtitle;
+                font-size: Tr.fs-12;
+                font-weight: 400;
+                color: Mac.label-ter;
+                overflow: elide;
+            }
+        }
+
+        Rectangle {
+            y: 2px;
+            height: 24px;
+            min-width: status-lbl.preferred-width + 18px;
+            border-radius: 12px;
+            background: #FFFFFF12;
+            border-width: 1px;
+            border-color: #FFFFFF22;
+
+            status-lbl := Text {
+                x: 9px;
+                width: parent.width - 18px;
+                height: parent.height;
+                text: root.plugins-status-text;
+                font-size: Tr.fs-12;
+                font-weight: 600;
+                color: Mac.label-sec;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // Search bar (shown once plugins are registered)
+    if root.plugins.length > 0 || root.plugin-search-text != "" : MacInput {
+        height: 32px;
+        mono: false;
+        text <=> root.plugin-search-text;
+        placeholder: Tr.plugins-search;
+        edited(q) => { root.search-plugins(q); }
+        accepted(q) => { root.search-plugins(q); }
+    }
+
+    // Plugin list
+    ScrollView {
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            spacing: 10px;
+            alignment: start;
+
+            if root.plugins.length == 0 : MacGroup {
+                VerticalLayout {
+                    padding: 32px;
+                    spacing: 12px;
+                    alignment: center;
+
+                    Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        x: (parent.width - self.width) / 2;
+                        border-radius: 10px;
+                        background: #09090B;
+                        border-width: 1px;
+                        border-color: #FFFFFF14;
+
+                        Path {
+                            x: 11px; y: 11px; width: 18px; height: 18px;
+                            viewbox-width: 16; viewbox-height: 16;
+                            stroke: #FFFFFF; stroke-width: 1.5px;
+                            MoveTo { x: 2; y: 3; } LineTo { x: 6.5; y: 3; } LineTo { x: 6.5; y: 7.5; } LineTo { x: 2; y: 7.5; } Close {}
+                            MoveTo { x: 9.5; y: 1.5; } LineTo { x: 14; y: 1.5; } LineTo { x: 14; y: 6; } LineTo { x: 9.5; y: 6; } Close {}
+                            MoveTo { x: 2; y: 9.5; } LineTo { x: 6.5; y: 9.5; } LineTo { x: 6.5; y: 14; } LineTo { x: 2; y: 14; } Close {}
+                            MoveTo { x: 9; y: 9.5; } LineTo { x: 13.5; y: 9.5; } LineTo { x: 13.5; y: 14; } LineTo { x: 9; y: 14; } Close {}
+                        }
+                    }
+
+                    Text {
+                        text: Tr.plugins-empty;
+                        font-size: Tr.fs-13;
+                        font-weight: 500;
+                        color: Mac.label-sec;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            for p in root.plugins : MacGroup {
+                clip: true;
+
+                VerticalLayout {
+                    // Main plugin row
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        padding-top: 12px;
+                        padding-bottom: 12px;
+                        spacing: 12px;
+
+                        PluginIconTile {
+                            y: (parent.height - self.height) / 2;
+                            kind: p.icon-kind;
+                            active: p.enabled;
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+
+                            Text {
+                                text: p.name;
+                                font-size: Tr.fs-14;
+                                font-weight: 600;
+                                color: Mac.label;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: p.desc;
+                                font-size: Tr.fs-12;
+                                font-weight: 400;
+                                color: Mac.label-sec;
+                                overflow: elide;
+                            }
+                        }
+
+                        MacSwitch {
+                            y: (parent.height - self.height) / 2;
+                            checked: p.enabled;
+                            toggled => { root.toggle-plugin(p.id); }
+                        }
+                    }
+
+                    // Inline settings drawer — revealed smoothly only when enabled
+                    Rectangle {
+                        height: p.enabled ? (p.settings.length * 40px + 1px) : 0px;
+                        opacity: p.enabled ? 1.0 : 0.0;
+                        clip: true;
+                        animate height, opacity { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                        VerticalLayout {
+                            MacDivider {}
+
+                            for s in p.settings : HorizontalLayout {
+                                height: 40px;
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                spacing: 12px;
+                                alignment: space-between;
+
+                                Text {
+                                    text: s.label;
+                                    font-size: Tr.fs-13;
+                                    font-weight: 500;
+                                    color: s.kind == 1 ? Mac.label-sec : Mac.label;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                if s.kind == 0 : MacInput {
+                                    width: 112px;
+                                    height: 26px;
+                                    y: (parent.height - self.height) / 2;
+                                    text: s.value;
+                                    placeholder: s.placeholder;
+                                    accepted(v) => { root.set-plugin-setting-text(p.id, s.key, v); }
+                                }
+
+                                if s.kind == 1 : MacBtn {
+                                    height: 26px;
+                                    compact: true;
+                                    font-sz: 12px;
+                                    y: (parent.height - self.height) / 2;
+                                    text: s.action-label;
+                                    clicked => { root.plugin-setting-action(p.id, s.key); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

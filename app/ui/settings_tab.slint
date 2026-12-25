@@ -17,6 +17,12 @@ export component SettingsTab inherits VerticalLayout {
     in property <[LanguageItem]> filtered-languages;
     in-out property <bool> lang-menu-open;
     in-out property <string> lang-search-text;
+    property <bool> lang-dd-vis: root.lang-menu-open && root.settings-subtab == 0;
+    changed lang-menu-open => {
+        if root.lang-menu-open && root.settings-subtab == 0 {
+            lang-search-ti.focus();
+        }
+    }
     in property <string> hk-clicker;
     in property <string> hk-color;
     in property <string> hk-play;
@@ -135,9 +141,9 @@ export component SettingsTab inherits VerticalLayout {
                             y: (parent.height - self.height) / 2;
                             border-radius: 6px;
                             border-width: 1px;
-                            background: root.lang-menu-open ? #1A1A1F : (lang-ta.has-hover ? Mac.btn-hover-top : Mac.btn-top);
+                            background: root.lang-menu-open ? #222222 : (lang-ta.has-hover ? Mac.btn-hover-top : Mac.btn-top);
                             border-color: root.lang-menu-open ? #FFFFFF : (lang-ta.has-hover ? #FFFFFF28 : #FFFFFF14);
-                            animate background, border-color { duration: Fx.on ? 140ms : 0ms; }
+                            animate background, border-color { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                             lang-ta := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.open-language-picker(); }
@@ -230,7 +236,7 @@ export component SettingsTab inherits VerticalLayout {
                         Rectangle {
                             height: 44px;
                             opacity: root.target-window-set ? 1.0 : 0.48;
-                            animate opacity { duration: Fx.on ? 150ms : 0ms; }
+                            animate opacity { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                             HorizontalLayout {
                                 padding-left: 14px; padding-right: 14px; alignment: space-between;
                                 VerticalLayout {
@@ -316,31 +322,116 @@ export component SettingsTab inherits VerticalLayout {
                             HorizontalLayout {
                                 height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                                 Text { text: Tr.settings-hk-clicker; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                                MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 0 ? Tr.press-key : root.hk-clicker; selected: root.rebinding-slot == 0; clicked => { root.rebind-hotkey(0); } }
+                                Rectangle {
+                                    min-width: 72px; height: 26px; y: (parent.height - self.height) / 2;
+                                    border-radius: 6px;
+                                    border-width: 1px;
+                                    border-color: root.rebinding-slot == 0 ? #FFFFFF : (hk0.has-hover ? #FFFFFF32 : #FFFFFF1E);
+                                    background: root.rebinding-slot == 0 ? #FFFFFF20 : (hk0.has-hover ? #FFFFFF18 : #FFFFFF10);
+                                    animate background, border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                    hk0 := TouchArea { mouse-cursor: pointer; clicked => { root.rebind-hotkey(0); } }
+                                    HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px;
+                                        Text {
+                                            text: root.rebinding-slot == 0 ? Tr.press-key : root.hk-clicker;
+                                            font-family: "Cascadia Mono"; font-size: 12px; font-weight: 600;
+                                            color: root.rebinding-slot == 0 ? #FFFFFF : Mac.label;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                        }
+                                    }
+                                }
                             }
                             MacDivider {}
                             HorizontalLayout {
                                 height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                                 Text { text: Tr.settings-hk-record; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                                MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 1 ? Tr.press-key : root.hk-record; selected: root.rebinding-slot == 1; clicked => { root.rebind-hotkey(1); } }
+                                Rectangle {
+                                    min-width: 72px; height: 26px; y: (parent.height - self.height) / 2;
+                                    border-radius: 6px;
+                                    border-width: 1px;
+                                    border-color: root.rebinding-slot == 1 ? #FFFFFF : (hk1.has-hover ? #FFFFFF32 : #FFFFFF1E);
+                                    background: root.rebinding-slot == 1 ? #FFFFFF20 : (hk1.has-hover ? #FFFFFF18 : #FFFFFF10);
+                                    animate background, border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                    hk1 := TouchArea { mouse-cursor: pointer; clicked => { root.rebind-hotkey(1); } }
+                                    HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px;
+                                        Text {
+                                            text: root.rebinding-slot == 1 ? Tr.press-key : root.hk-record;
+                                            font-family: "Cascadia Mono"; font-size: 12px; font-weight: 600;
+                                            color: root.rebinding-slot == 1 ? #FFFFFF : Mac.label;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                        }
+                                    }
+                                }
                             }
                             MacDivider {}
                             HorizontalLayout {
                                 height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                                 Text { text: Tr.settings-hk-play; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                                MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 2 ? Tr.press-key : root.hk-play; selected: root.rebinding-slot == 2; clicked => { root.rebind-hotkey(2); } }
+                                Rectangle {
+                                    min-width: 72px; height: 26px; y: (parent.height - self.height) / 2;
+                                    border-radius: 6px;
+                                    border-width: 1px;
+                                    border-color: root.rebinding-slot == 2 ? #FFFFFF : (hk2.has-hover ? #FFFFFF32 : #FFFFFF1E);
+                                    background: root.rebinding-slot == 2 ? #FFFFFF20 : (hk2.has-hover ? #FFFFFF18 : #FFFFFF10);
+                                    animate background, border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                    hk2 := TouchArea { mouse-cursor: pointer; clicked => { root.rebind-hotkey(2); } }
+                                    HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px;
+                                        Text {
+                                            text: root.rebinding-slot == 2 ? Tr.press-key : root.hk-play;
+                                            font-family: "Cascadia Mono"; font-size: 12px; font-weight: 600;
+                                            color: root.rebinding-slot == 2 ? #FFFFFF : Mac.label;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                        }
+                                    }
+                                }
                             }
                             MacDivider {}
                             HorizontalLayout {
                                 height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                                 Text { text: Tr.settings-hk-trigger; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                                MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 4 ? Tr.press-key : root.hk-color; selected: root.rebinding-slot == 4; clicked => { root.rebind-hotkey(4); } }
+                                Rectangle {
+                                    min-width: 72px; height: 26px; y: (parent.height - self.height) / 2;
+                                    border-radius: 6px;
+                                    border-width: 1px;
+                                    border-color: root.rebinding-slot == 4 ? #FFFFFF : (hk4.has-hover ? #FFFFFF32 : #FFFFFF1E);
+                                    background: root.rebinding-slot == 4 ? #FFFFFF20 : (hk4.has-hover ? #FFFFFF18 : #FFFFFF10);
+                                    animate background, border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                    hk4 := TouchArea { mouse-cursor: pointer; clicked => { root.rebind-hotkey(4); } }
+                                    HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px;
+                                        Text {
+                                            text: root.rebinding-slot == 4 ? Tr.press-key : root.hk-color;
+                                            font-family: "Cascadia Mono"; font-size: 12px; font-weight: 600;
+                                            color: root.rebinding-slot == 4 ? #FFFFFF : Mac.label;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                        }
+                                    }
+                                }
                             }
                             MacDivider {}
                             HorizontalLayout {
                                 height: 44px; padding-left: 14px; padding-right: 14px; alignment: space-between;
                                 Text { text: Tr.settings-hk-stop; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                                MacBtn { width: 120px; height: 26px; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.rebinding-slot == 3 ? Tr.press-key : root.hk-stop; selected: root.rebinding-slot == 3; clicked => { root.rebind-hotkey(3); } }
+                                Rectangle {
+                                    min-width: 72px; height: 26px; y: (parent.height - self.height) / 2;
+                                    border-radius: 6px;
+                                    border-width: 1px;
+                                    border-color: root.rebinding-slot == 3 ? #FFFFFF : (hk3.has-hover ? #FFFFFF32 : #FFFFFF1E);
+                                    background: root.rebinding-slot == 3 ? #FFFFFF20 : (hk3.has-hover ? #FFFFFF18 : #FFFFFF10);
+                                    animate background, border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                    hk3 := TouchArea { mouse-cursor: pointer; clicked => { root.rebind-hotkey(3); } }
+                                    HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px;
+                                        Text {
+                                            text: root.rebinding-slot == 3 ? Tr.press-key : root.hk-stop;
+                                            font-family: "Cascadia Mono"; font-size: 12px; font-weight: 600;
+                                            color: root.rebinding-slot == 3 ? #FFFFFF : Mac.label;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -427,7 +518,7 @@ export component SettingsTab inherits VerticalLayout {
                         height: parent.height;
                         border-radius: 3px;
                         background: #FFFFFF;
-                        animate width { duration: Fx.on ? 120ms : 0ms; }
+                        animate width { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     }
                 }
             }
@@ -478,7 +569,7 @@ export component SettingsTab inherits VerticalLayout {
         MacGroup {
             VerticalLayout {
                 HorizontalLayout {
-                    height: 42px; padding-left: 14px; padding-right: 12px; alignment: space-between;
+                    height: 44px; padding-left: 16px; padding-right: 16px; alignment: space-between;
                     VerticalLayout {
                         alignment: center;
                         Text { text: Tr.settings-update-notifications; font-size: Tr.fs-14; font-weight: Tr.weight-ui; color: Mac.label; }
@@ -487,7 +578,7 @@ export component SettingsTab inherits VerticalLayout {
                 }
                 MacDivider {}
                 HorizontalLayout {
-                    height: 42px; padding-left: 14px; padding-right: 12px; alignment: space-between;
+                    height: 44px; padding-left: 16px; padding-right: 16px; alignment: space-between;
                     VerticalLayout {
                         alignment: center;
                         Text { text: Tr.settings-show-whats-new-after; font-size: Tr.fs-14; font-weight: Tr.weight-ui; color: Mac.label; }
@@ -499,8 +590,10 @@ export component SettingsTab inherits VerticalLayout {
             }
         }
 
-        // Unified searchable Language dropdown overlay (search bar + flag list)
-        if root.lang-menu-open && root.settings-subtab == 0 : lang-fs := FocusScope {
+        // Always-mounted Language dropdown overlay so height/opacity/rows animate smoothly on open & close
+        lang-fs := FocusScope {
+            visible: lang-dd-rect.opacity > 0.01;
+            enabled: root.lang-dd-vis;
             width: 100%;
             height: 100%;
             key-pressed(ev) => {
@@ -513,24 +606,29 @@ export component SettingsTab inherits VerticalLayout {
             }
 
             TouchArea {
+                enabled: root.lang-dd-vis;
                 clicked => {
                     root.lang-menu-open = false;
                     root.lang-search-text = "";
                 }
             }
 
-            Rectangle {
+            lang-dd-rect := Rectangle {
+                property <length> target-h: min(37px + (root.filtered-languages.length == 0 ? 44px : root.filtered-languages.length * 34px + 8px), 283px);
                 x: lang-box.absolute-position.x - body.absolute-position.x;
                 y: lang-box.absolute-position.y - body.absolute-position.y;
                 width: lang-box.width;
-                height: min(38px + (root.filtered-languages.length == 0 ? 44px : root.filtered-languages.length * 34px + 10px), 296px);
+                height: root.lang-dd-vis ? self.target-h : 36px;
+                opacity: root.lang-dd-vis ? 1.0 : 0.0;
                 border-radius: 8px;
-                background: #1B1B1E;
+                background: #1C1C1C;
                 border-width: 1px;
-                border-color: #FFFFFF38;
+                border-color: #FFFFFF28;
                 drop-shadow-blur: 18px;
                 drop-shadow-color: #00000090;
                 clip: true;
+                animate height { duration: Fx.on ? 240ms : 0ms; easing: cubic-bezier(0.34, 1.48, 0.64, 1.0); }
+                animate opacity { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
                 TouchArea {
                     clicked => { lang-fs.focus(); }
@@ -540,7 +638,7 @@ export component SettingsTab inherits VerticalLayout {
                     // Search bar header (replaces closed dropdown trigger in place)
                     Rectangle {
                         height: 36px;
-                        background: #202024;
+                        background: #282828;
                         HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 8px;
@@ -582,7 +680,6 @@ export component SettingsTab inherits VerticalLayout {
                                     color: #FFFFFF;
                                     vertical-alignment: center;
                                     single-line: true;
-                                    init => { self.focus(); }
                                     edited => { root.search-languages(self.text); }
                                     accepted => { root.select-first-language(); }
                                     key-pressed(ev) => {
@@ -610,12 +707,19 @@ export component SettingsTab inherits VerticalLayout {
                                         lang-search-ti.focus();
                                     }
                                 }
-                                Text {
-                                    text: "×";
-                                    font-size: 13px;
-                                    color: lclr-ta.has-hover ? #FFFFFF : Mac.label-sec;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
+                                Path {
+                                    x: 5px;
+                                    y: 5px;
+                                    width: 10px;
+                                    height: 10px;
+                                    viewbox-width: 10;
+                                    viewbox-height: 10;
+                                    stroke: lclr-ta.has-hover ? #FFFFFF : Mac.label-sec;
+                                    stroke-width: 1.5px;
+                                    MoveTo { x: 2; y: 2; }
+                                    LineTo { x: 8; y: 8; }
+                                    MoveTo { x: 8; y: 2; }
+                                    LineTo { x: 2; y: 8; }
                                 }
                             }
 
@@ -660,18 +764,22 @@ export component SettingsTab inherits VerticalLayout {
                         }
                     }
 
-                    if root.filtered-languages.length > 0 : ScrollView {
+                    if root.filtered-languages.length > 0 : lang-scroll := ScrollView {
                         vertical-stretch: 1;
                         VerticalLayout {
                             padding: 5px;
                             spacing: 2px;
                             alignment: start;
 
-                            for lang in root.filtered-languages : Rectangle {
+                            for lang[idx] in root.filtered-languages : row := Rectangle {
                                 height: 32px;
-                                border-radius: 6px;
-                                background: lang.active ? Mac.chip-active-bg : (lopt-ta.has-hover ? #FFFFFF10 : transparent);
+                                property <length> row-top: 5px + idx * 34px + lang-scroll.content-y;
+                                property <bool> in-view: lang-scroll.visible-height <= 0px
+                                    || (row-top + 32px > -4px && row-top < lang-scroll.visible-height + 4px);
+                                property <bool> shown: root.lang-dd-vis && self.in-view;
+
                                 lopt-ta := TouchArea {
+                                    enabled: root.lang-dd-vis;
                                     mouse-cursor: pointer;
                                     clicked => {
                                         root.lang-menu-open = false;
@@ -679,7 +787,20 @@ export component SettingsTab inherits VerticalLayout {
                                         root.select-language(lang.code);
                                     }
                                 }
-                                HorizontalLayout {
+
+                                Rectangle {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    x: (Fx.on && lopt-ta.has-hover) ? 3px : 0px;
+                                    y: (!Fx.on || row.shown) ? 0px : (!root.lang-dd-vis ? -10px : (row.row-top >= lang-scroll.visible-height / 2 ? 12px : -12px));
+                                    opacity: (!Fx.on || row.shown) ? 1.0 : 0.0;
+                                    border-radius: 6px;
+                                    background: lang.active ? Mac.chip-active-bg : (lopt-ta.has-hover ? #FFFFFF10 : transparent);
+                                    animate y { duration: Fx.on ? 230ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                                    animate x { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                                    animate opacity, background { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                                    HorizontalLayout {
                                     padding-left: 8px;
                                     padding-right: 8px;
                                     spacing: 8px;
@@ -699,7 +820,7 @@ export component SettingsTab inherits VerticalLayout {
                                             text: lang.name;
                                             font-family: lang.font-family;
                                             font-size: 13px * lang.font-scale;
-                                            font-weight: lang.active ? 700 : 500;
+                                            font-weight: lang.active ? 600 : 500;
                                             color: lang.active ? #FFFFFF : Mac.label;
                                             vertical-alignment: center;
                                             overflow: elide;
@@ -715,12 +836,18 @@ export component SettingsTab inherits VerticalLayout {
                                         }
                                     }
 
-                                    if lang.active : Text {
-                                        text: "✓";
-                                        font-size: 13px;
-                                        font-weight: 700;
-                                        color: #FFFFFF;
-                                        vertical-alignment: center;
+                                    if lang.active : Path {
+                                        width: 12px;
+                                        height: 10px;
+                                        y: (parent.height - self.height) / 2;
+                                        viewbox-width: 12;
+                                        viewbox-height: 10;
+                                        stroke: #FFFFFF;
+                                        stroke-width: 1.5px;
+                                        MoveTo { x: 1.5; y: 5.2; }
+                                        LineTo { x: 4.5; y: 8.2; }
+                                        LineTo { x: 10.5; y: 1.8; }
+                                    }
                                     }
                                 }
                             }
@@ -751,14 +878,17 @@ export component SettingsTab inherits VerticalLayout {
                 x: twin.absolute-position.x - body.absolute-position.x;
                 y: twin.absolute-position.y - body.absolute-position.y + twin.height + 4px;
                 width: 320px;
-                max-height: 230px;
+                max-height: min(228px, max(64px, body.height - (twin.absolute-position.y - body.absolute-position.y + twin.height + 12px)));
                 border-radius: 8px;
-                background: #1E1E1E;
+                background: #222222;
                 border-width: 1px;
-                border-color: #FFFFFF1C;
+                border-color: #FFFFFF24;
+                drop-shadow-blur: 18px;
+                drop-shadow-color: #00000090;
+                clip: true;
 
                 ScrollView {
-                    max-height: 226px;
+                    max-height: parent.height;
                     VerticalLayout {
                         padding: 6px;
                         spacing: 3px;
@@ -778,13 +908,28 @@ export component SettingsTab inherits VerticalLayout {
                             HorizontalLayout {
                                 padding-left: 8px;
                                 padding-right: 8px;
+                                spacing: 8px;
+                                alignment: space-between;
                                 Text {
+                                    horizontal-stretch: 1;
                                     text: Tr.settings-any-window;
                                     font-size: Tr.fs-13;
-                                    font-weight: !root.target-window-set ? 700 : 500;
+                                    font-weight: !root.target-window-set ? 600 : 500;
                                     color: !root.target-window-set ? #FFFFFF : Mac.label-sec;
                                     vertical-alignment: center;
                                     overflow: elide;
+                                }
+                                if !root.target-window-set : Path {
+                                    width: 12px;
+                                    height: 10px;
+                                    y: (parent.height - self.height) / 2;
+                                    viewbox-width: 12;
+                                    viewbox-height: 10;
+                                    stroke: #FFFFFF;
+                                    stroke-width: 1.5px;
+                                    MoveTo { x: 1.5; y: 5.2; }
+                                    LineTo { x: 4.5; y: 8.2; }
+                                    LineTo { x: 10.5; y: 1.8; }
                                 }
                             }
                         }
@@ -803,13 +948,28 @@ export component SettingsTab inherits VerticalLayout {
                             HorizontalLayout {
                                 padding-left: 8px;
                                 padding-right: 8px;
+                                spacing: 8px;
+                                alignment: space-between;
                                 Text {
+                                    horizontal-stretch: 1;
                                     text: w.title;
                                     font-size: Tr.fs-13;
-                                    font-weight: w.active ? 700 : 500;
+                                    font-weight: w.active ? 600 : 500;
                                     color: w.active ? #FFFFFF : Mac.label;
                                     vertical-alignment: center;
                                     overflow: elide;
+                                }
+                                if w.active : Path {
+                                    width: 12px;
+                                    height: 10px;
+                                    y: (parent.height - self.height) / 2;
+                                    viewbox-width: 12;
+                                    viewbox-height: 10;
+                                    stroke: #FFFFFF;
+                                    stroke-width: 1.5px;
+                                    MoveTo { x: 1.5; y: 5.2; }
+                                    LineTo { x: 4.5; y: 8.2; }
+                                    LineTo { x: 10.5; y: 1.8; }
                                 }
                             }
                         }

@@ -293,11 +293,11 @@
         );
         draw_into(&mut buf, hw as usize);
 
-        // Click "Settings" sidebar row (x=86, y=178)
-        click_at(86.0, 178.0);
+        // Click "Settings" sidebar row (x=86, y=218 — shifted by Plugins row at y=178)
+        click_at(86.0, 218.0);
         assert_eq!(
             ui.get_active_tab(),
-            3,
+            4,
             "Settings sidebar click did not switch tab"
         );
         draw_into(&mut buf, hw as usize);
@@ -399,7 +399,7 @@
         ui.set_update_available(false);
 
         // Floating Bar widget toggles live in Settings -> General (subtab 0).
-        ui.set_active_tab(3);
+        ui.set_active_tab(4);
         ui.set_settings_subtab(0);
         draw_into(&mut buf, hw as usize);
         click_at(230.0, 304.0);
@@ -515,7 +515,7 @@
                 save_rgb_bmp(&p.join(file), hw, hh, &buf);
             }
         }
-        ui.set_active_tab(3);
+        ui.set_active_tab(4);
         i18n::set_language("en");
         i18n::apply_to_main(&ui);
         sync_all(&ui, &eng, &st, true);
@@ -537,12 +537,13 @@
                 (0, "mac_01_clicker.bmp"),
                 (1, "mac_02_macro.bmp"),
                 (2, "mac_02b_color.bmp"),
+                (3, "mac_02c_plugins.bmp"),
             ] {
                 ui.set_active_tab(tab);
                 draw_into(&mut buf, hw as usize);
                 save_rgb_bmp(&p.join(name), hw, hh, &buf);
             }
-            ui.set_active_tab(3);
+            ui.set_active_tab(4);
             ui.set_settings_subtab(0);
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("mac_03_settings.bmp"), hw, hh, &buf);

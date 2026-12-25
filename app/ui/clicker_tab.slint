@@ -66,7 +66,7 @@ export component ClickerTab inherits VerticalLayout {
         padding-right: 20px;
         padding-top: 16px;
         padding-bottom: 12px;
-        spacing: 14px;
+        spacing: 16px;
 
         // Page Title
         HorizontalLayout {
@@ -86,12 +86,16 @@ export component ClickerTab inherits VerticalLayout {
         }
 
         // Sub-navigation: Clicker | Options
-        MacSegmented {
-            height: 28px;
-            a: Tr.clicker-subtab-clicker;
-            b: Tr.clicker-subtab-options;
-            current: root.clicker-subtab;
-            select(i) => { if root.clicker-subtab != i { root.clicker-subtab = i; root.tab-changed(); } }
+        HorizontalLayout {
+            alignment: start;
+            MacSegmented {
+                width: 244px;
+                height: 28px;
+                a: Tr.clicker-subtab-clicker;
+                b: Tr.clicker-subtab-options;
+                current: root.clicker-subtab;
+                select(i) => { if root.clicker-subtab != i { root.clicker-subtab = i; root.tab-changed(); } }
+            }
         }
 
         Rectangle {
@@ -105,7 +109,7 @@ export component ClickerTab inherits VerticalLayout {
                     width: parent.width;
                     height: parent.height;
                     alignment: start;
-                    spacing: 14px;
+                    spacing: 16px;
 
             // Group 1: Click Speed
             VerticalLayout {
@@ -114,9 +118,9 @@ export component ClickerTab inherits VerticalLayout {
                 MacGroup {
                     VerticalLayout {
                         HorizontalLayout {
-                            height: 42px;
-                            padding-left: 14px;
-                            padding-right: 14px;
+                            height: 44px;
+                            padding-left: 16px;
+                            padding-right: 16px;
                             alignment: space-between;
                             Text { text: Tr.clicker-speed; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                             HorizontalLayout {
@@ -132,63 +136,63 @@ export component ClickerTab inherits VerticalLayout {
                         MacDivider {}
 
                         HorizontalLayout {
-                            height: 42px;
-                            padding-left: 14px;
-                            padding-right: 14px;
+                            height: 44px;
+                            padding-left: 16px;
+                            padding-right: 16px;
                             alignment: space-between;
                             Text { text: Tr.clicker-quick-speeds; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                             HorizontalLayout {
                                 spacing: 6px;
                                 alignment: end;
-                                MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "1"; selected: root.cps-preset == 1; clicked => { root.set-cps-preset(1); } }
-                                MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "10"; selected: root.cps-preset == 10; clicked => { root.set-cps-preset(10); } }
-                                MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "20"; selected: root.cps-preset == 20; clicked => { root.set-cps-preset(20); } }
-                                MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "50"; selected: root.cps-preset == 50; clicked => { root.set-cps-preset(50); } }
-                                MacBtn { width: 42px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "100"; selected: root.cps-preset == 100; clicked => { root.set-cps-preset(100); } }
+                                MacBtn { width: 44px; height: 28px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "1"; selected: root.cps-preset == 1; clicked => { root.set-cps-preset(1); } }
+                                MacBtn { width: 44px; height: 28px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "10"; selected: root.cps-preset == 10; clicked => { root.set-cps-preset(10); } }
+                                MacBtn { width: 44px; height: 28px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "20"; selected: root.cps-preset == 20; clicked => { root.set-cps-preset(20); } }
+                                MacBtn { width: 44px; height: 28px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "50"; selected: root.cps-preset == 50; clicked => { root.set-cps-preset(50); } }
+                                MacBtn { width: 44px; height: 28px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "100"; selected: root.cps-preset == 100; clicked => { root.set-cps-preset(100); } }
                             }
                         }
                         MacDivider {}
 
-                        HorizontalLayout {
-                            height: 48px;
-                            padding-left: 14px;
-                            padding-right: 14px;
-                            spacing: 8px;
-                            alignment: space-between;
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 1px;
-                                Text { text: Tr.clicker-bench-title; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
-                                Text { text: root.bench-status-text; font-size: Tr.fs-13; font-weight: 500; color: Mac.label-sec; overflow: elide; }
-                            }
-                            HorizontalLayout {
-                                spacing: 6px;
-                                alignment: end;
-                                if root.bench-rec-cps > 0 : MacBtn {
-                                    min-width: 92px; height: 26px; compact: true; mono: true; font-sz: 12px;
-                                    y: (parent.height - self.height) / 2;
-                                    text: root.bench-apply-label;
-                                    clicked => { root.apply-recommended-cps(); }
-                                }
-                                MacBtn {
-                                    min-width: 96px; height: 26px; compact: true; font-sz: 12px;
-                                    y: (parent.height - self.height) / 2;
-                                    text: root.bench-btn-label;
-                                    selected: root.bench-running;
-                                    clicked => { root.run-cpu-bench(); }
-                                }
-                            }
-                        }
                         VerticalLayout {
-                            padding-left: 14px;
-                            padding-right: 14px;
-                            padding-bottom: 10px;
-                            spacing: 0px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: space-between;
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 2px;
+                                    Text { text: Tr.clicker-bench-title; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
+                                    Text { text: root.bench-status-text; font-size: Tr.fs-13; font-weight: 500; color: Mac.label-sec; overflow: elide; }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: end;
+                                    if root.bench-rec-cps > 0 : MacBtn {
+                                        width: 96px; height: 28px; compact: true; mono: true; font-sz: 12px;
+                                        y: (parent.height - self.height) / 2;
+                                        text: root.bench-apply-label;
+                                        clicked => { root.apply-recommended-cps(); }
+                                    }
+                                    MacBtn {
+                                        width: 96px; height: 28px; compact: true; font-sz: 12px;
+                                        y: (parent.height - self.height) / 2;
+                                        text: root.bench-btn-label;
+                                        selected: root.bench-running;
+                                        clicked => { root.run-cpu-bench(); }
+                                    }
+                                }
+                            }
+
                             Text {
                                 text: Tr.clicker-bench-desc;
                                 font-size: Tr.fs-12;
                                 font-weight: 400;
-                                color: Mac.label-sec;
+                                color: Mac.label-ter;
                                 wrap: word-wrap;
                             }
                         }
@@ -203,9 +207,9 @@ export component ClickerTab inherits VerticalLayout {
                 MacGroup {
                     VerticalLayout {
                         HorizontalLayout {
-                            height: 42px;
-                            padding-left: 14px;
-                            padding-right: 14px;
+                            height: 44px;
+                            padding-left: 16px;
+                            padding-right: 16px;
                             alignment: space-between;
                             Text { text: Tr.clicker-mouse-button; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                             MacSegmented { width: 244px; y: (parent.height - self.height) / 2; a: Tr.left; b: Tr.right; c: Tr.middle; current: root.click-btn; select(i) => { root.set-click-btn(i); } }
@@ -213,9 +217,9 @@ export component ClickerTab inherits VerticalLayout {
                         MacDivider {}
 
                         HorizontalLayout {
-                            height: 42px;
-                            padding-left: 14px;
-                            padding-right: 14px;
+                            height: 44px;
+                            padding-left: 16px;
+                            padding-right: 16px;
                             alignment: space-between;
                             Text { text: Tr.clicker-click-type; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                             MacSegmented { width: 244px; y: (parent.height - self.height) / 2; a: Tr.clicker-single; b: Tr.clicker-double; c: Tr.clicker-hold; current: root.click-act; select(i) => { root.set-click-act(i); } }
@@ -223,9 +227,9 @@ export component ClickerTab inherits VerticalLayout {
                         MacDivider {}
 
                         HorizontalLayout {
-                            height: 42px;
-                            padding-left: 14px;
-                            padding-right: 14px;
+                            height: 44px;
+                            padding-left: 16px;
+                            padding-right: 16px;
                             alignment: space-between;
                             Text { text: Tr.clicker-where-to-click; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                             MacSegmented { width: 244px; y: (parent.height - self.height) / 2; a: Tr.clicker-my-mouse; b: Tr.clicker-one-spot; c: Tr.clicker-multi-spot; current: root.click-target-mode; select(i) => { root.set-click-target-mode(i); } }
@@ -233,13 +237,13 @@ export component ClickerTab inherits VerticalLayout {
 
                         if root.click-target-mode == 1 : HorizontalLayout {
                             height: 40px;
-                            padding-left: 14px;
-                            padding-right: 14px;
+                            padding-left: 16px;
+                            padding-right: 16px;
                             alignment: space-between;
                             Text { text: Tr.clicker-screen-spot; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
                             HorizontalLayout {
                                 spacing: 8px;
-                                MacBtn { width: 84px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: Tr.pick-spot; clicked => { root.pick-fixed(); } }
+                                MacBtn { width: 84px; height: 28px; compact: true; y: (parent.height - self.height) / 2; text: Tr.pick-spot; clicked => { root.pick-fixed(); } }
                                 Text { text: "X"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                                 MacInput { width: 58px; y: (parent.height - self.height) / 2; text <=> root.fixed-x-text; accepted(v) => { root.set-fixed-x(v); root.normalize-inputs(); } edited(v) => { root.set-fixed-x(v); } }
                                 Text { text: "Y"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
@@ -250,11 +254,11 @@ export component ClickerTab inherits VerticalLayout {
                         if root.click-target-mode == 2 : VerticalLayout {
                             Rectangle { height: 1px; background: Mac.divider; }
                             Rectangle {
-                                height: 40px;
+                                height: 44px;
                                 background: #FFFFFF04;
                                 HorizontalLayout {
-                                    padding-left: 14px;
-                                    padding-right: 14px;
+                                    padding-left: 16px;
+                                    padding-right: 16px;
                                     spacing: 8px;
                                     Text {
                                         text: root.multi-points-label;
@@ -264,43 +268,55 @@ export component ClickerTab inherits VerticalLayout {
                                         color: Mac.label-sec;
                                         vertical-alignment: center;
                                     }
-                                    MacBtn { width: 102px; height: 24px; compact: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: Tr.clicker-add-spot; clicked => { root.pick-multi(); } }
-                                    MacBtn { width: 56px; height: 24px; compact: true; ghost: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: Tr.clear; clicked => { root.clear-multi(); } }
                                     // Scrollable strip: drag or use a horizontal wheel/touchpad gesture when there are more spots than fit.
                                     Flickable {
                                         horizontal-stretch: 1;
-                                        height: 24px;
+                                        height: 26px;
                                         y: (parent.height - self.height) / 2;
                                         content-width: chips.preferred-width;
-                                        content-height: 24px;
+                                        content-height: 26px;
                                         interactive: true;
                                         mouse-drag-pan-enabled: true;
                                         chips := HorizontalLayout {
-                                            height: 24px;
+                                            height: 26px;
                                             spacing: 6px;
                                             alignment: start;
                                             for pt[idx] in root.multi-points : Rectangle {
-                                                height: 24px;
+                                                height: 26px;
                                                 border-radius: 6px;
                                                 background: Mac.well;
+                                                border-width: 1px;
+                                                border-color: #FFFFFF12;
                                                 HorizontalLayout {
                                                     padding-left: 8px;
                                                     padding-right: 4px;
                                                     spacing: 4px;
-                                                    Text { text: pt.label; font-family: "Cascadia Mono"; font-size: 13px; color: Mac.label; vertical-alignment: center; }
+                                                    Text { text: pt.label; font-family: "Cascadia Mono"; font-size: 12px; color: Mac.label; vertical-alignment: center; }
                                                     Rectangle {
-                                                        width: 20px;
-                                                        height: 20px;
+                                                        width: 18px;
+                                                        height: 18px;
                                                         y: (parent.height - self.height) / 2;
                                                         border-radius: 4px;
                                                         background: mrm-ta.has-hover ? Mac.red.with-alpha(0.22) : transparent;
                                                         mrm-ta := TouchArea { mouse-cursor: pointer; clicked => { root.remove-multi(idx); } }
-                                                        Text { text: "×"; font-size: 13px; color: mrm-ta.has-hover ? Mac.red : Mac.label-sec; horizontal-alignment: center; vertical-alignment: center; }
+                                                        Path {
+                                                            width: 8px;
+                                                            height: 8px;
+                                                            x: (parent.width - 8px) / 2;
+                                                            y: (parent.height - 8px) / 2;
+                                                            viewbox-width: 8;
+                                                            viewbox-height: 8;
+                                                            stroke: mrm-ta.has-hover ? Mac.red : Mac.label-sec;
+                                                            stroke-width: 1.4px;
+                                                            commands: "M 1.5 1.5 L 6.5 6.5 M 6.5 1.5 L 1.5 6.5";
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     }
+                                    MacBtn { width: 96px; height: 28px; compact: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: Tr.clicker-add-spot; clicked => { root.pick-multi(); } }
+                                    MacBtn { width: 56px; height: 28px; compact: true; ghost: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: Tr.clear; clicked => { root.clear-multi(); } }
                                 }
                             }
                         }
@@ -319,75 +335,96 @@ export component ClickerTab inherits VerticalLayout {
                 VerticalLayout {
                     width: parent.width;
                     height: parent.height;
-                    spacing: 12px;
+                    spacing: 16px;
                     alignment: start;
 
             VerticalLayout {
-                spacing: 6px;
+                spacing: 8px;
                 SectionLabel { text: Tr.clicker-stop-trigger-section; }
                 MacGroup {
                     VerticalLayout {
                         HorizontalLayout {
-                            height: 40px;
-                            padding-left: 14px;
-                            padding-right: 14px;
+                            height: 44px;
+                            padding-left: 16px;
+                            padding-right: 16px;
                             alignment: space-between;
                             Text { text: Tr.clicker-stop-after; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                             HorizontalLayout {
-                                spacing: 6px;
+                                spacing: 8px;
                                 if root.click-rep-mode == 1 : HorizontalLayout {
-                                    spacing: 4px;
+                                    spacing: 6px;
                                     MacInput { width: 56px; y: (parent.height - self.height) / 2; text <=> root.click-rep-count; accepted(v) => { root.set-click-rep-count(v); root.normalize-inputs(); } edited(v) => { root.set-click-rep-count(v); } }
                                     Text { text: Tr.clicks; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
                                 }
                                 if root.click-rep-mode == 2 : HorizontalLayout {
-                                    spacing: 4px;
+                                    spacing: 6px;
                                     MacInput { width: 56px; y: (parent.height - self.height) / 2; text <=> root.click-rep-sec; accepted(v) => { root.set-click-rep-sec(v); root.normalize-inputs(); } edited(v) => { root.set-click-rep-sec(v); } }
                                     Text { text: Tr.sec; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
                                 }
-                                MacSegmented { width: 228px; y: (parent.height - self.height) / 2; a: Tr.clicker-never; b: Tr.clicker-count; c: Tr.clicker-timer; current: root.click-rep-mode; select(i) => { root.set-click-rep-mode(i); } }
+                                MacSegmented { width: 244px; y: (parent.height - self.height) / 2; a: Tr.clicker-never; b: Tr.clicker-count; c: Tr.clicker-timer; current: root.click-rep-mode; select(i) => { root.set-click-rep-mode(i); } }
                             }
                         }
                         MacDivider {}
                         HorizontalLayout {
-                            height: 40px;
-                            padding-left: 14px;
-                            padding-right: 14px;
+                            height: 44px;
+                            padding-left: 16px;
+                            padding-right: 16px;
                             alignment: space-between;
                             Text { text: Tr.clicker-hotkey-style; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                             HorizontalLayout {
-                                spacing: 6px;
+                                spacing: 8px;
                                 if root.click-trig-mode == 2 : HorizontalLayout {
-                                    spacing: 4px;
-                                    MacInput { width: 50px; y: (parent.height - self.height) / 2; text <=> root.burst-count-text; placeholder: "10"; accepted(v) => { root.set-burst-count(v); root.normalize-inputs(); } edited(v) => { root.set-burst-count(v); } }
+                                    spacing: 6px;
+                                    MacInput { width: 56px; y: (parent.height - self.height) / 2; text <=> root.burst-count-text; placeholder: "10"; accepted(v) => { root.set-burst-count(v); root.normalize-inputs(); } edited(v) => { root.set-burst-count(v); } }
                                     Text { text: Tr.clicks; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
                                 }
-                                MacSegmented { width: 228px; y: (parent.height - self.height) / 2; a: Tr.clicker-on-off; b: Tr.clicker-hold-key; c: Tr.clicker-burst; current: root.click-trig-mode; select(i) => { root.set-click-trig-mode(i); } }
+                                MacSegmented { width: 244px; y: (parent.height - self.height) / 2; a: Tr.clicker-on-off; b: Tr.clicker-hold-key; c: Tr.clicker-burst; current: root.click-trig-mode; select(i) => { root.set-click-trig-mode(i); } }
+                            }
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 8px;
+                SectionLabel { text: "Pacing"; }
+                MacGroup {
+                    VerticalLayout {
+                        HorizontalLayout {
+                            height: 44px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            alignment: space-between;
+                            Text { text: Tr.clicker-start-delay; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: end;
+                                MacInput { width: 64px; y: (parent.height - self.height) / 2; text <=> root.start-delay-text; accepted(v) => { root.set-start-delay(v); root.normalize-inputs(); } edited(v) => { root.set-start-delay(v); } }
+                                Text { text: Tr.sec-short; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
                             }
                         }
                         MacDivider {}
                         HorizontalLayout {
-                            height: 40px;
-                            padding-left: 14px;
-                            padding-right: 14px;
+                            height: 44px;
+                            padding-left: 16px;
+                            padding-right: 16px;
                             alignment: space-between;
+                            Text { text: Tr.clicker-speed-cap; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                             HorizontalLayout {
                                 spacing: 6px;
-                                Text { text: Tr.clicker-start-delay; font-size: Tr.fs-14; font-weight: Tr.weight-ui; color: Mac.label; vertical-alignment: center; }
-                                MacInput { width: 42px; y: (parent.height - self.height) / 2; text <=> root.start-delay-text; accepted(v) => { root.set-start-delay(v); root.normalize-inputs(); } edited(v) => { root.set-start-delay(v); } }
-                                Text { text: Tr.sec-short; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
+                                alignment: end;
+                                MacInput { width: 64px; y: (parent.height - self.height) / 2; text <=> root.speed-cap-text; placeholder: Tr.off; accepted(v) => { root.set-speed-cap(v); root.normalize-inputs(); } edited(v) => { root.set-speed-cap(v); } }
+                                Text { text: "/s"; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
                             }
-                            HorizontalLayout {
-                                spacing: 6px;
-                                Text { text: Tr.clicker-speed-cap; font-size: Tr.fs-14; font-weight: Tr.weight-ui; color: Mac.label; vertical-alignment: center; }
-                                MacInput { width: 50px; y: (parent.height - self.height) / 2; text <=> root.speed-cap-text; placeholder: Tr.off; accepted(v) => { root.set-speed-cap(v); root.normalize-inputs(); } edited(v) => { root.set-speed-cap(v); } }
-                                Text { text: "/s"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
-                            }
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Text { text: Tr.clicker-natural-pace; font-size: Tr.fs-14; font-weight: Tr.weight-ui; color: Mac.label; vertical-alignment: center; }
-                                MacSwitch { y: (parent.height - self.height) / 2; checked: root.click-humanize; toggled => { root.toggle-click-humanize(); } }
-                            }
+                        }
+                        MacDivider {}
+                        HorizontalLayout {
+                            height: 44px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            alignment: space-between;
+                            Text { text: Tr.clicker-natural-pace; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                            MacSwitch { y: (parent.height - self.height) / 2; checked: root.click-humanize; toggled => { root.toggle-click-humanize(); } }
                         }
                     }
                 }
@@ -400,7 +437,7 @@ export component ClickerTab inherits VerticalLayout {
     // Pinned Action Bar
     Rectangle {
         horizontal-stretch: 1;
-        height: 58px;
+        height: 56px;
         background: Mac.footer;
         Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Mac.seam; }
         HorizontalLayout {
@@ -413,15 +450,38 @@ export component ClickerTab inherits VerticalLayout {
             VerticalLayout {
                 width: parent.width - 192px;
                 alignment: center;
-                spacing: 3px;
+                spacing: 4px;
                 Rectangle {
-                    width: min(fstat.preferred-width + 20px, parent.width); height: 24px;
+                    width: min(fstat.preferred-width + (root.clicker-running ? 28px : 18px), parent.width);
+                    height: 24px;
                     border-radius: 7px;
-                    background: root.clicker-running ? #FFFFFF14 : #FFFFFF0A;
+                    background: root.clicker-running ? #FFFFFF1A : #FFFFFF0A;
                     border-width: 1px;
-                    border-color: root.clicker-running ? #FFFFFF33 : #FFFFFF14;
+                    border-color: root.clicker-running ? #FFFFFF40 : #FFFFFF14;
                     animate background, border-color { duration: Fx.on ? 150ms : 0ms; }
-                    fstat := Text { width: parent.width - 16px; x: 8px; text: root.clicker-footer-top; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label; horizontal-alignment: center; overflow: elide; }
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 6px;
+                        alignment: center;
+                        if root.clicker-running : Rectangle {
+                            width: 6px;
+                            height: 6px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 3px;
+                            background: #FFFFFF;
+                        }
+                        fstat := Text {
+                            text: root.clicker-footer-top;
+                            font-family: "Cascadia Mono";
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Mac.label;
+                            vertical-alignment: center;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                    }
                 }
                 Text {
                     text: root.clicker-footer-sub;

@@ -359,5 +359,12 @@
   "storage_err_bad_schema": "Невалидна версия на схемата на макроса.",
   "storage_err_newer": "Макросът е създаден в по-нова версия на Relay — обновете Relay.",
   "storage_err_no_steps": "Този макрос няма стъпки.",
-  "storage_err_too_many_steps": "Макросът има твърде много стъпки (макс. {0})."
+  "storage_err_too_many_steps": "Макросът има твърде много стъпки (макс. {0}).",
+  "nav_plugins": "Плъгини",
+  "plugins_title": "Плъгини",
+  "plugins_subtitle": "Допълнителни вградени модули. Всички са изключени по подразбиране.",
+  "plugins_status_none": "0 активни",
+  "plugins_status_active": "{0} активни",
+  "plugins_search": "Търсене",
+  "plugins_empty": "Няма съвпадащи плъгини"
 }

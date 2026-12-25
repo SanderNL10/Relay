@@ -562,6 +562,12 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_settings_update_notifications(t("settings_update_notifications").into());
     tr.set_settings_show_whats_new_after(t("settings_show_whats_new_after").into());
 
+    tr.set_nav_plugins(t("nav_plugins").into());
+    tr.set_plugins_title(t("plugins_title").into());
+    tr.set_plugins_subtitle(t("plugins_subtitle").into());
+    tr.set_plugins_search(t("plugins_search").into());
+    tr.set_plugins_empty(t("plugins_empty").into());
+
     tr.set_hud_bar_title(t("hud_bar_title").into());
     let clicks_raw = t("common_clicks");
     let mut chars = clicks_raw.chars();

@@ -4,7 +4,6 @@
   "nav_macro": "宏",
   "nav_trigger": "触发器",
   "nav_settings": "设置",
-
   "common_start": "开始",
   "common_stop": "停止",
   "common_clear": "清空",
@@ -48,7 +47,6 @@
   "common_spot_many": "个点",
   "common_match_one": "次匹配",
   "common_match_many": "次匹配",
-
   "clicker_subtab_clicker": "连点",
   "clicker_subtab_options": "选项",
   "clicker_speed": "点击速度",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "将光标移到目标位置 — 2 秒后开始（或按 {0}）",
   "clicker_toast_applied_cps": "已应用 {0} 次/秒",
   "clicker_toast_applied_cps_cap": "已应用 {0} 次/秒（已清除较低的速度上限）",
-
   "macro_subtab_steps": "步骤",
   "macro_subtab_speed": "速度与循环",
   "macro_subtab_saved": "已保存",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "已导入为 \"{0}\"",
   "macro_toast_imported": "已导入 \"{0}\"",
   "macro_toast_updated_step_click": "已更新点击坐标 ({0}, {1})",
-
   "trigger_desc": "截图时冻结屏幕 — 单击对象自动框选，或拖拽矩形框。",
   "trigger_capture": "截取",
   "trigger_recapture": "重新截取",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "请拖选更大的框（最小 10x10）",
   "trigger_toast_captured": "已截取 {0}×{1} 图像",
   "trigger_toast_capture_image_failed": "无法截取图像",
-
   "settings_subtab_general": "常规",
   "settings_subtab_hotkeys": "热键",
   "settings_subtab_updates": "更新",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "已从 Windows 搜索和开始菜单移除",
   "settings_toast_locate_exe": "无法定位 Relay.exe",
   "settings_toast_keep_hud_widget": "悬浮栏上至少保留一个小组件",
-
   "update_status_up_to_date": "已是最新版本",
   "update_status_up_to_date_ver": "已是最新版本 (v{0})",
   "update_status_out": "{0} 已发布",
@@ -332,13 +326,11 @@
   "update_sec_new": "新增",
   "update_sec_improved": "改进",
   "update_sec_fixed": "修复",
-
   "hud_bar_title": "Relay 悬浮栏",
   "hud_recording": "录制中 {0} {1}",
   "hud_playing": "播放中 {0} / {1}",
-  "hud_preview_metrics": "142 次点击，20.0/秒",
-  "hud_preview_clicks": "142 次点击",
-
+  "hud_preview_metrics": "142次点击, 20.0/秒",
+  "hud_preview_clicks": "142次点击",
   "pick_fixed_set": "坐标已设。点击移动，按 Enter 完成",
   "pick_fixed_empty": "点击要让 Relay 点击的位置",
   "pick_multi_empty": "点击添加坐标点",
@@ -353,16 +345,13 @@
   "pick_closed": "已关闭选点",
   "pick_saved": "坐标已保存",
   "pick_added": "已添加 {0} {1}",
-
   "tray_tooltip": "Relay — 连点器与宏",
   "tray_open": "打开 Relay",
   "tray_toggle_clicker": "开始 / 停止连点器",
   "tray_toggle_hud": "显示/隐藏悬浮栏",
   "tray_exit": "退出",
-
   "dialog_export_macro": "导出宏",
   "dialog_import_macro": "导入宏",
-
   "storage_err_read": "无法读取该文件。",
   "storage_err_too_large": "宏文件过大（最大 2 MB）。",
   "storage_err_pick_json": "无法读取该文件 — 请选择 Relay 宏 .json 文件。",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "无效的宏架构版本。",
   "storage_err_newer": "此宏由新版 Relay 创建 — 请更新 Relay 后再导入。",
   "storage_err_no_steps": "该宏不包含任何步骤。",
-  "storage_err_too_many_steps": "宏步骤过多（最多 {0} 步）。"
+  "storage_err_too_many_steps": "宏步骤过多（最多 {0} 步）。",
+  "nav_plugins": "插件",
+  "plugins_title": "插件",
+  "plugins_subtitle": "可选内置模块，默认全部关闭。",
+  "plugins_status_none": "0 个已启用",
+  "plugins_status_active": "{0} 个已启用",
+  "plugins_search": "搜索",
+  "plugins_empty": "没有匹配的插件"
 }

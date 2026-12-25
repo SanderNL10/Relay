@@ -359,5 +359,12 @@
   "storage_err_bad_schema": "Neplatná verze schématu makra.",
   "storage_err_newer": "Toto makro vzniklo v novější verzi Relay — aktualizujte Relay.",
   "storage_err_no_steps": "Toto makro neobsahuje žádné kroky.",
-  "storage_err_too_many_steps": "Makro má příliš mnoho kroků (max. {0})."
+  "storage_err_too_many_steps": "Makro má příliš mnoho kroků (max. {0}).",
+  "nav_plugins": "Pluginy",
+  "plugins_title": "Pluginy",
+  "plugins_subtitle": "Volitelné vestavěné moduly. Všechny jsou ve výchozím nastavení vypnuté.",
+  "plugins_status_none": "0 aktivních",
+  "plugins_status_active": "{0} aktivních",
+  "plugins_search": "Hledat",
+  "plugins_empty": "Žádné odpovídající pluginy"
 }

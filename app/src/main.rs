@@ -4,6 +4,7 @@ mod color_scan;
 mod engine;
 mod i18n;
 mod overlay;
+mod plugins;
 mod sfx;
 mod storage;
 mod tray;
@@ -14,6 +15,7 @@ mod callbacks_clicker;
 mod clicker_engine;
 mod callbacks_color;
 mod callbacks_macro;
+mod callbacks_plugins;
 mod callbacks_settings;
 mod event_loop;
 mod ui_sync;
@@ -187,6 +189,8 @@ fn main() {
         return;
     }
     win_app::set_app_user_model_id();
+    // Unlock 1 ms Windows timer resolution so Slint's refresh-rate frame throttle hits full monitor Hz (120-240 Hz).
+    let _high_res_timer = win32_input::HighResTimerGuard::new();
 
     let mut cfg = storage::load_config();
     i18n::set_language(&cfg.safety.language);
@@ -412,6 +416,7 @@ fn main() {
     callbacks_color::wire_color(&ui, &eng, &state);
     callbacks_macro::wire_macro(&ui, &eng, &state);
     callbacks_settings::wire_settings(&ui, &eng, &state);
+    callbacks_plugins::wire_plugins(&ui, &eng, &state);
     let _periodic_timer = event_loop::start_periodic_timer(&ui, &eng, &state, &tray);
 
     // Apply rounded corners once the winit event loop has mapped the window

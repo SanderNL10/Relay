@@ -36,6 +36,24 @@ export struct ChangelogItem {
     detail: string,
 }
 
+export struct PluginSettingItem {
+    key: string,
+    label: string,
+    kind: int, // 0 = numeric/text input, 1 = info/summary + action button
+    value: string,
+    placeholder: string,
+    action-label: string,
+}
+
+export struct PluginItem {
+    id: string,
+    name: string,
+    desc: string,
+    icon-kind: int, // 0=auto_pause, 1=breaks, 2=timer, 3=focus_guard, 4=stats
+    enabled: bool,
+    settings: [PluginSettingItem],
+}
+
 // Precision Graphite Palette (quiet tinted dark surfaces + crisp pure white active controls)
 export global Mac {
     out property <color> sidebar: #111111;
@@ -64,8 +82,8 @@ export global Mac {
     out property <color> amber: #F59E0B;
 
     out property <color> label: #FFFFFF;
-    out property <color> label-sec: #D2D4DB;
-    out property <color> label-ter: #A8ABB5;
+    out property <color> label-sec: #D4D4D4;
+    out property <color> label-ter: #9E9E9E;
 }
 
 /// UI effects on/off (Settings > General). Every animation reads its duration from here.

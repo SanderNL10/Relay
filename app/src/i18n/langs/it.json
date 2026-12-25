@@ -4,7 +4,6 @@
   "nav_macro": "Macro",
   "nav_trigger": "Trigger",
   "nav_settings": "Impostazioni",
-
   "common_start": "Avvia",
   "common_stop": "Ferma",
   "common_clear": "Svuota",
@@ -48,7 +47,6 @@
   "common_spot_many": "punti",
   "common_match_one": "riscontro",
   "common_match_many": "riscontri",
-
   "clicker_subtab_clicker": "Clicker",
   "clicker_subtab_options": "Opzioni",
   "clicker_speed": "Velocità clic",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "Sposta il cursore sul bersaglio — avvio tra 2 s (o premi {0})",
   "clicker_toast_applied_cps": "Applicati {0} clic/s",
   "clicker_toast_applied_cps_cap": "Applicati {0} clic/s (rimosso limite inferiore)",
-
   "macro_subtab_steps": "Passi",
   "macro_subtab_speed": "Velocità e ripetizioni",
   "macro_subtab_saved": "Salvate",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "Importata come \"{0}\"",
   "macro_toast_imported": "Importata \"{0}\"",
   "macro_toast_updated_step_click": "Clic del passo aggiornato ({0}, {1})",
-
   "trigger_desc": "Blocca lo schermo durante la cattura: clicca un oggetto per selezionarlo automaticamente o trascina un riquadro.",
   "trigger_capture": "Cattura",
   "trigger_recapture": "Ricattura",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "Trascina un riquadro più grande (min 10x10)",
   "trigger_toast_captured": "Immagine {0}×{1} catturata",
   "trigger_toast_capture_image_failed": "Impossibile catturare l'immagine",
-
   "settings_subtab_general": "Generali",
   "settings_subtab_hotkeys": "Tasti rapidi",
   "settings_subtab_updates": "Aggiornamenti",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Rimosso dalla Ricerca e dal menu Start di Windows",
   "settings_toast_locate_exe": "Impossibile trovare Relay.exe",
   "settings_toast_keep_hud_widget": "Mantieni almeno un widget sulla barra",
-
   "update_status_up_to_date": "Sei aggiornato",
   "update_status_up_to_date_ver": "Aggiornato (v{0})",
   "update_status_out": "È uscita {0}",
@@ -332,13 +326,11 @@
   "update_sec_new": "Nuovo",
   "update_sec_improved": "Migliorato",
   "update_sec_fixed": "Risolto",
-
   "hud_bar_title": "Barra Relay",
   "hud_recording": "Registrazione {0} {1}",
   "hud_playing": "Riproduzione {0} di {1}",
   "hud_preview_metrics": "142 clic, 20,0/s",
   "hud_preview_clicks": "142 clic",
-
   "pick_fixed_set": "Punto impostato. Clicca per spostarlo, Invio per finire",
   "pick_fixed_empty": "Clicca dove Relay deve fare clic",
   "pick_multi_empty": "Clicca per posizionare i punti",
@@ -353,16 +345,13 @@
   "pick_closed": "Selezione punto chiusa",
   "pick_saved": "Punto salvato",
   "pick_added": "Aggiunti {0} {1}",
-
   "tray_tooltip": "Relay — Auto Clicker e Macro",
   "tray_open": "Apri Relay",
   "tray_toggle_clicker": "Avvia / ferma clicker",
   "tray_toggle_hud": "Mostra / nascondi barra mobile",
   "tray_exit": "Esci",
-
   "dialog_export_macro": "Esporta macro",
   "dialog_import_macro": "Importa macro",
-
   "storage_err_read": "Impossibile leggere questo file.",
   "storage_err_too_large": "Il file macro è troppo grande (max 2 MB).",
   "storage_err_pick_json": "Impossibile leggere il file — scegli un file .json di macro Relay.",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "Versione dello schema macro non valida.",
   "storage_err_newer": "Questa macro è stata creata con una versione più recente di Relay — aggiorna Relay per importarla.",
   "storage_err_no_steps": "Questa macro non ha passi.",
-  "storage_err_too_many_steps": "La macro ha troppi passi (max {0})."
+  "storage_err_too_many_steps": "La macro ha troppi passi (max {0}).",
+  "nav_plugins": "Plugin",
+  "plugins_title": "Plugin",
+  "plugins_subtitle": "Moduli integrati opzionali. Tutti disattivati per impostazione predefinita.",
+  "plugins_status_none": "0 attivi",
+  "plugins_status_active": "{0} attivi",
+  "plugins_search": "Cerca",
+  "plugins_empty": "Nessun plugin corrispondente"
 }

@@ -4,7 +4,6 @@
   "nav_macro": "Makró",
   "nav_trigger": "Eseményindító",
   "nav_settings": "Beállítások",
-
   "common_start": "Indítás",
   "common_stop": "Leállítás",
   "common_clear": "Törlés",
@@ -48,7 +47,6 @@
   "common_spot_many": "pont",
   "common_match_one": "találat",
   "common_match_many": "találat",
-
   "clicker_subtab_clicker": "Kattintó",
   "clicker_subtab_options": "Opciók",
   "clicker_speed": "Kattintási sebesség",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "Vidd a kurzort a célra — indulás 2 mp múlva (vagy nyomd: {0})",
   "clicker_toast_applied_cps": "Alkalmazva: {0} katt/mp",
   "clicker_toast_applied_cps_cap": "Alkalmazva: {0} katt/mp (alacsonyabb korlát törölve)",
-
   "macro_subtab_steps": "Lépések",
   "macro_subtab_speed": "Sebesség és ism.",
   "macro_subtab_saved": "Mentett",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "Importálva mint „{0}”",
   "macro_toast_imported": "Importálva: „{0}”",
   "macro_toast_updated_step_click": "Kattintási pont frissítve ({0}, {1})",
-
   "trigger_desc": "Kimerevíti a képernyőt — kattints egy objektumra vagy húzz keretet.",
   "trigger_capture": "Rögzítés",
   "trigger_recapture": "Újrarögzítés",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "Húzz nagyobb keretet (min. 10x10)",
   "trigger_toast_captured": "{0}×{1} kép rögzítve",
   "trigger_toast_capture_image_failed": "Nem sikerült képet rögzíteni",
-
   "settings_subtab_general": "Általános",
   "settings_subtab_hotkeys": "Gyorsbillentyűk",
   "settings_subtab_updates": "Frissítések",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Eltávolítva a Windows Keresésből és Start menüből",
   "settings_toast_locate_exe": "A Relay.exe nem található",
   "settings_toast_keep_hud_widget": "Legalább egy elemet tarts a sávon",
-
   "update_status_up_to_date": "Naprakész",
   "update_status_up_to_date_ver": "Naprakész (v{0})",
   "update_status_out": "Megjelent: {0}",
@@ -332,13 +326,11 @@
   "update_sec_new": "Új",
   "update_sec_improved": "Fejlesztve",
   "update_sec_fixed": "Javítva",
-
   "hud_bar_title": "Relay Bar",
   "hud_recording": "Felvétel {0} {1}",
   "hud_playing": "Lejátszás {0}/{1}",
   "hud_preview_metrics": "142 kattintás, 20.0/mp",
   "hud_preview_clicks": "142 kattintás",
-
   "pick_fixed_set": "Pont beállítva. Kattints az áthelyezéshez, Enter a befejezéshez",
   "pick_fixed_empty": "Kattints oda, ahova a Relay kattintson",
   "pick_multi_empty": "Kattints pontok lerakásához",
@@ -353,16 +345,13 @@
   "pick_closed": "Pontválasztás bezárva",
   "pick_saved": "Pont mentve",
   "pick_added": "{0} {1} hozzáadva",
-
   "tray_tooltip": "Relay — Auto-kattintó és makró",
   "tray_open": "Relay megnyitása",
   "tray_toggle_clicker": "Kattintó indítása / leállítása",
   "tray_toggle_hud": "Lebegő sáv ki/be",
   "tray_exit": "Kilépés",
-
   "dialog_export_macro": "Makró exportálása",
   "dialog_import_macro": "Makró importálása",
-
   "storage_err_read": "Nem sikerült beolvasni a fájlt.",
   "storage_err_too_large": "A makrófájl túl nagy (max. 2 MB).",
   "storage_err_pick_json": "Nem olvasható — válassz Relay makró .json fájlt.",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "Érvénytelen makró sémaverzió.",
   "storage_err_newer": "Ez a makró újabb Relay verzióban készült — frissítsd a Relayt.",
   "storage_err_no_steps": "A makró nem tartalmaz lépéseket.",
-  "storage_err_too_many_steps": "Túl sok lépés a makróban (max. {0})."
+  "storage_err_too_many_steps": "Túl sok lépés a makróban (max. {0}).",
+  "nav_plugins": "Bővítmények",
+  "plugins_title": "Bővítmények",
+  "plugins_subtitle": "Opcionális beépített modulok. Alapértelmezés szerint mind ki van kapcsolva.",
+  "plugins_status_none": "0 aktív",
+  "plugins_status_active": "{0} aktív",
+  "plugins_search": "Keresés",
+  "plugins_empty": "Nincs megfelelő bővítmény"
 }

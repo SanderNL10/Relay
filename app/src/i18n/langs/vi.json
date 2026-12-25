@@ -4,7 +4,6 @@
   "nav_macro": "Macro",
   "nav_trigger": "Kích hoạt",
   "nav_settings": "Cài đặt",
-
   "common_start": "Bắt đầu",
   "common_stop": "Dừng",
   "common_clear": "Xóa",
@@ -48,7 +47,6 @@
   "common_spot_many": "điểm",
   "common_match_one": "lần khớp",
   "common_match_many": "lần khớp",
-
   "clicker_subtab_clicker": "Click",
   "clicker_subtab_options": "Tùy chọn",
   "clicker_speed": "Tốc độ click",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "Đưa chuột tới đích — bắt đầu sau 2 giây (hoặc nhấn {0})",
   "clicker_toast_applied_cps": "Đã áp dụng {0} click/giây",
   "clicker_toast_applied_cps_cap": "Đã áp dụng {0} click/giây (đã bỏ giới hạn thấp hơn)",
-
   "macro_subtab_steps": "Bước",
   "macro_subtab_speed": "Tốc độ & Lặp",
   "macro_subtab_saved": "Đã lưu",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "Đã nhập thành \"{0}\"",
   "macro_toast_imported": "Đã nhập \"{0}\"",
   "macro_toast_updated_step_click": "Đã cập nhật điểm click ({0}, {1})",
-
   "trigger_desc": "Đóng băng màn hình khi chụp — nhấn vào vật thể để tự chọn hoặc kéo khung.",
   "trigger_capture": "Chụp ảnh",
   "trigger_recapture": "Chụp lại",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "Hãy kéo khung lớn hơn (tối thiểu 10x10)",
   "trigger_toast_captured": "Đã chụp ảnh {0}×{1}",
   "trigger_toast_capture_image_failed": "Không thể chụp ảnh",
-
   "settings_subtab_general": "Chung",
   "settings_subtab_hotkeys": "Phím tắt",
   "settings_subtab_updates": "Cập nhật",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Đã gỡ khỏi Windows Search & Start Menu",
   "settings_toast_locate_exe": "Không tìm thấy Relay.exe",
   "settings_toast_keep_hud_widget": "Hãy giữ ít nhất một tiện ích trên thanh",
-
   "update_status_up_to_date": "Bạn đang dùng bản mới nhất",
   "update_status_up_to_date_ver": "Đã mới nhất (v{0})",
   "update_status_out": "Đã có {0}",
@@ -332,13 +326,11 @@
   "update_sec_new": "Mới",
   "update_sec_improved": "Cải thiện",
   "update_sec_fixed": "Đã sửa",
-
   "hud_bar_title": "Thanh Relay",
   "hud_recording": "Đang ghi {0} {1}",
   "hud_playing": "Đang chạy {0} / {1}",
   "hud_preview_metrics": "142 click, 20.0/giây",
   "hud_preview_clicks": "142 click",
-
   "pick_fixed_set": "Đã đặt điểm. Nhấn để di chuyển, Enter để xong",
   "pick_fixed_empty": "Nhấn nơi bạn muốn Relay click",
   "pick_multi_empty": "Nhấn để đặt các điểm",
@@ -353,16 +345,13 @@
   "pick_closed": "Đã đóng chọn điểm",
   "pick_saved": "Đã lưu điểm",
   "pick_added": "Đã thêm {0} {1}",
-
   "tray_tooltip": "Relay — Tự động click & Macro",
   "tray_open": "Mở Relay",
   "tray_toggle_clicker": "Bắt đầu / Dừng Click",
   "tray_toggle_hud": "Ẩn / Hiện Thanh nổi",
   "tray_exit": "Thoát",
-
   "dialog_export_macro": "Xuất Macro",
   "dialog_import_macro": "Nhập Macro",
-
   "storage_err_read": "Không thể đọc tệp này.",
   "storage_err_too_large": "Tệp macro quá lớn (tối đa 2 MB).",
   "storage_err_pick_json": "Không đọc được tệp — hãy chọn tệp macro Relay .json.",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "Phiên bản lược đồ macro không hợp lệ.",
   "storage_err_newer": "Macro này được tạo ở bản Relay mới hơn — hãy cập nhật Relay để nhập.",
   "storage_err_no_steps": "Macro này không có bước nào.",
-  "storage_err_too_many_steps": "Macro có quá nhiều bước (tối đa {0})."
+  "storage_err_too_many_steps": "Macro có quá nhiều bước (tối đa {0}).",
+  "nav_plugins": "Tiện ích",
+  "plugins_title": "Tiện ích",
+  "plugins_subtitle": "Các mô-đun tích hợp tùy chọn. Tất cả đều tắt theo mặc định.",
+  "plugins_status_none": "0 đang bật",
+  "plugins_status_active": "{0} đang bật",
+  "plugins_search": "Tìm kiếm",
+  "plugins_empty": "Không có tiện ích phù hợp"
 }

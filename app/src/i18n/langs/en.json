@@ -4,7 +4,6 @@
   "nav_macro": "Macro",
   "nav_trigger": "Trigger",
   "nav_settings": "Settings",
-
   "common_start": "Start",
   "common_stop": "Stop",
   "common_clear": "Clear",
@@ -48,7 +47,6 @@
   "common_spot_many": "spots",
   "common_match_one": "match",
   "common_match_many": "matches",
-
   "clicker_subtab_clicker": "Clicker",
   "clicker_subtab_options": "Options",
   "clicker_speed": "Click speed",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "Move cursor to target — starting in 2s (or press {0})",
   "clicker_toast_applied_cps": "Applied {0} clicks/s",
   "clicker_toast_applied_cps_cap": "Applied {0} clicks/s (cleared lower speed cap)",
-
   "macro_subtab_steps": "Steps",
   "macro_subtab_speed": "Speed & Repeat",
   "macro_subtab_saved": "Saved",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "Imported as \"{0}\"",
   "macro_toast_imported": "Imported \"{0}\"",
   "macro_toast_updated_step_click": "Updated step click ({0}, {1})",
-
   "trigger_desc": "Freezes screen on capture — click an object to auto-select or drag a box.",
   "trigger_capture": "Capture",
   "trigger_recapture": "Recapture",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "Drag a bigger box (min 10x10)",
   "trigger_toast_captured": "Captured {0}×{1} image",
   "trigger_toast_capture_image_failed": "Couldn't capture image",
-
   "settings_subtab_general": "General",
   "settings_subtab_hotkeys": "Hotkeys",
   "settings_subtab_updates": "Updates",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Removed from Windows Search & Start Menu",
   "settings_toast_locate_exe": "Could not locate Relay.exe",
   "settings_toast_keep_hud_widget": "Keep at least one widget on the bar",
-
   "update_status_up_to_date": "You're up to date",
   "update_status_up_to_date_ver": "Up to date (v{0})",
   "update_status_out": "{0} is out",
@@ -332,13 +326,11 @@
   "update_sec_new": "New",
   "update_sec_improved": "Improved",
   "update_sec_fixed": "Fixed",
-
   "hud_bar_title": "Relay Bar",
   "hud_recording": "Recording {0} {1}",
   "hud_playing": "Playing {0} of {1}",
   "hud_preview_metrics": "142 clicks, 20.0/s",
   "hud_preview_clicks": "142 clicks",
-
   "pick_fixed_set": "Spot set. Click to move it, Enter to finish",
   "pick_fixed_empty": "Click where Relay should click",
   "pick_multi_empty": "Click to place spots",
@@ -353,16 +345,13 @@
   "pick_closed": "Spot select closed",
   "pick_saved": "Spot saved",
   "pick_added": "Added {0} {1}",
-
   "tray_tooltip": "Relay — Auto Clicker & Macro",
   "tray_open": "Open Relay",
   "tray_toggle_clicker": "Start / Stop Clicker",
   "tray_toggle_hud": "Toggle Floating Bar",
   "tray_exit": "Exit",
-
   "dialog_export_macro": "Export Macro",
   "dialog_import_macro": "Import Macro",
-
   "storage_err_read": "Couldn't read that file.",
   "storage_err_too_large": "Macro file is too large (max 2 MB).",
   "storage_err_pick_json": "Couldn't read that file — pick a Relay macro .json file.",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "Invalid macro schema version.",
   "storage_err_newer": "This macro was made in a newer version of Relay — update Relay to import it.",
   "storage_err_no_steps": "That macro has no steps.",
-  "storage_err_too_many_steps": "Macro has too many steps (max {0})."
+  "storage_err_too_many_steps": "Macro has too many steps (max {0}).",
+  "nav_plugins": "Plugins",
+  "plugins_title": "Plugins",
+  "plugins_subtitle": "Optional built-in modules. All disabled by default.",
+  "plugins_status_none": "0 active",
+  "plugins_status_active": "{0} active",
+  "plugins_search": "Search",
+  "plugins_empty": "No matching plugins"
 }

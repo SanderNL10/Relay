@@ -4,7 +4,6 @@
   "nav_macro": "Makro",
   "nav_trigger": "Pemicu",
   "nav_settings": "Pengaturan",
-
   "common_start": "Mulai",
   "common_stop": "Henti",
   "common_clear": "Hapus",
@@ -48,7 +47,6 @@
   "common_spot_many": "titik",
   "common_match_one": "cocok",
   "common_match_many": "cocok",
-
   "clicker_subtab_clicker": "Kliker",
   "clicker_subtab_options": "Opsi",
   "clicker_speed": "Kecepatan klik",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "Arahkan kursor ke target — mulai dalam 2 dtk (atau tekan {0})",
   "clicker_toast_applied_cps": "{0} klik/dtk diterapkan",
   "clicker_toast_applied_cps_cap": "{0} klik/dtk diterapkan (batas lebih rendah dihapus)",
-
   "macro_subtab_steps": "Langkah",
   "macro_subtab_speed": "Kecepatan & Ulang",
   "macro_subtab_saved": "Tersimpan",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "Diimpor sebagai \"{0}\"",
   "macro_toast_imported": "\"{0}\" diimpor",
   "macro_toast_updated_step_click": "Titik klik langkah diperbarui ({0}, {1})",
-
   "trigger_desc": "Membekukan layar saat menangkap — klik objek untuk pilih otomatis atau seret kotak.",
   "trigger_capture": "Tangkap",
   "trigger_recapture": "Tangkap ulang",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "Seret kotak lebih besar (min 10x10)",
   "trigger_toast_captured": "Gambar {0}×{1} tertangkap",
   "trigger_toast_capture_image_failed": "Gagal menangkap gambar",
-
   "settings_subtab_general": "Umum",
   "settings_subtab_hotkeys": "Hotkey",
   "settings_subtab_updates": "Pembaruan",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Dihapus dari Pencarian Windows & Start Menu",
   "settings_toast_locate_exe": "Relay.exe tidak ditemukan",
   "settings_toast_keep_hud_widget": "Sisakan minimal satu widget di bilah",
-
   "update_status_up_to_date": "Aplikasi sudah terbaru",
   "update_status_up_to_date_ver": "Terbaru (v{0})",
   "update_status_out": "{0} tersedia",
@@ -332,13 +326,11 @@
   "update_sec_new": "Baru",
   "update_sec_improved": "Ditingkatkan",
   "update_sec_fixed": "Diperbaiki",
-
   "hud_bar_title": "Bilah Relay",
   "hud_recording": "Merekam {0} {1}",
   "hud_playing": "Memutar {0} dari {1}",
   "hud_preview_metrics": "142 klik, 20.0/dtk",
   "hud_preview_clicks": "142 klik",
-
   "pick_fixed_set": "Titik diatur. Klik untuk pindah, Enter untuk selesai",
   "pick_fixed_empty": "Klik tempat Relay harus mengklik",
   "pick_multi_empty": "Klik untuk menempatkan titik",
@@ -353,16 +345,13 @@
   "pick_closed": "Pemilihan titik ditutup",
   "pick_saved": "Titik disimpan",
   "pick_added": "{0} {1} ditambahkan",
-
   "tray_tooltip": "Relay — Klik Otomatis & Makro",
   "tray_open": "Buka Relay",
   "tray_toggle_clicker": "Mulai / Henti Kliker",
   "tray_toggle_hud": "Tampil / Sembunyikan Bilah Melayang",
   "tray_exit": "Keluar",
-
   "dialog_export_macro": "Ekspor Makro",
   "dialog_import_macro": "Impor Makro",
-
   "storage_err_read": "Tidak dapat membaca berkas itu.",
   "storage_err_too_large": "Berkas makro terlalu besar (maks 2 MB).",
   "storage_err_pick_json": "Gagal membaca berkas — pilih berkas makro Relay .json.",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "Versi skema makro tidak valid.",
   "storage_err_newer": "Makro ini dibuat di versi Relay lebih baru — perbarui Relay untuk mengimpor.",
   "storage_err_no_steps": "Makro ini tidak memiliki langkah.",
-  "storage_err_too_many_steps": "Makro memiliki terlalu banyak langkah (maks {0})."
+  "storage_err_too_many_steps": "Makro memiliki terlalu banyak langkah (maks {0}).",
+  "nav_plugins": "Plugin",
+  "plugins_title": "Plugin",
+  "plugins_subtitle": "Modul bawaan opsional. Semua nonaktif secara bawaan.",
+  "plugins_status_none": "0 aktif",
+  "plugins_status_active": "{0} aktif",
+  "plugins_search": "Cari",
+  "plugins_empty": "Tidak ada plugin yang cocok"
 }

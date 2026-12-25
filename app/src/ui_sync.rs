@@ -562,6 +562,14 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     ui.set_hud_show_rec_btn(cfg.hud.show_rec_btn);
     ui.set_hud_show_open_btn(cfg.hud.show_open_btn);
 
+    let p_count = cfg.plugins.enabled_count();
+    let p_query = ui.get_plugin_search_text().to_string();
+    ui.set_plugins_enabled_count(p_count as i32);
+    ui.set_plugins_status_text(crate::plugins::plugin_status_text(p_count).into());
+    ui.set_plugins(ModelRc::new(VecModel::from(
+        crate::plugins::build_plugin_items(&cfg.plugins, &p_query),
+    )));
+
     if let Some(hud) = st.hud.as_ref() {
         hud.global::<Fx>().set_on(cfg.safety.effects);
         apply_hud_layout(hud, &cfg.hud, false);

@@ -499,12 +499,39 @@ impl HudConfig {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
+pub struct PluginConfig {
+    pub enabled_ids: Vec<String>,
+}
+
+impl PluginConfig {
+    pub fn is_enabled(&self, id: &str) -> bool {
+        self.enabled_ids.iter().any(|x| x == id)
+    }
+
+    pub fn set_enabled(&mut self, id: &str, on: bool) {
+        if on {
+            if !self.is_enabled(id) {
+                self.enabled_ids.push(id.to_string());
+            }
+        } else {
+            self.enabled_ids.retain(|x| x != id);
+        }
+    }
+
+    pub fn enabled_count(&self) -> usize {
+        self.enabled_ids.len()
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppConfig {
     pub clicker: ClickerConfig,
     pub hotkeys: HotkeysConfig,
     pub safety: SafetyConfig,
     pub hud: HudConfig,
     pub color: ColorConfig,
+    pub plugins: PluginConfig,
 }
 
 #[derive(Clone, Debug)]

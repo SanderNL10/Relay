@@ -4,7 +4,6 @@
   "nav_macro": "Makro",
   "nav_trigger": "Utløser",
   "nav_settings": "Innstillinger",
-
   "common_start": "Start",
   "common_stop": "Stopp",
   "common_clear": "Tøm",
@@ -48,7 +47,6 @@
   "common_spot_many": "punkter",
   "common_match_one": "treff",
   "common_match_many": "treff",
-
   "clicker_subtab_clicker": "Klikker",
   "clicker_subtab_options": "Valg",
   "clicker_speed": "Klikkhastighet",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "Flytt pekeren til målet — starter om 2 s (eller trykk {0})",
   "clicker_toast_applied_cps": "Brukte {0} klikk/s",
   "clicker_toast_applied_cps_cap": "Brukte {0} klikk/s (fjernet lavere hastighetsgrense)",
-
   "macro_subtab_steps": "Steg",
   "macro_subtab_speed": "Fart og gjentakelse",
   "macro_subtab_saved": "Lagret",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "Importert som \"{0}\"",
   "macro_toast_imported": "Importerte \"{0}\"",
   "macro_toast_updated_step_click": "Oppdaterte klikkpunkt ({0}, {1})",
-
   "trigger_desc": "Fryser skjermen ved opptak — klikk på et objekt for automatisk valg, eller dra en ramme.",
   "trigger_capture": "Fang inn",
   "trigger_recapture": "Fang inn på nytt",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "Dra en større ramme (min. 10x10)",
   "trigger_toast_captured": "Fanget bilde ({0}×{1})",
   "trigger_toast_capture_image_failed": "Kunne ikke fange bildet",
-
   "settings_subtab_general": "Generelt",
   "settings_subtab_hotkeys": "Hurtigtaster",
   "settings_subtab_updates": "Oppdateringer",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Fjernet fra Windows Søk og Start-menyen",
   "settings_toast_locate_exe": "Kunne ikke finne Relay.exe",
   "settings_toast_keep_hud_widget": "Behold minst én widget på linjen",
-
   "update_status_up_to_date": "Du er oppdatert",
   "update_status_up_to_date_ver": "Oppdatert (v{0})",
   "update_status_out": "{0} er ute",
@@ -332,13 +326,11 @@
   "update_sec_new": "Nytt",
   "update_sec_improved": "Forbedret",
   "update_sec_fixed": "Fikset",
-
   "hud_bar_title": "Relay-linje",
   "hud_recording": "Tar opp {0} {1}",
   "hud_playing": "Spiller {0} av {1}",
   "hud_preview_metrics": "142 klikk, 20.0/s",
   "hud_preview_clicks": "142 klikk",
-
   "pick_fixed_set": "Punkt lagret. Klikk for å flytte, Enter for å avslutte",
   "pick_fixed_empty": "Klikk der Relay skal klikke",
   "pick_multi_empty": "Klikk for å plassere punkter",
@@ -353,16 +345,13 @@
   "pick_closed": "Punktvalg lukket",
   "pick_saved": "Punkt lagret",
   "pick_added": "La til {0} {1}",
-
   "tray_tooltip": "Relay — Autoklikker og makro",
   "tray_open": "Åpne Relay",
   "tray_toggle_clicker": "Start / stopp klikker",
   "tray_toggle_hud": "Vis / skjul flytende linje",
   "tray_exit": "Avslutt",
-
   "dialog_export_macro": "Eksporter makro",
   "dialog_import_macro": "Importer makro",
-
   "storage_err_read": "Kunne ikke lese filen.",
   "storage_err_too_large": "Makrofilen er for stor (maks 2 MB).",
   "storage_err_pick_json": "Kunne ikke lese filen — velg en Relay-makrofil (.json).",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "Ugyldig skjemaversjon for makro.",
   "storage_err_newer": "Denne makroen ble laget i en nyere versjon av Relay — oppdater Relay for å importere den.",
   "storage_err_no_steps": "Makroen har ingen steg.",
-  "storage_err_too_many_steps": "Makroen har for mange steg (maks {0})."
+  "storage_err_too_many_steps": "Makroen har for mange steg (maks {0}).",
+  "nav_plugins": "Tillegg",
+  "plugins_title": "Tillegg",
+  "plugins_subtitle": "Valgfrie innebygde moduler. Alle er slått av som standard.",
+  "plugins_status_none": "0 aktive",
+  "plugins_status_active": "{0} aktive",
+  "plugins_search": "Søk",
+  "plugins_empty": "Ingen matchende tillegg"
 }

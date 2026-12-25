@@ -7,11 +7,11 @@ export component SubTabPane inherits Rectangle {
     width: 100%;
     height: 100%;
     x: 0px;
-    y: active ? 0px : 7px;
+    y: active ? 0px : 6px;
     opacity: active ? 1.0 : 0.0;
     visible: self.opacity > 0.01;
-    animate opacity { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    animate y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate opacity { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate y { duration: Fx.on ? 180ms : 0ms; easing: cubic-bezier(0.34, 1.4, 0.64, 1.0); }
 }
 
 export component SidebarItem inherits Rectangle {
@@ -23,9 +23,9 @@ export component SidebarItem inherits Rectangle {
     callback clicked();
 
     height: 36px;
-    border-radius: 7px;
-    background: active ? Mac.sidebar-active : (ta.has-hover ? Mac.sidebar-hover : transparent);
-    animate background { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    border-radius: 10px;
+    background: active ? transparent : (ta.has-hover ? Mac.sidebar-hover : transparent);
+    animate background { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -40,7 +40,7 @@ export component SidebarItem inherits Rectangle {
 
     property <bool> icon-kick: false;
     kick-timer := Timer {
-        interval: 150ms;
+        interval: 140ms;
         running: false;
         triggered => {
             self.running = false;
@@ -49,7 +49,7 @@ export component SidebarItem inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 11px;
+        padding-left: 14px;
         padding-right: 8px;
         spacing: 10px;
         alignment: space-between;
@@ -64,7 +64,7 @@ export component SidebarItem inherits Rectangle {
                 height: 36px;
                 spacing: 10px;
                 alignment: start;
-                animate x { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                animate x { duration: Fx.on ? 180ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
 
                 Rectangle {
                     width: 16px;
@@ -76,7 +76,21 @@ export component SidebarItem inherits Rectangle {
                         height: 16px;
                         x: Fx.on ? (root.icon-kick ? 1.5px : 0px) : 0px;
                         y: Fx.on ? (root.icon-kick ? -2px : ta.pressed ? 1px : 0px) : 0px;
-                        animate x, y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                        animate x, y { duration: Fx.on ? 180ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+
+                    // Pure-white soft glow halo behind active tab icon
+                    Rectangle {
+                        x: 2px;
+                        y: 2px;
+                        width: 12px;
+                        height: 12px;
+                        border-radius: 6px;
+                        background: #FFFFFF0E;
+                        drop-shadow-blur: 12px;
+                        drop-shadow-color: #FFFFFF80;
+                        opacity: root.active ? 1.0 : 0.0;
+                        animate opacity { duration: Fx.on ? 180ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    }
 
                     if root.icon-kind == 0 : Path {
                         width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
@@ -136,16 +150,46 @@ export component SidebarItem inherits Rectangle {
                         MoveTo { x: 11.8; y: 8; }
                         LineTo { x: 14.2; y: 8; }
                     }
+                    // Modular 2x2 plug-in grid icon (offset top-right module)
+                    if root.icon-kind == 4 : Rectangle {
+                        width: 16px; height: 16px;
+                        background: transparent;
+                        Rectangle { x: 2px; y: 2.5px; width: 4.5px; height: 4.5px; border-radius: 1px; background: transparent; border-width: 1.5px; border-color: active ? #FFFFFF : Mac.label-sec; }
+                        Rectangle { x: 2px; y: 9.5px; width: 4.5px; height: 4.5px; border-radius: 1px; background: transparent; border-width: 1.5px; border-color: active ? #FFFFFF : Mac.label-sec; }
+                        Rectangle { x: 9px; y: 9.5px; width: 4.5px; height: 4.5px; border-radius: 1px; background: transparent; border-width: 1.5px; border-color: active ? #FFFFFF : Mac.label-sec; }
+                        Rectangle { x: 10px; y: 1.5px; width: 4.5px; height: 4.5px; border-radius: 1px; background: transparent; border-width: 1.5px; border-color: active ? #FFFFFF : Mac.label-sec; }
+                    }
                     }
                 }
 
-                Text {
-                    text: root.label;
-                    font-size: Tr.fs-13;
-                    font-weight: active ? 700 : Tr.weight-ui;
-                    color: active ? #FFFFFF : (ta.has-hover ? #D4D4DC : Mac.label-sec);
-                    animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    vertical-alignment: center;
+                Rectangle {
+                    height: parent.height;
+                    preferred-width: lbl.preferred-width;
+
+                    // Pure-white soft glow behind active tab label only
+                    Rectangle {
+                        x: 0px;
+                        y: (parent.height - 14px) / 2;
+                        width: parent.width;
+                        height: 14px;
+                        border-radius: 7px;
+                        background: #FFFFFF0A;
+                        drop-shadow-blur: 12px;
+                        drop-shadow-color: #FFFFFF66;
+                        opacity: root.active ? 1.0 : 0.0;
+                        animate opacity { duration: Fx.on ? 180ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    }
+
+                    lbl := Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.label;
+                        font-size: Tr.fs-13;
+                        font-weight: active ? 600 : Tr.weight-ui;
+                        color: active ? #FFFFFF : (ta.has-hover ? #D4D4D4 : Mac.label-sec);
+                        animate color { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                        vertical-alignment: center;
+                    }
                 }
             }
         }
@@ -171,6 +215,49 @@ export component SidebarItem inherits Rectangle {
                     horizontal-alignment: center;
                 }
             }
+        }
+    }
+}
+
+// Calm neutral toggle chip for the Floating Bar customizer
+component HudChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 26px;
+    border-radius: 6px;
+    border-width: 1px;
+    background: active ? (cta.pressed ? #1B1B1B : #FFFFFF1A) : (cta.pressed ? #1B1B1B : cta.has-hover ? #FFFFFF0C : transparent);
+    border-color: active ? #FFFFFF38 : (cta.has-hover ? #FFFFFF20 : #FFFFFF12);
+    animate background, border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    cta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 5px;
+        alignment: center;
+
+        Rectangle {
+            width: 5px;
+            height: 5px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 2.5px;
+            background: root.active ? #FFFFFF : #666666;
+            animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        }
+        Text {
+            text: root.text;
+            font-size: Tr.fs-12;
+            font-weight: root.active ? 600 : Tr.weight-ui;
+            color: root.active ? #FFFFFF : (cta.has-hover ? Mac.label-sec : Mac.label-ter);
+            animate color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            vertical-alignment: center;
         }
     }
 }
@@ -208,14 +295,14 @@ export component FloatingBarEditor inherits MacGroup {
             HorizontalLayout {
                 spacing: 6px;
                 alignment: start;
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.status; toggle-dot: true; chip-active: root.show-status; clicked => { root.toggle-widget(0); } }
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.hud-clicks-label; toggle-dot: true; chip-active: root.show-clicks; clicked => { root.toggle-widget(1); } }
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.speed; toggle-dot: true; chip-active: root.show-cps; clicked => { root.toggle-widget(2); } }
-                Rectangle { width: 1px; height: 18px; y: (parent.height - self.height) / 2; background: Mac.divider; }
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.click; toggle-dot: true; chip-active: root.show-clicker-btn; clicked => { root.toggle-widget(3); } }
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.play; toggle-dot: true; chip-active: root.show-play-btn; clicked => { root.toggle-widget(4); } }
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.rec; toggle-dot: true; chip-active: root.show-rec-btn; clicked => { root.toggle-widget(5); } }
-                MacBtn { height: 26px; compact: true; font-sz: 12px; text: Tr.open; toggle-dot: true; chip-active: root.show-open-btn; clicked => { root.toggle-widget(6); } }
+                HudChip { text: Tr.status; active: root.show-status; clicked => { root.toggle-widget(0); } }
+                HudChip { text: Tr.hud-clicks-label; active: root.show-clicks; clicked => { root.toggle-widget(1); } }
+                HudChip { text: Tr.speed; active: root.show-cps; clicked => { root.toggle-widget(2); } }
+                Rectangle { width: 1px; height: 18px; y: (parent.height - self.height) / 2; background: #FFFFFF14; }
+                HudChip { text: Tr.click; active: root.show-clicker-btn; clicked => { root.toggle-widget(3); } }
+                HudChip { text: Tr.play; active: root.show-play-btn; clicked => { root.toggle-widget(4); } }
+                HudChip { text: Tr.rec; active: root.show-rec-btn; clicked => { root.toggle-widget(5); } }
+                HudChip { text: Tr.open; active: root.show-open-btn; clicked => { root.toggle-widget(6); } }
             }
 
             Rectangle {
@@ -261,10 +348,12 @@ export component FloatingBarEditor inherits MacGroup {
                                 width: 7px; height: 7px;
                                 y: (parent.height - self.height) / 2;
                                 border-radius: 3.5px;
-                                background: Mac.green;
+                                background: root.hud-enabled ? #FFFFFF : #9E9E9E;
+                                animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                             }
 
                             if root.show-clicks || root.show-cps : Text {
+                                min-width: (root.show-clicks && root.show-cps) ? 116px : 64px;
                                 text: (root.show-clicks && root.show-cps) ? Tr.hud-preview-metrics
                                     : root.show-clicks ? Tr.hud-preview-clicks
                                     : "20.0/s";
@@ -273,6 +362,7 @@ export component FloatingBarEditor inherits MacGroup {
                                 font-weight: 600;
                                 color: Mac.label;
                                 vertical-alignment: center;
+                                overflow: elide;
                             }
 
                             if root.show-clicker-btn : Rectangle {

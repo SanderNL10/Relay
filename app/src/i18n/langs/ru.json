@@ -359,5 +359,12 @@
   "storage_err_bad_schema": "Неверная версия схемы макроса.",
   "storage_err_newer": "Макрос создан в более новой версии Relay — обновите Relay.",
   "storage_err_no_steps": "В этом макросе нет шагов.",
-  "storage_err_too_many_steps": "Слишком много шагов в макросе (макс. {0})."
+  "storage_err_too_many_steps": "Слишком много шагов в макросе (макс. {0}).",
+  "nav_plugins": "Плагины",
+  "plugins_title": "Плагины",
+  "plugins_subtitle": "Дополнительные встроенные модули. По умолчанию все выключены.",
+  "plugins_status_none": "0 активно",
+  "plugins_status_active": "Активно: {0}",
+  "plugins_search": "Поиск",
+  "plugins_empty": "Плагины не найдены"
 }

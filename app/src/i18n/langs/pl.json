@@ -359,5 +359,12 @@
   "storage_err_bad_schema": "Nieprawidłowa wersja schematu makra.",
   "storage_err_newer": "To makro powstało w nowszej wersji Relay — zaktualizuj Relay.",
   "storage_err_no_steps": "To makro nie ma kroków.",
-  "storage_err_too_many_steps": "Makro ma za dużo kroków (maks. {0})."
+  "storage_err_too_many_steps": "Makro ma za dużo kroków (maks. {0}).",
+  "nav_plugins": "Wtyczki",
+  "plugins_title": "Wtyczki",
+  "plugins_subtitle": "Opcjonalne wbudowane moduły. Domyślnie wszystkie wyłączone.",
+  "plugins_status_none": "0 aktywnych",
+  "plugins_status_active": "Aktywne: {0}",
+  "plugins_search": "Szukaj",
+  "plugins_empty": "Brak pasujących wtyczek"
 }

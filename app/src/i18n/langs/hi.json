@@ -4,7 +4,6 @@
   "nav_macro": "मैक्रो",
   "nav_trigger": "ट्रिगर",
   "nav_settings": "सेटिंग्स",
-
   "common_start": "शुरू",
   "common_stop": "रोकें",
   "common_clear": "साफ़ करें",
@@ -48,7 +47,6 @@
   "common_spot_many": "स्थान",
   "common_match_one": "मिलान",
   "common_match_many": "मिलान",
-
   "clicker_subtab_clicker": "क्लिकर",
   "clicker_subtab_options": "विकल्प",
   "clicker_speed": "क्लिक गति",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "कर्सर लक्ष्य पर ले जाएँ — 2 से में शुरू (या {0} दबाएँ)",
   "clicker_toast_applied_cps": "{0} क्लिक/से लागू किया गया",
   "clicker_toast_applied_cps_cap": "{0} क्लिक/से लागू (निचली गति सीमा हटाई गई)",
-
   "macro_subtab_steps": "चरण",
   "macro_subtab_speed": "गति और दोहराव",
   "macro_subtab_saved": "सहेजे गए",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "\"{0}\" के रूप में आयात किया गया",
   "macro_toast_imported": "\"{0}\" आयात किया गया",
   "macro_toast_updated_step_click": "चरण क्लिक अपडेट हुआ ({0}, {1})",
-
   "trigger_desc": "कैप्चर पर स्क्रीन स्थिर होती है — स्वतः चुनने को ऑब्जेक्ट पर क्लिक करें या बॉक्स खींचें।",
   "trigger_capture": "कैप्चर",
   "trigger_recapture": "पुनः कैप्चर",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "बड़ा बॉक्स खींचें (न्यूनतम 10x10)",
   "trigger_toast_captured": "{0}×{1} छवि कैप्चर हुई",
   "trigger_toast_capture_image_failed": "छवि कैप्चर नहीं हो सकी",
-
   "settings_subtab_general": "सामान्य",
   "settings_subtab_hotkeys": "हॉटकी",
   "settings_subtab_updates": "अपडेट",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Windows खोज और स्टार्ट मेनू से हटाया गया",
   "settings_toast_locate_exe": "Relay.exe नहीं मिल सका",
   "settings_toast_keep_hud_widget": "बार पर कम से कम एक विजेट रखें",
-
   "update_status_up_to_date": "आप अपडेटेड हैं",
   "update_status_up_to_date_ver": "अपडेटेड (v{0})",
   "update_status_out": "{0} उपलब्ध है",
@@ -332,13 +326,11 @@
   "update_sec_new": "नया",
   "update_sec_improved": "बेहतर",
   "update_sec_fixed": "सुधार",
-
   "hud_bar_title": "Relay बार",
   "hud_recording": "रिकॉर्डिंग {0} {1}",
   "hud_playing": "{0} / {1} चल रहा",
   "hud_preview_metrics": "142 क्लिक, 20.0/से",
   "hud_preview_clicks": "142 क्लिक",
-
   "pick_fixed_set": "स्थान सेट। खिसकाने को क्लिक करें, पूरा करने को Enter",
   "pick_fixed_empty": "जहाँ Relay क्लिक करे वहाँ क्लिक करें",
   "pick_multi_empty": "स्थान रखने के लिए क्लिक करें",
@@ -353,16 +345,13 @@
   "pick_closed": "स्थान चयन बंद हुआ",
   "pick_saved": "स्थान सहेजा गया",
   "pick_added": "{0} {1} जोड़े गए",
-
   "tray_tooltip": "Relay — ऑटो क्लिकर और मैक्रो",
   "tray_open": "Relay खोलें",
   "tray_toggle_clicker": "क्लिकर शुरू / रोकें",
   "tray_toggle_hud": "फ़्लोटिंग बार टॉगल करें",
   "tray_exit": "बाहर निकलें",
-
   "dialog_export_macro": "मैक्रो निर्यात करें",
   "dialog_import_macro": "मैक्रो आयात करें",
-
   "storage_err_read": "यह फ़ाइल पढ़ी नहीं जा सकी।",
   "storage_err_too_large": "मैक्रो फ़ाइल बहुत बड़ी है (अधिकतम 2 MB)।",
   "storage_err_pick_json": "फ़ाइल पढ़ी नहीं जा सकी — Relay मैक्रो .json फ़ाइल चुनें।",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "अमान्य मैक्रो स्कीमा संस्करण।",
   "storage_err_newer": "यह मैक्रो Relay के नए संस्करण में बना है — आयात के लिए Relay अपडेट करें।",
   "storage_err_no_steps": "इस मैक्रो में कोई चरण नहीं है।",
-  "storage_err_too_many_steps": "मैक्रो में बहुत अधिक चरण हैं (अधिकतम {0})।"
+  "storage_err_too_many_steps": "मैक्रो में बहुत अधिक चरण हैं (अधिकतम {0})।",
+  "nav_plugins": "प्लगइन",
+  "plugins_title": "प्लगइन",
+  "plugins_subtitle": "वैकल्पिक अंतर्निर्मित मॉड्यूल। डिफ़ॉल्ट रूप से सभी बंद हैं।",
+  "plugins_status_none": "0 सक्रिय",
+  "plugins_status_active": "{0} सक्रिय",
+  "plugins_search": "खोजें",
+  "plugins_empty": "कोई मेल खाने वाला प्लगइन नहीं"
 }

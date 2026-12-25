@@ -4,7 +4,6 @@
   "nav_macro": "Makro",
   "nav_trigger": "Auslöser",
   "nav_settings": "Einstellungen",
-
   "common_start": "Start",
   "common_stop": "Stopp",
   "common_clear": "Leeren",
@@ -48,7 +47,6 @@
   "common_spot_many": "Punkte",
   "common_match_one": "Treffer",
   "common_match_many": "Treffer",
-
   "clicker_subtab_clicker": "Klicker",
   "clicker_subtab_options": "Optionen",
   "clicker_speed": "Klicktempo",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "Maus aufs Ziel bewegen — Start in 2s (oder {0} drücken)",
   "clicker_toast_applied_cps": "{0} Klicks/s übernommen",
   "clicker_toast_applied_cps_cap": "{0} Klicks/s übernommen (niedrigeres Limit entfernt)",
-
   "macro_subtab_steps": "Schritte",
   "macro_subtab_speed": "Tempo & Wdh.",
   "macro_subtab_saved": "Gespeichert",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "Als „{0}“ importiert",
   "macro_toast_imported": "„{0}“ importiert",
   "macro_toast_updated_step_click": "Klickposition aktualisiert ({0}, {1})",
-
   "trigger_desc": "Friert den Bildschirm ein — Objekt anklicken für Auto-Auswahl oder Rahmen ziehen.",
   "trigger_capture": "Aufnehmen",
   "trigger_recapture": "Neu aufnehmen",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "Größeren Rahmen ziehen (min. 10x10)",
   "trigger_toast_captured": "{0}×{1}-Bild erfasst",
   "trigger_toast_capture_image_failed": "Bildaufnahme fehlgeschlagen",
-
   "settings_subtab_general": "Allgemein",
   "settings_subtab_hotkeys": "Hotkeys",
   "settings_subtab_updates": "Updates",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Aus Windows-Suche & Startmenü entfernt",
   "settings_toast_locate_exe": "Relay.exe konnte nicht gefunden werden",
   "settings_toast_keep_hud_widget": "Mindestens ein Widget auf der Leiste behalten",
-
   "update_status_up_to_date": "Alles aktuell",
   "update_status_up_to_date_ver": "Aktuell (v{0})",
   "update_status_out": "{0} ist verfügbar",
@@ -332,13 +326,11 @@
   "update_sec_new": "Neu",
   "update_sec_improved": "Verbessert",
   "update_sec_fixed": "Behoben",
-
   "hud_bar_title": "Relay Bar",
   "hud_recording": "Aufnahme {0} {1}",
   "hud_playing": "Spielt {0} von {1}",
   "hud_preview_metrics": "142 Klicks, 20.0/s",
   "hud_preview_clicks": "142 Klicks",
-
   "pick_fixed_set": "Punkt gesetzt. Klicken zum Verschieben, Enter zum Fertigstellen",
   "pick_fixed_empty": "Klicken, wo Relay klicken soll",
   "pick_multi_empty": "Klicken, um Punkte zu setzen",
@@ -353,16 +345,13 @@
   "pick_closed": "Punktauswahl geschlossen",
   "pick_saved": "Punkt gespeichert",
   "pick_added": "{0} {1} hinzugefügt",
-
   "tray_tooltip": "Relay — Autoklicker & Makro",
   "tray_open": "Relay öffnen",
   "tray_toggle_clicker": "Klicker starten / stoppen",
   "tray_toggle_hud": "Schwebende Leiste umschalten",
   "tray_exit": "Beenden",
-
   "dialog_export_macro": "Makro exportieren",
   "dialog_import_macro": "Makro importieren",
-
   "storage_err_read": "Datei konnte nicht gelesen werden.",
   "storage_err_too_large": "Makrodatei ist zu groß (max. 2 MB).",
   "storage_err_pick_json": "Datei nicht lesbar — eine Relay-Makro-.json-Datei wählen.",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "Ungültige Makro-Schemaversion.",
   "storage_err_newer": "Dieses Makro stammt aus einer neueren Relay-Version — bitte Relay aktualisieren.",
   "storage_err_no_steps": "Dieses Makro enthält keine Schritte.",
-  "storage_err_too_many_steps": "Makro hat zu viele Schritte (max. {0})."
+  "storage_err_too_many_steps": "Makro hat zu viele Schritte (max. {0}).",
+  "nav_plugins": "Plugins",
+  "plugins_title": "Plugins",
+  "plugins_subtitle": "Optionale integrierte Module. Standardmäßig alle deaktiviert.",
+  "plugins_status_none": "0 aktiv",
+  "plugins_status_active": "{0} aktiv",
+  "plugins_search": "Suchen",
+  "plugins_empty": "Keine passenden Plugins"
 }

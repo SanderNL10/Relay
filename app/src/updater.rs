@@ -101,66 +101,46 @@ pub fn current_version_changelog() -> ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
             entry(
-                ChangeKind::Improved,
-                "40% smaller download",
-                "Relay.exe (x64) shrank from 17.59 MB to 10.44 MB without losing any features or speed.",
+                ChangeKind::New,
+                "Plugins tab",
+                "Added an empty Plugins tab in the sidebar with a modular icon, ready for future optional plugins.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Faster & lighter runtime",
-                "Zero-allocation i18n lookups, dirty-rect overlay redraws, cached live UI updates, and 100 ms idle polling.",
+                "Monitor-Hz smooth animations",
+                "Unlocked full monitor refresh rate pacing and restored wobbly spring physics across buttons, switches, tabs, and dropdowns.",
+            ),
+            entry(
+                ChangeKind::Improved,
+                "Neutral polish & glowing tab pill",
+                "Refined spacing, neutral graphite colors, rounded glowing sidebar tab pill, active tab icon/label glow, and animated Language dropdown unfold/scroll/filter rows.",
             ),
             entry(
                 ChangeKind::Fixed,
-                "Clicker & macro reliability",
-                "Fixed multi-monitor failsafe corners, background hold mode, stuck-key guards, recorder edit protection, and timed macro exits.",
-            ),
-            entry(
-                ChangeKind::Fixed,
-                "Updater, tray & UI polish",
-                "Fixed self-updater wait loop and move retries, tray icon cleanup on exit, Capture race, Escape handling, and dynamic dropdown anchoring.",
+                "Macro & Trigger UI fixes",
+                "Fixed clipped step delete icons, Saved macro Update button label, Trigger red Stop state, and Target window/Language dropdown layouts.",
             ),
         ],
         advanced: vec![
             entry(
-                ChangeKind::Improved,
-                "Binary size (-7.15 MB)",
-                "Added [profile.dist] (opt-level = \"z\", lto = \"fat\", codegen-units = 1), MSVC /OPT:REF /OPT:ICF /INCREMENTAL:NO, Slint with_debug_info(false), and removed unused compat-1-2/UI properties.",
+                ChangeKind::New,
+                "Extensible Plugins framework",
+                "Added plugins_tab.slint, plugins.rs (empty REGISTRY), callbacks_plugins.rs, and PluginConfig { enabled_ids } with 7 core keys translated across all 29 languages.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Compile-time packed i18n",
-                "build.rs packs all 29 languages into a flat UTF-8 static table with binary_search lookup (no runtime JSON parsing), single-pass tf() formatting, and cached language search keys.",
+                "Monitor-Hz pacing & SIMD",
+                "Held HighResTimerGuard (timeBeginPeriod(1)) in main.rs so Slint's refresh_rate_millihertz throttle hits full monitor Hz, and added opt-level = 3 overrides in [profile.dist] for i-slint-renderer-software, swash, zeno, and softbuffer.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Overlay & live-tick perf",
-                "Shared ScreenSnapshot Arc<[u32]> in FrozenBg (removes duplicate full-screen buffer), added dirty-rect restoration and scratch Vec reuse in Surface, and cached LiveCache + changelog models in ui_sync.rs.",
+                "Wobbly spring animations",
+                "Switched main tabs back to conditional rendering (zero full-window CPU alpha-blend), added gliding rounded active surface pill + glowing 4.5x15px capsule indicator, active-only feathered icon/label glow, always-mounted animated Language dropdown unfold/scroll/filter rows, and elastic spring curves across controls.",
             ),
             entry(
                 ChangeKind::Fixed,
-                "Clicker & Win32 input",
-                "Virtual-desktop failsafe origin check with checked GetCursorPos, pixel-center VirtualScreen::normalize, IsWindow/IsIconic/ScreenToClient/lparam guards in post_bg_click, bg Hold mode, RAII KeyComboGuard & RunStateGuard, floor fallback wait, 2s VS refresh, and 50 ms CPS throttle.",
-            ),
-            entry(
-                ChangeKind::Fixed,
-                "Macro engine & storage",
-                "Added lock_or_recover across engine/callbacks, stale down_at step guard and structural-edit lockout during recording, negative-index guards, mid-loop timed exit, sanitize_macro_doc on named loads, sync_all atomic writes, and TOCTOU-safe imports.",
-            ),
-            entry(
-                ChangeKind::Fixed,
-                "Color trigger & overlay",
-                "Added capture_gen timer cancellation, fallback end_pick when overlay creation fails, checked_mul & saturating_add region clamping, averaged brightness-shift anchors, and per-monitor Fonts::for_dpi.",
-            ),
-            entry(
-                ChangeKind::Fixed,
-                "Runtime, tray & updater",
-                "Bounded self-updater ping -n 2 wait loop with 5x move /Y retries, stricter download URL checks, pre-release rejection, WM_DESTROY tray cleanup + JoinHandle join, RefCell borrow release before Slint calls, hotkey slot validation, and 40 ms sfx cooldown.",
-            ),
-            entry(
-                ChangeKind::Fixed,
-                "Slint UI & localization",
-                "Anchored Trigger macro dropdown dynamically to its button, added FocusScope + Escape on modals/dropdowns, added wrap/elide across long translations, replaced fixed floating bar widths with min-width, and handled PointerEventKind.cancel.",
+                "Unslop craft & bug fixes",
+                "Pure neutral grey palette (removed decorative green/blue/amber accents), Macro 24x24 Path delete button + timeline cycle readout/ticks + Update <name> CTA, Clicker running pill + reordered multi-spot chips + Pacing group, Trigger red Stop CTA + 44x44 preview + KbdCap shortcut, white overlay marker #3, and compact keycap Hotkeys.",
             ),
         ],
     }

@@ -4,7 +4,6 @@
   "nav_macro": "มาโคร",
   "nav_trigger": "ทริกเกอร์",
   "nav_settings": "ตั้งค่า",
-
   "common_start": "เริ่ม",
   "common_stop": "หยุด",
   "common_clear": "ล้าง",
@@ -48,7 +47,6 @@
   "common_spot_many": "จุด",
   "common_match_one": "ตรงกัน",
   "common_match_many": "ตรงกัน",
-
   "clicker_subtab_clicker": "คลิกเกอร์",
   "clicker_subtab_options": "ตัวเลือก",
   "clicker_speed": "ความเร็วคลิก",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "เลื่อนเมาส์ไปที่เป้าหมาย — เริ่มใน 2 วิ (หรือกด {0})",
   "clicker_toast_applied_cps": "ใช้ความเร็ว {0} คลิก/วิ แล้ว",
   "clicker_toast_applied_cps_cap": "ใช้ {0} คลิก/วิ แล้ว (ล้างขีดจำกัดที่ต่ำกว่า)",
-
   "macro_subtab_steps": "ขั้นตอน",
   "macro_subtab_speed": "ความเร็วและวนซ้ำ",
   "macro_subtab_saved": "ที่บันทึกไว้",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "นำเข้าเป็น \"{0}\" แล้ว",
   "macro_toast_imported": "นำเข้า \"{0}\" แล้ว",
   "macro_toast_updated_step_click": "อัปเดตจุดคลิกแล้ว ({0}, {1})",
-
   "trigger_desc": "หยุดภาพหน้าจอขณะจับภาพ — คลิกวัตถุเพื่อเลือกอัตโนมัติหรือลากกรอบ",
   "trigger_capture": "จับภาพ",
   "trigger_recapture": "จับภาพใหม่",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "ลากกรอบให้ใหญ่ขึ้น (ขั้นต่ำ 10x10)",
   "trigger_toast_captured": "จับภาพขนาด {0}×{1} แล้ว",
   "trigger_toast_capture_image_failed": "จับภาพไม่สำเร็จ",
-
   "settings_subtab_general": "ทั่วไป",
   "settings_subtab_hotkeys": "ปุ่มลัด",
   "settings_subtab_updates": "อัปเดต",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "นำออกจาก Windows Search และ Start Menu แล้ว",
   "settings_toast_locate_exe": "ไม่พบไฟล์ Relay.exe",
   "settings_toast_keep_hud_widget": "ต้องมีวิดเจ็ตบนแถบอย่างน้อย 1 รายการ",
-
   "update_status_up_to_date": "คุณใช้เวอร์ชันล่าสุดแล้ว",
   "update_status_up_to_date_ver": "ล่าสุดแล้ว (v{0})",
   "update_status_out": "มีเวอร์ชัน {0} แล้ว",
@@ -332,13 +326,11 @@
   "update_sec_new": "ใหม่",
   "update_sec_improved": "ปรับปรุง",
   "update_sec_fixed": "แก้ไข",
-
   "hud_bar_title": "แถบ Relay",
   "hud_recording": "บันทึก {0} {1}",
   "hud_playing": "เล่น {0} / {1}",
   "hud_preview_metrics": "142 คลิก, 20.0/วิ",
   "hud_preview_clicks": "142 คลิก",
-
   "pick_fixed_set": "ตั้งจุดแล้ว คลิกเพื่อย้าย Enter เพื่อเสร็จ",
   "pick_fixed_empty": "คลิกตรงที่ต้องการให้ Relay คลิก",
   "pick_multi_empty": "คลิกเพื่อวางจุด",
@@ -353,16 +345,13 @@
   "pick_closed": "ปิดการเลือกจุดแล้ว",
   "pick_saved": "บันทึกจุดแล้ว",
   "pick_added": "เพิ่ม {0} {1} แล้ว",
-
   "tray_tooltip": "Relay — คลิกอัตโนมัติและมาโคร",
   "tray_open": "เปิด Relay",
   "tray_toggle_clicker": "เริ่ม / หยุดคลิก",
   "tray_toggle_hud": "แสดง / ซ่อนแถบลอย",
   "tray_exit": "ออก",
-
   "dialog_export_macro": "ส่งออกมาโคร",
   "dialog_import_macro": "นำเข้ามาโคร",
-
   "storage_err_read": "ไม่สามารถอ่านไฟล์นี้ได้",
   "storage_err_too_large": "ไฟล์มาโครใหญ่เกินไป (สูงสุด 2 MB)",
   "storage_err_pick_json": "อ่านไฟล์ไม่ได้ — กรุณาเลือกไฟล์มาโคร Relay .json",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "เวอร์ชันโครงสร้างมาโครไม่ถูกต้อง",
   "storage_err_newer": "มาโครนี้สร้างจาก Relay เวอร์ชันใหม่กว่า — อัปเดต Relay เพื่อนำเข้า",
   "storage_err_no_steps": "มาโครนี้ไม่มีขั้นตอน",
-  "storage_err_too_many_steps": "มาโครมีขั้นตอนมากเกินไป (สูงสุด {0})"
+  "storage_err_too_many_steps": "มาโครมีขั้นตอนมากเกินไป (สูงสุด {0})",
+  "nav_plugins": "ปลั๊กอิน",
+  "plugins_title": "ปลั๊กอิน",
+  "plugins_subtitle": "โมดูลในตัวแบบเลือกใช้ได้ ปิดไว้ทั้งหมดเป็นค่าเริ่มต้น",
+  "plugins_status_none": "เปิดอยู่ 0",
+  "plugins_status_active": "เปิดอยู่ {0}",
+  "plugins_search": "ค้นหา",
+  "plugins_empty": "ไม่พบปลั๊กอินที่ตรงกัน"
 }

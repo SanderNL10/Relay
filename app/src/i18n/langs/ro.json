@@ -4,7 +4,6 @@
   "nav_macro": "Macro",
   "nav_trigger": "Declanșator",
   "nav_settings": "Setări",
-
   "common_start": "Pornește",
   "common_stop": "Oprește",
   "common_clear": "Golește",
@@ -48,7 +47,6 @@
   "common_spot_many": "puncte",
   "common_match_one": "potrivire",
   "common_match_many": "potriviri",
-
   "clicker_subtab_clicker": "Clicker",
   "clicker_subtab_options": "Opțiuni",
   "clicker_speed": "Viteză clic",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "Mută cursorul pe țintă — pornește în 2 s (sau apasă {0})",
   "clicker_toast_applied_cps": "S-au aplicat {0} clicuri/s",
   "clicker_toast_applied_cps_cap": "S-au aplicat {0} clicuri/s (limita inferioară a fost eliminată)",
-
   "macro_subtab_steps": "Pași",
   "macro_subtab_speed": "Viteză și repetare",
   "macro_subtab_saved": "Salvate",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "Importat ca \"{0}\"",
   "macro_toast_imported": "Importat \"{0}\"",
   "macro_toast_updated_step_click": "Clicul pasului a fost actualizat ({0}, {1})",
-
   "trigger_desc": "Îngheață ecranul la captură — dă clic pe un obiect pentru selectare automată sau trage un chenar.",
   "trigger_capture": "Capturează",
   "trigger_recapture": "Recapturează",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "Trage un chenar mai mare (min. 10x10)",
   "trigger_toast_captured": "Imagine capturată {0}×{1}",
   "trigger_toast_capture_image_failed": "Imaginea nu a putut fi capturată",
-
   "settings_subtab_general": "General",
   "settings_subtab_hotkeys": "Taste rapide",
   "settings_subtab_updates": "Actualizări",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Eliminat din Căutare și meniul Start Windows",
   "settings_toast_locate_exe": "Nu s-a putut găsi Relay.exe",
   "settings_toast_keep_hud_widget": "Păstrează cel puțin un widget pe bară",
-
   "update_status_up_to_date": "Ești la zi",
   "update_status_up_to_date_ver": "La zi (v{0})",
   "update_status_out": "{0} este disponibilă",
@@ -332,13 +326,11 @@
   "update_sec_new": "Nou",
   "update_sec_improved": "Îmbunătățit",
   "update_sec_fixed": "Reparat",
-
   "hud_bar_title": "Bara Relay",
   "hud_recording": "Înregistrare {0} {1}",
   "hud_playing": "Redare {0} din {1}",
   "hud_preview_metrics": "142 clicuri, 20,0/s",
   "hud_preview_clicks": "142 clicuri",
-
   "pick_fixed_set": "Punct setat. Dă clic pentru a-l muta, Enter pentru a termina",
   "pick_fixed_empty": "Dă clic unde să dea clic Relay",
   "pick_multi_empty": "Dă clic pentru a plasa puncte",
@@ -353,16 +345,13 @@
   "pick_closed": "Selectarea punctului s-a închis",
   "pick_saved": "Punct salvat",
   "pick_added": "Adăugate {0} {1}",
-
   "tray_tooltip": "Relay — Auto Clicker și Macro",
   "tray_open": "Deschide Relay",
   "tray_toggle_clicker": "Pornește / oprește clickerul",
   "tray_toggle_hud": "Comută bara plutitoare",
   "tray_exit": "Ieșire",
-
   "dialog_export_macro": "Exportă macro",
   "dialog_import_macro": "Importă macro",
-
   "storage_err_read": "Fișierul nu a putut fi citit.",
   "storage_err_too_large": "Fișierul macro este prea mare (max. 2 MB).",
   "storage_err_pick_json": "Fișierul nu a putut fi citit — alege un fișier .json macro Relay.",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "Versiune invalidă a schemei macro.",
   "storage_err_newer": "Acest macro a fost creat într-o versiune mai nouă de Relay — actualizează Relay pentru a-l importa.",
   "storage_err_no_steps": "Acest macro nu are pași.",
-  "storage_err_too_many_steps": "Macro-ul are prea mulți pași (max. {0})."
+  "storage_err_too_many_steps": "Macro-ul are prea mulți pași (max. {0}).",
+  "nav_plugins": "Pluginuri",
+  "plugins_title": "Pluginuri",
+  "plugins_subtitle": "Module integrate opționale. Toate sunt dezactivate implicit.",
+  "plugins_status_none": "0 active",
+  "plugins_status_active": "{0} active",
+  "plugins_search": "Caută",
+  "plugins_empty": "Niciun plugin găsit"
 }

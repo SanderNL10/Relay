@@ -25,9 +25,9 @@ export component ChangelogRow inherits VerticalLayout {
     in property <string> detail;
     in property <bool> first: false;
 
-    property <color> dot: root.section-kind == 1 ? Mac.green
-        : root.section-kind == 3 ? Mac.amber
-        : Mac.accent-blue;
+    property <color> dot: root.section-kind == 1 ? #FFFFFF
+        : root.section-kind == 3 ? #D4D4D4
+        : #A8A8A8;
 
     if root.kind == 0 : VerticalLayout {
         padding-top: root.first ? 2px : 10px;
@@ -59,8 +59,8 @@ export component KbdCap inherits Rectangle {
     min-width: 22px;
     border-radius: 4px;
     border-width: 1px;
-    background: on-light ? #00000018 : on-dark ? #FFFFFF22 : #FFFFFF10;
-    border-color: on-light ? #00000028 : on-dark ? #FFFFFF38 : #FFFFFF1A;
+    background: on-light ? #00000018 : on-dark ? #FFFFFF28 : #FFFFFF10;
+    border-color: on-light ? #00000028 : on-dark ? #FFFFFF50 : #FFFFFF1A;
 
     HorizontalLayout {
         padding-left: 6px;
@@ -68,7 +68,7 @@ export component KbdCap inherits Rectangle {
         Text {
             text: root.keys;
             font-family: "Cascadia Mono";
-            font-size: 13px;
+            font-size: 12px;
             font-weight: 600;
             color: on-light ? #09090B : #FFFFFF;
             vertical-alignment: center;
@@ -123,21 +123,22 @@ export component MacBtn inherits Rectangle {
     opacity: root.disabled ? 0.38 : 1.0;
     border-width: (primary || running || selected || chip-active) ? 0px : 1px;
     background: running ? (ta.pressed ? Mac.red-bot : Mac.red)
-        : (primary || selected || chip-active) ? (ta.pressed ? #D4D4D8 : ta.has-hover ? #F0F0F2 : #FFFFFF)
-        : ghost ? (ta.pressed ? Mac.btn-press : ta.has-hover ? (danger ? Mac.red.with-alpha(0.20) : #FFFFFF10) : transparent)
-        : ta.pressed ? Mac.btn-press
+        : (primary || selected || chip-active) ? (ta.pressed ? #D0D0D0 : ta.has-hover ? #F0F0F0 : #FFFFFF)
+        : ghost ? (ta.pressed ? #1B1B1B : ta.has-hover ? (danger ? Mac.red.with-alpha(0.20) : #FFFFFF10) : transparent)
+        : ta.pressed ? #1B1B1B
         : ta.has-hover ? Mac.btn-hover-top
         : Mac.btn-top;
-    border-color: ghost ? (ta.has-hover ? (danger ? Mac.red.with-alpha(0.45) : #FFFFFF18) : transparent)
-        : ta.has-hover ? #FFFFFF28
-        : #FFFFFF10;
-    animate background, border-color, opacity { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    border-color: fs.has-focus ? #FFFFFF
+        : ghost ? (ta.has-hover ? (danger ? Mac.red.with-alpha(0.45) : #FFFFFF20) : transparent)
+        : ta.has-hover ? #FFFFFF32
+        : #FFFFFF14;
+    animate background, border-color, opacity { duration: Fx.on ? 130ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     property <bool> btn-kick: false;
-    property <length> fx-y: (Fx.on && !root.disabled) ? (root.btn-kick ? -2px : ta.pressed ? 1.5px : ta.has-hover ? -1.5px : 0px) : 0px;
-    animate fx-y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+    property <length> fx-y: (Fx.on && !root.disabled) ? (root.btn-kick ? -2.5px : ta.pressed ? 1.5px : ta.has-hover ? -1.5px : 0px) : 0px;
+    animate fx-y { duration: Fx.on ? 180ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
     kick-timer := Timer {
-        interval: 150ms;
+        interval: 140ms;
         running: false;
         triggered => {
             self.running = false;
@@ -145,7 +146,18 @@ export component MacBtn inherits Rectangle {
         }
     }
 
-    // Subtle top-edge highlight gleam on hover when effects are enabled
+    fs := FocusScope {
+        enabled: !root.disabled;
+        key-pressed(ev) => {
+            if (ev.text == Key.Return || ev.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    // Subtle top-edge specular highlight on hover when effects are enabled
     Rectangle {
         x: 6px;
         y: 0px;
@@ -153,7 +165,19 @@ export component MacBtn inherits Rectangle {
         height: 1px;
         background: (primary || selected || chip-active) && !running ? #00000022 : #FFFFFF44;
         opacity: (Fx.on && !root.disabled && ta.has-hover && !ta.pressed) ? 1.0 : 0.0;
-        animate opacity { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate opacity { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
+
+    // Keyboard focus ring (visible only on keyboard focus)
+    if fs.has-focus && !root.disabled : Rectangle {
+        x: 1px;
+        y: 1px;
+        width: max(0px, parent.width - 2px);
+        height: max(0px, parent.height - 2px);
+        border-radius: 5px;
+        background: transparent;
+        border-width: 1px;
+        border-color: (primary || selected || chip-active) && !running ? #09090B66 : #FFFFFF80;
     }
 
     ta := TouchArea {
@@ -202,7 +226,7 @@ export component MacBtn inherits Rectangle {
                 y: (parent.height - self.height) / 2 + root.fx-y;
                 border-radius: 3px;
                 background: root.chip-active ? #09090B : Mac.label-ter;
-                animate background { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                animate background { duration: Fx.on ? 130ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             }
 
             Rectangle {
@@ -216,17 +240,17 @@ export component MacBtn inherits Rectangle {
                     y: root.fx-y;
                     width: parent.width;
                     height: parent.height;
-                    animate x { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                    animate x { duration: Fx.on ? 180ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
                     text: root.text;
                     font-size: root.mono ? root.font-sz : root.font-sz * Tr.font-scale;
                     font-family: root.mono ? "Cascadia Mono" : "";
-                    font-weight: (primary || running || selected || chip-active) ? 700 : Tr.weight-ui;
+                    font-weight: (primary || running || selected || chip-active) ? 600 : Tr.weight-ui;
                     color: running ? #FFFFFF
                         : (primary || selected || chip-active) ? #09090B
                         : (ghost && danger && ta.has-hover) ? Mac.red
                         : ghost ? (ta.has-hover ? #FFFFFF : Mac.label-sec)
                         : #FFFFFF;
-                    animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    animate color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     vertical-alignment: center;
                     horizontal-alignment: root.align-left ? left : center;
                     overflow: elide;
@@ -263,12 +287,12 @@ export component MacInput inherits Rectangle {
     callback edited(string);
     callback accepted(string);
 
-    height: 26px;
+    height: 28px;
     border-radius: 6px;
     border-width: 1px;
-    background: ti.has-focus ? #1A1A1F : (Fx.on && hover-ta.has-hover) ? #16161A : Mac.well;
-    border-color: ti.has-focus ? #FFFFFF : (Fx.on && hover-ta.has-hover) ? #FFFFFF32 : #FFFFFF16;
-    animate background, border-color { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    background: ti.has-focus ? #1A1A1A : hover-ta.has-hover ? #161616 : Mac.well;
+    border-color: ti.has-focus ? #FFFFFF : hover-ta.has-hover ? #FFFFFF32 : #FFFFFF16;
+    animate background, border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     // TouchArea is the parent of the placeholder and TextInput so has-hover covers the whole field.
     hover-ta := TouchArea {
@@ -284,11 +308,11 @@ export component MacInput inherits Rectangle {
             text: root.placeholder;
             font-family: root.mono ? "Cascadia Mono" : "";
             font-size: 13px;
-            font-weight: 600;
+            font-weight: 400;
             color: Mac.label-ter;
             vertical-alignment: center;
             overflow: elide;
-            animate x { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate x { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.34, 1.45, 0.64, 1.0); }
         }
 
         ti := TextInput {
@@ -302,25 +326,25 @@ export component MacInput inherits Rectangle {
             color: #FFFFFF;
             vertical-alignment: center;
             single-line: true;
-            animate x { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate x { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.34, 1.45, 0.64, 1.0); }
             edited => { root.edited(self.text); }
             accepted => { root.accepted(self.text); }
         }
     }
 }
 
-// Minimal Bold Monochrome Switch (pure white ON with dark knob, smooth ON & OFF spring)
+// Minimal Bold Monochrome Switch (pure white ON with dark knob, smooth damped slide)
 export component MacSwitch inherits Rectangle {
     in property <bool> checked: false;
     callback toggled();
 
-    width: 38px;
-    height: 22px;
-    border-radius: 11px;
-    background: checked ? #FFFFFF : (ta.has-hover ? #34343A : #282828);
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    background: checked ? #FFFFFF : (ta.has-hover ? #333333 : #282828);
     border-width: 1px;
     border-color: checked ? #FFFFFF : (ta.has-hover ? #FFFFFF2C : #FFFFFF18);
-    animate background, border-color { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate background, border-color { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -328,14 +352,14 @@ export component MacSwitch inherits Rectangle {
     }
 
     Rectangle {
-        property <length> knob-w: (Fx.on && ta.pressed) ? 20px : 16px;
+        property <length> knob-w: (Fx.on && ta.pressed) ? 19px : 14px;
         x: checked ? (root.width - 3px - knob-w) : 3px;
         y: 3px;
         width: knob-w;
-        height: 16px;
-        border-radius: 8px;
-        background: checked ? #09090B : (ta.has-hover ? #9A9AA6 : #7A7A86);
-        animate x, width, background { duration: Fx.on ? 190ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+        height: 14px;
+        border-radius: 7px;
+        background: checked ? #09090B : (ta.has-hover ? #9E9E9E : #7A7A7A);
+        animate x, width, background { duration: Fx.on ? 220ms : 0ms; easing: cubic-bezier(0.34, 1.65, 0.64, 1.0); }
     }
 }
 
@@ -367,7 +391,7 @@ export component MacSegmented inherits Rectangle {
         height: root.height - 4px;
         border-radius: 5px;
         background: #FFFFFF;
-        animate x { duration: Fx.on ? 190ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate x { duration: Fx.on ? 220ms : 0ms; easing: cubic-bezier(0.34, 1.48, 0.64, 1.0); }
     }
 
     // Segments placed at exact seg-w slots so text is always dead-center inside the pill
@@ -378,18 +402,16 @@ export component MacSegmented inherits Rectangle {
         height: root.height - 4px;
         border-radius: 5px;
         background: (current != 0 && ta0.has-hover) ? #FFFFFF0C : transparent;
-        animate background { duration: Fx.on ? 130ms : 0ms; }
+        animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         ta0 := TouchArea { mouse-cursor: pointer; clicked => { root.select(0); } }
         Text {
             width: 100%;
             height: 100%;
-            y: (Fx.on && current != 0 && ta0.has-hover) ? -1px : 0px;
-            animate y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
             text: root.a;
             font-size: Tr.fs-13;
-            font-weight: current == 0 ? 700 : Tr.weight-ui;
+            font-weight: current == 0 ? 600 : Tr.weight-ui;
             color: current == 0 ? #09090B : (ta0.has-hover ? #FFFFFF : Mac.label-sec);
-            animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             horizontal-alignment: center;
             vertical-alignment: center;
             overflow: elide;
@@ -403,21 +425,19 @@ export component MacSegmented inherits Rectangle {
         height: root.height - 4px;
         border-radius: 5px;
         background: (current != 1 && ta1.has-hover) ? #FFFFFF0C : transparent;
-        animate background { duration: Fx.on ? 130ms : 0ms; }
+        animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         ta1 := TouchArea { mouse-cursor: pointer; clicked => { root.select(1); } }
         HorizontalLayout {
             width: 100%;
             height: 100%;
-            y: (Fx.on && current != 1 && ta1.has-hover) ? -1px : 0px;
-            animate y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
             alignment: center;
             spacing: 5px;
             Text {
                 text: root.b;
                 font-size: Tr.fs-13;
-                font-weight: current == 1 ? 700 : Tr.weight-ui;
+                font-weight: current == 1 ? 600 : Tr.weight-ui;
                 color: current == 1 ? #09090B : (ta1.has-hover ? #FFFFFF : Mac.label-sec);
-                animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                animate color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -451,18 +471,16 @@ export component MacSegmented inherits Rectangle {
         height: root.height - 4px;
         border-radius: 5px;
         background: (current != 2 && ta2.has-hover) ? #FFFFFF0C : transparent;
-        animate background { duration: Fx.on ? 130ms : 0ms; }
+        animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         ta2 := TouchArea { mouse-cursor: pointer; clicked => { root.select(2); } }
         Text {
             width: 100%;
             height: 100%;
-            y: (Fx.on && current != 2 && ta2.has-hover) ? -1px : 0px;
-            animate y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
             text: root.c;
             font-size: Tr.fs-13;
-            font-weight: current == 2 ? 700 : Tr.weight-ui;
+            font-weight: current == 2 ? 600 : Tr.weight-ui;
             color: current == 2 ? #09090B : (ta2.has-hover ? #FFFFFF : Mac.label-sec);
-            animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             horizontal-alignment: center;
             vertical-alignment: center;
             overflow: elide;
@@ -476,21 +494,19 @@ export component MacSegmented inherits Rectangle {
         height: root.height - 4px;
         border-radius: 5px;
         background: (current != 3 && ta3.has-hover) ? #FFFFFF0C : transparent;
-        animate background { duration: Fx.on ? 130ms : 0ms; }
+        animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         ta3 := TouchArea { mouse-cursor: pointer; clicked => { root.select(3); } }
         HorizontalLayout {
             width: 100%;
             height: 100%;
-            y: (Fx.on && current != 3 && ta3.has-hover) ? -1px : 0px;
-            animate y { duration: Fx.on ? 170ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
             alignment: center;
             spacing: 5px;
             Text {
                 text: root.d;
                 font-size: Tr.fs-13;
-                font-weight: current == 3 ? 700 : Tr.weight-ui;
+                font-weight: current == 3 ? 600 : Tr.weight-ui;
                 color: current == 3 ? #09090B : (ta3.has-hover ? #FFFFFF : Mac.label-sec);
-                animate color { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                animate color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 vertical-alignment: center;
                 overflow: elide;
             }

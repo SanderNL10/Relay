@@ -39,7 +39,9 @@ export component ColorTab inherits VerticalLayout {
 
     VerticalLayout {
         vertical-stretch: 1;
-        padding: 18px;
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 16px;
         padding-bottom: 12px;
         spacing: 10px;
 
@@ -68,24 +70,24 @@ export component ColorTab inherits VerticalLayout {
             VerticalLayout {
                 // Captured image snippet preview + Capture button
                 HorizontalLayout {
-                    height: 54px;
-                    padding-left: 14px;
-                    padding-right: 12px;
-                    spacing: 10px;
+                    height: 60px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
                     alignment: space-between;
 
                     HorizontalLayout {
-                        spacing: 10px;
+                        spacing: 12px;
                         alignment: start;
 
                         Rectangle {
-                            width: 56px;
-                            height: 36px;
+                            width: 44px;
+                            height: 44px;
                             y: (parent.height - self.height) / 2;
                             border-radius: 6px;
                             background: Mac.well;
                             border-width: 1px;
-                            border-color: #FFFFFF1A;
+                            border-color: #FFFFFF14;
                             clip: true;
 
                             if root.color-image-captured : Image {
@@ -109,11 +111,11 @@ export component ColorTab inherits VerticalLayout {
 
                         VerticalLayout {
                             alignment: center;
-                            spacing: 1px;
+                            spacing: 2px;
                             Text {
                                 text: root.color-image-text;
-                                font-size: Tr.fs-13;
-                                font-weight: Tr.weight-ui;
+                                font-size: Tr.fs-14;
+                                font-weight: 500;
                                 color: Mac.label;
                                 overflow: elide;
                             }
@@ -142,13 +144,13 @@ export component ColorTab inherits VerticalLayout {
                 // Match tolerance
                 HorizontalLayout {
                     height: 44px;
-                    padding-left: 14px;
-                    padding-right: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
                     alignment: space-between;
                     Text { text: Tr.trigger-match; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                     MacSegmented {
                         width: 210px;
-                        height: 26px;
+                        height: 28px;
                         y: (parent.height - self.height) / 2;
                         a: Tr.trigger-exact;
                         b: Tr.trigger-close;
@@ -163,13 +165,13 @@ export component ColorTab inherits VerticalLayout {
                 // Search scope (Full screen vs Area)
                 HorizontalLayout {
                     height: 44px;
-                    padding-left: 14px;
-                    padding-right: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
                     alignment: space-between;
                     Text { text: Tr.trigger-search; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                     MacSegmented {
                         width: 210px;
-                        height: 26px;
+                        height: 28px;
                         y: (parent.height - self.height) / 2;
                         a: Tr.trigger-full-screen;
                         b: Tr.trigger-area;
@@ -181,8 +183,8 @@ export component ColorTab inherits VerticalLayout {
                 if root.color-search-scope == 1 : MacDivider {}
                 if root.color-search-scope == 1 : HorizontalLayout {
                     height: 44px;
-                    padding-left: 14px;
-                    padding-right: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
                     spacing: 8px;
                     alignment: space-between;
                     VerticalLayout {
@@ -209,13 +211,13 @@ export component ColorTab inherits VerticalLayout {
             VerticalLayout {
                 HorizontalLayout {
                     height: 44px;
-                    padding-left: 14px;
-                    padding-right: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
                     alignment: space-between;
                     Text { text: Tr.trigger-when-matched; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                     MacSegmented {
                         width: 210px;
-                        height: 26px;
+                        height: 28px;
                         y: (parent.height - self.height) / 2;
                         a: Tr.click;
                         b: Tr.trigger-run-macro;
@@ -226,14 +228,14 @@ export component ColorTab inherits VerticalLayout {
 
                 if root.color-action == 0 : MacDivider {}
                 if root.color-action == 0 : HorizontalLayout {
-                    height: 42px;
-                    padding-left: 14px;
-                    padding-right: 12px;
+                    height: 44px;
+                    padding-left: 16px;
+                    padding-right: 16px;
                     alignment: space-between;
                     Text { text: Tr.clicker-mouse-button; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                     MacSegmented {
                         width: 210px;
-                        height: 26px;
+                        height: 28px;
                         y: (parent.height - self.height) / 2;
                         a: Tr.left;
                         b: Tr.right;
@@ -246,8 +248,8 @@ export component ColorTab inherits VerticalLayout {
                 if root.color-action == 1 : MacDivider {}
                 if root.color-action == 1 : HorizontalLayout {
                     height: 44px;
-                    padding-left: 14px;
-                    padding-right: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
                     spacing: 8px;
                     alignment: space-between;
                     Text { text: Tr.trigger-macro-to-run; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
@@ -274,13 +276,13 @@ export component ColorTab inherits VerticalLayout {
 
                 HorizontalLayout {
                     height: 44px;
-                    padding-left: 14px;
-                    padding-right: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
                     alignment: space-between;
                     Text { text: Tr.trigger-after-match; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                     MacSegmented {
                         width: 210px;
-                        height: 26px;
+                        height: 28px;
                         y: (parent.height - self.height) / 2;
                         a: Tr.trigger-keep-watching;
                         b: Tr.stop;
@@ -291,9 +293,9 @@ export component ColorTab inherits VerticalLayout {
 
                 if root.color-after-match == 0 : MacDivider {}
                 if root.color-after-match == 0 : HorizontalLayout {
-                    height: 42px;
-                    padding-left: 14px;
-                    padding-right: 12px;
+                    height: 44px;
+                    padding-left: 16px;
+                    padding-right: 16px;
                     alignment: space-between;
                     Text { text: Tr.trigger-cooldown; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                     HorizontalLayout {
@@ -301,6 +303,7 @@ export component ColorTab inherits VerticalLayout {
                         alignment: end;
                         MacInput {
                             width: 68px;
+                            height: 28px;
                             y: (parent.height - self.height) / 2;
                             text <=> root.color-cooldown-text;
                             placeholder: "300";
@@ -314,14 +317,14 @@ export component ColorTab inherits VerticalLayout {
                 MacDivider {}
 
                 HorizontalLayout {
-                    height: 42px;
-                    padding-left: 14px;
-                    padding-right: 12px;
+                    height: 44px;
+                    padding-left: 16px;
+                    padding-right: 16px;
                     alignment: space-between;
                     Text { text: Tr.trigger-hotkey; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                     MacBtn {
                         width: 112px;
-                        height: 26px;
+                        height: 28px;
                         compact: true;
                         mono: true;
                         font-sz: 12px;
@@ -334,26 +337,33 @@ export component ColorTab inherits VerticalLayout {
             }
         }
 
-        // Anti-cheat risk notice
-        Rectangle {
-            background: Mac.well;
-            border-radius: 8px;
-            border-width: 1px;
-            border-color: Mac.group-border;
+        // Anti-cheat risk notice (quiet unboxed note)
+        HorizontalLayout {
+            padding-left: 2px;
+            padding-right: 2px;
+            padding-top: 2px;
+            spacing: 8px;
+            alignment: start;
 
-            VerticalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                padding-top: 10px;
-                padding-bottom: 10px;
+            Path {
+                width: 14px;
+                height: 14px;
+                y: 2px;
+                viewbox-width: 14;
+                viewbox-height: 14;
+                stroke: #D4D4D4;
+                stroke-width: 1.4px;
+                fill: transparent;
+                commands: "M 7 1.5 L 11.5 3.3 L 11.5 6.8 C 11.5 9.6 9.5 11.6 7 12.6 C 4.5 11.6 2.5 9.6 2.5 6.8 L 2.5 3.3 Z M 7 5.2 L 7 7.8 M 7 9.6 L 7 9.8";
+            }
 
-                Text {
-                    text: Tr.trigger-notice;
-                    font-size: Tr.fs-12;
-                    font-weight: 500;
-                    color: Mac.label;
-                    wrap: word-wrap;
-                }
+            Text {
+                horizontal-stretch: 1;
+                text: Tr.trigger-notice;
+                font-size: Tr.fs-12;
+                font-weight: 400;
+                color: #D4D4D4;
+                wrap: word-wrap;
             }
         }
 
@@ -367,8 +377,9 @@ export component ColorTab inherits VerticalLayout {
         Rectangle { y: 0; width: parent.width; height: 1px; background: Mac.seam; }
 
         HorizontalLayout {
-            padding-left: 18px;
-            padding-right: 18px;
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 12px;
             alignment: space-between;
 
             Text {
@@ -381,12 +392,14 @@ export component ColorTab inherits VerticalLayout {
             }
 
             MacBtn {
-                width: 132px;
-                height: 34px;
+                width: 140px;
+                height: 32px;
                 y: (parent.height - self.height) / 2;
-                primary: !root.is-watching;
-                danger: root.is-watching;
-                text: (root.is-watching ? Tr.stop : Tr.start) + "  " + root.hk-color;
+                primary: true;
+                running: root.is-watching;
+                text: root.is-watching ? Tr.stop : Tr.start;
+                shortcut: root.hk-color;
+                font-sz: 13px;
                 clicked => { root.toggle-color-watch(); }
             }
         }

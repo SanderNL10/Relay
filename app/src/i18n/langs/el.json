@@ -4,7 +4,6 @@
   "nav_macro": "Μακροεντολή",
   "nav_trigger": "Ενεργοποιητής",
   "nav_settings": "Ρυθμίσεις",
-
   "common_start": "Έναρξη",
   "common_stop": "Διακοπή",
   "common_clear": "Εκκαθάριση",
@@ -48,7 +47,6 @@
   "common_spot_many": "σημεία",
   "common_match_one": "αντιστοιχία",
   "common_match_many": "αντιστοιχίες",
-
   "clicker_subtab_clicker": "Κλικ",
   "clicker_subtab_options": "Επιλογές",
   "clicker_speed": "Ταχύτητα κλικ",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "Μετακινήστε τον δρομέα — έναρξη σε 2δ (ή πατήστε {0})",
   "clicker_toast_applied_cps": "Εφαρμόστηκαν {0} κλικ/δ",
   "clicker_toast_applied_cps_cap": "Εφαρμόστηκαν {0} κλικ/δ (αφαιρέθηκε χαμηλότερο όριο)",
-
   "macro_subtab_steps": "Βήματα",
   "macro_subtab_speed": "Ταχύτητα & Επαν.",
   "macro_subtab_saved": "Αποθηκευμένες",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "Εισήχθη ως «{0}»",
   "macro_toast_imported": "Εισήχθη «{0}»",
   "macro_toast_updated_step_click": "Ενημερώθηκε το σημείο κλικ ({0}, {1})",
-
   "trigger_desc": "Παγώνει την οθόνη — πατήστε σε αντικείμενο για αυτόματη επιλογή ή σύρετε πλαίσιο.",
   "trigger_capture": "Λήψη",
   "trigger_recapture": "Νέα λήψη",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "Σύρετε μεγαλύτερο πλαίσιο (ελάχ. 10x10)",
   "trigger_toast_captured": "Λήφθηκε εικόνα {0}×{1}",
   "trigger_toast_capture_image_failed": "Αδυναμία λήψης εικόνας",
-
   "settings_subtab_general": "Γενικά",
   "settings_subtab_hotkeys": "Συντομεύσεις",
   "settings_subtab_updates": "Ενημερώσεις",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Αφαιρέθηκε από την Αναζήτηση & Έναρξη Windows",
   "settings_toast_locate_exe": "Δεν βρέθηκε το Relay.exe",
   "settings_toast_keep_hud_widget": "Κρατήστε τουλάχιστον ένα στοιχείο στη γραμμή",
-
   "update_status_up_to_date": "Είστε ενημερωμένοι",
   "update_status_up_to_date_ver": "Ενημερωμένο (v{0})",
   "update_status_out": "Κυκλοφόρησε η {0}",
@@ -332,13 +326,11 @@
   "update_sec_new": "Νέο",
   "update_sec_improved": "Βελτιωμένο",
   "update_sec_fixed": "Διορθωμένο",
-
   "hud_bar_title": "Relay Bar",
   "hud_recording": "Εγγραφή {0} {1}",
   "hud_playing": "Αναπαραγωγή {0} από {1}",
   "hud_preview_metrics": "142 κλικ, 20.0/δ",
   "hud_preview_clicks": "142 κλικ",
-
   "pick_fixed_set": "Ορίστηκε σημείο. Κλικ για μετακίνηση, Enter για τέλος",
   "pick_fixed_empty": "Κάντε κλικ όπου θέλετε να κάνει κλικ το Relay",
   "pick_multi_empty": "Κάντε κλικ για να βάλετε σημεία",
@@ -353,16 +345,13 @@
   "pick_closed": "Η επιλογή σημείου έκλεισε",
   "pick_saved": "Το σημείο αποθηκεύτηκε",
   "pick_added": "Προστέθηκαν {0} {1}",
-
   "tray_tooltip": "Relay — Αυτόματο κλικ & Μακροεντολή",
   "tray_open": "Άνοιγμα Relay",
   "tray_toggle_clicker": "Έναρξη / Διακοπή κλικ",
   "tray_toggle_hud": "Αιωρούμενη γραμμή",
   "tray_exit": "Έξοδος",
-
   "dialog_export_macro": "Εξαγωγή μακροεντολής",
   "dialog_import_macro": "Εισαγωγή μακροεντολής",
-
   "storage_err_read": "Αδυναμία ανάγνωσης αυτού του αρχείου.",
   "storage_err_too_large": "Το αρχείο μακροεντολής είναι πολύ μεγάλο (μέγ. 2 MB).",
   "storage_err_pick_json": "Αδυναμία ανάγνωσης — επιλέξτε αρχείο .json του Relay.",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "Μη έγκυρη έκδοση σχήματος μακροεντολής.",
   "storage_err_newer": "Αυτή η μακροεντολή δημιουργήθηκε σε νεότερη έκδοση — ενημερώστε το Relay.",
   "storage_err_no_steps": "Αυτή η μακροεντολή δεν έχει βήματα.",
-  "storage_err_too_many_steps": "Η μακροεντολή έχει πάρα πολλά βήματα (μέγ. {0})."
+  "storage_err_too_many_steps": "Η μακροεντολή έχει πάρα πολλά βήματα (μέγ. {0}).",
+  "nav_plugins": "Πρόσθετα",
+  "plugins_title": "Πρόσθετα",
+  "plugins_subtitle": "Προαιρετικές ενσωματωμένες μονάδες. Όλες είναι απενεργοποιημένες από προεπιλογή.",
+  "plugins_status_none": "0 ενεργά",
+  "plugins_status_active": "{0} ενεργά",
+  "plugins_search": "Αναζήτηση",
+  "plugins_empty": "Δεν βρέθηκαν αντίστοιχα πρόσθετα"
 }

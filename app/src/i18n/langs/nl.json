@@ -4,7 +4,6 @@
   "nav_macro": "Macro",
   "nav_trigger": "Trigger",
   "nav_settings": "Instellingen",
-
   "common_start": "Start",
   "common_stop": "Stop",
   "common_clear": "Wissen",
@@ -48,7 +47,6 @@
   "common_spot_many": "punten",
   "common_match_one": "treffer",
   "common_match_many": "treffers",
-
   "clicker_subtab_clicker": "Clicker",
   "clicker_subtab_options": "Opties",
   "clicker_speed": "Kliksnelheid",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "Beweeg naar het doel — start over 2s (of druk {0})",
   "clicker_toast_applied_cps": "{0} klikken/s toegepast",
   "clicker_toast_applied_cps_cap": "{0} klikken/s toegepast (lagere limiet gewist)",
-
   "macro_subtab_steps": "Stappen",
   "macro_subtab_speed": "Tempo & herh.",
   "macro_subtab_saved": "Opgeslagen",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "Geïmporteerd als \"{0}\"",
   "macro_toast_imported": "Geïmporteerd: \"{0}\"",
   "macro_toast_updated_step_click": "Klikpunt bijgewerkt ({0}, {1})",
-
   "trigger_desc": "Bevriest het scherm — klik op een object of sleep een kader.",
   "trigger_capture": "Vastleggen",
   "trigger_recapture": "Opnieuw",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "Sleep een groter kader (min 10x10)",
   "trigger_toast_captured": "Beeld {0}×{1} vastgelegd",
   "trigger_toast_capture_image_failed": "Kan beeld niet vastleggen",
-
   "settings_subtab_general": "Algemeen",
   "settings_subtab_hotkeys": "Sneltoetsen",
   "settings_subtab_updates": "Updates",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "Verwijderd uit Windows Zoeken & Startmenu",
   "settings_toast_locate_exe": "Kan Relay.exe niet vinden",
   "settings_toast_keep_hud_widget": "Houd minimaal één widget op de balk",
-
   "update_status_up_to_date": "Je bent up-to-date",
   "update_status_up_to_date_ver": "Up-to-date (v{0})",
   "update_status_out": "{0} is uit",
@@ -332,13 +326,11 @@
   "update_sec_new": "Nieuw",
   "update_sec_improved": "Verbeterd",
   "update_sec_fixed": "Opgelost",
-
   "hud_bar_title": "Relay Bar",
   "hud_recording": "Opname {0} {1}",
   "hud_playing": "Speelt {0} van {1}",
   "hud_preview_metrics": "142 klikken, 20.0/s",
   "hud_preview_clicks": "142 klikken",
-
   "pick_fixed_set": "Punt gezet. Klik om te verplaatsen, Enter om te voltooien",
   "pick_fixed_empty": "Klik waar Relay moet klikken",
   "pick_multi_empty": "Klik om punten te plaatsen",
@@ -353,16 +345,13 @@
   "pick_closed": "Puntselectie gesloten",
   "pick_saved": "Punt opgeslagen",
   "pick_added": "{0} {1} toegevoegd",
-
   "tray_tooltip": "Relay — Auto Clicker & Macro",
   "tray_open": "Relay openen",
   "tray_toggle_clicker": "Clicker starten / stoppen",
   "tray_toggle_hud": "Zwevende balk tonen / verbergen",
   "tray_exit": "Afsluiten",
-
   "dialog_export_macro": "Macro exporteren",
   "dialog_import_macro": "Macro importeren",
-
   "storage_err_read": "Kan dat bestand niet lezen.",
   "storage_err_too_large": "Macrobestand is te groot (max 2 MB).",
   "storage_err_pick_json": "Onleesbaar — kies een Relay macro .json-bestand.",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "Ongeldige macro-schemaversie.",
   "storage_err_newer": "Deze macro is gemaakt in een nieuwere versie — update Relay.",
   "storage_err_no_steps": "Deze macro heeft geen stappen.",
-  "storage_err_too_many_steps": "Macro heeft te veel stappen (max {0})."
+  "storage_err_too_many_steps": "Macro heeft te veel stappen (max {0}).",
+  "nav_plugins": "Plug-ins",
+  "plugins_title": "Plug-ins",
+  "plugins_subtitle": "Optionele ingebouwde modules. Standaard allemaal uitgeschakeld.",
+  "plugins_status_none": "0 actief",
+  "plugins_status_active": "{0} actief",
+  "plugins_search": "Zoeken",
+  "plugins_empty": "Geen overeenkomende plug-ins"
 }

@@ -4,7 +4,6 @@
   "nav_macro": "ماكرو",
   "nav_trigger": "المُشغّل",
   "nav_settings": "الإعدادات",
-
   "common_start": "بدء",
   "common_stop": "إيقاف",
   "common_clear": "مسح",
@@ -48,7 +47,6 @@
   "common_spot_many": "نقاط",
   "common_match_one": "تطابق",
   "common_match_many": "تطابقات",
-
   "clicker_subtab_clicker": "النقر",
   "clicker_subtab_options": "خيارات",
   "clicker_speed": "سرعة النقر",
@@ -111,7 +109,6 @@
   "clicker_toast_grace": "حرّك المؤشر إلى الهدف — البدء خلال ثانيتين (أو اضغط {0})",
   "clicker_toast_applied_cps": "تم تطبيق {0} نقرة/ث",
   "clicker_toast_applied_cps_cap": "تم تطبيق {0} نقرة/ث (أُزيل حد السرعة الأدنى)",
-
   "macro_subtab_steps": "الخطوات",
   "macro_subtab_speed": "السرعة والتكرار",
   "macro_subtab_saved": "المحفوظة",
@@ -211,7 +208,6 @@
   "macro_toast_imported_as": "تم الاستيراد باسم \"{0}\"",
   "macro_toast_imported": "تم استيراد \"{0}\"",
   "macro_toast_updated_step_click": "تم تحديث نقرة الخطوة ({0}، {1})",
-
   "trigger_desc": "يجمد الشاشة عند الالتقاط — انقر على عنصر للتحديد التلقائي أو اسحب مربعاً.",
   "trigger_capture": "التقاط",
   "trigger_recapture": "إعادة التقاط",
@@ -260,7 +256,6 @@
   "trigger_toast_box_too_small": "اسحب مربعاً أكبر (الحد الأدنى 10x10)",
   "trigger_toast_captured": "تم التقاط صورة {0}×{1}",
   "trigger_toast_capture_image_failed": "تعذّر التقاط الصورة",
-
   "settings_subtab_general": "عام",
   "settings_subtab_hotkeys": "الاختصارات",
   "settings_subtab_updates": "التحديثات",
@@ -311,7 +306,6 @@
   "settings_toast_win_app_off": "أُزيل من بحث Windows وقائمة ابدأ",
   "settings_toast_locate_exe": "تعذّر العثور على Relay.exe",
   "settings_toast_keep_hud_widget": "أبقِ أداة واحدة على الأقل في الشريط",
-
   "update_status_up_to_date": "أنت على أحدث إصدار",
   "update_status_up_to_date_ver": "محدّث (v{0})",
   "update_status_out": "الإصدار {0} متاح",
@@ -332,13 +326,11 @@
   "update_sec_new": "جديد",
   "update_sec_improved": "محسّن",
   "update_sec_fixed": "إصلاحات",
-
   "hud_bar_title": "شريط Relay",
   "hud_recording": "تسجيل {0} {1}",
   "hud_playing": "تشغيل {0} من {1}",
   "hud_preview_metrics": "142 نقرة، 20.0/ث",
   "hud_preview_clicks": "142 نقرة",
-
   "pick_fixed_set": "تم تعيين النقطة. انقر لنقلها، Enter للإنهاء",
   "pick_fixed_empty": "انقر حيث تريد أن ينقر Relay",
   "pick_multi_empty": "انقر لوضع النقاط",
@@ -353,16 +345,13 @@
   "pick_closed": "أُغلق تحديد النقطة",
   "pick_saved": "تم حفظ النقطة",
   "pick_added": "أُضيف {0} {1}",
-
   "tray_tooltip": "Relay — النقر التلقائي والماكرو",
   "tray_open": "فتح Relay",
   "tray_toggle_clicker": "بدء / إيقاف النقر",
   "tray_toggle_hud": "إظهار / إخفاء الشريط العائم",
   "tray_exit": "خروج",
-
   "dialog_export_macro": "تصدير ماكرو",
   "dialog_import_macro": "استيراد ماكرو",
-
   "storage_err_read": "تعذّرت قراءة هذا الملف.",
   "storage_err_too_large": "ملف الماكرو كبير جداً (الحد الأقصى 2 م.ب).",
   "storage_err_pick_json": "تعذّرت قراءة الملف — اختر ملف ماكرو Relay بصيغة .json.",
@@ -370,5 +359,12 @@
   "storage_err_bad_schema": "إصدار مخطط الماكرو غير صالح.",
   "storage_err_newer": "أُنشئ هذا الماكرو في إصدار أحدث من Relay — حدّث Relay لاستيراده.",
   "storage_err_no_steps": "هذا الماكرو لا يحتوي على خطوات.",
-  "storage_err_too_many_steps": "الماكرو يحتوي على خطوات أكثر من الحد (الأقصى {0})."
+  "storage_err_too_many_steps": "الماكرو يحتوي على خطوات أكثر من الحد (الأقصى {0}).",
+  "nav_plugins": "الإضافات",
+  "plugins_title": "الإضافات",
+  "plugins_subtitle": "وحدات مدمجة اختيارية. جميعها معطّلة افتراضيًا.",
+  "plugins_status_none": "0 نشطة",
+  "plugins_status_active": "{0} نشطة",
+  "plugins_search": "بحث",
+  "plugins_empty": "لا توجد إضافات مطابقة"
 }
