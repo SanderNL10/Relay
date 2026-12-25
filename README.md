@@ -14,10 +14,7 @@
   </p>
 
   <br />
-  <a href="https://github.com/SanderNL10/Relay/raw/main/app/assets/trailer.mp4">
-    <img src="app/assets/trailer.gif" width="840" alt="Relay auto clicker and macro recorder demo" />
-  </a>
-  <p><sub><a href="https://github.com/SanderNL10/Relay/raw/main/app/assets/trailer.mp4">Watch with sound (15 s, 1080p 60fps MP4)</a></sub></p>
+  <img src="app/assets/clicker.png" width="840" alt="Relay v2.13.1 Auto Clicker interface" />
 </div>
 
 ---
@@ -62,7 +59,16 @@ Relay is compiled as a single portable Rust binary using the Slint `winit` backe
 | **29 Languages** | Searchable language picker with flag icons in **Settings → General** (search by English name, native name, code, country alias, or flag emoji): English, Chinese (Simplified & Traditional), Russian, German, Polish, Spanish, French, Italian, Portuguese, Japanese, Korean, Dutch, Ukrainian, Czech, Bulgarian, Hungarian, Greek, Romanian, Swedish, Danish, Norwegian, Finnish, Turkish, Arabic, Hindi, Vietnamese, Thai, and Indonesian. |
 
 <div align="center">
-  <img src="app/assets/trigger.png" width="760" alt="Relay Trigger tab with Find image and Run macro picker" />
+  <table>
+    <tr>
+      <td align="center"><img src="app/assets/trigger.png" width="420" alt="Relay Screen Trigger tab" /><br /><sub>Screen Trigger</sub></td>
+      <td align="center"><img src="app/assets/macro.png" width="420" alt="Relay Macro Recorder &amp; Editor tab" /><br /><sub>Macro Recorder &amp; Editor</sub></td>
+    </tr>
+    <tr>
+      <td align="center"><img src="app/assets/settings_languages.png" width="420" alt="Relay Settings with 29-language searchable picker" /><br /><sub>Settings &amp; 29 Languages</sub></td>
+      <td align="center"><img src="app/assets/plugins.png" width="420" alt="Relay Plugins tab" /><br /><sub>Plugins</sub></td>
+    </tr>
+  </table>
 </div>
 
 ---
@@ -87,7 +93,7 @@ Relay is compiled as a single portable Rust binary using the Slint `winit` backe
 ├── app/
 │   ├── src/          # Rust engine (clicker_engine, engine, color_scan, overlay, callbacks_*, storage, updater, i18n)
 │   ├── ui/           # Slint UI (clicker_tab, macro_tab, color_tab, settings_tab, floating_bar)
-│   └── assets/       # Icon, screenshots, and trailer media
+│   └── assets/       # Icon and screenshots
 ├── build.bat         # Tests + builds x64 (default), ARM64, both (release), or clean
 └── LICENSE           # Source-Available Non-Commercial License
 ```
