@@ -1,5 +1,6 @@
 use crate::types::{AppConfig, MacroDoc, MacroStep};
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 pub const MACRO_SCHEMA_VERSION: u32 = 1;
@@ -55,7 +56,11 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = parent.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
     let result = (|| -> std::io::Result<()> {
-        fs::write(&tmp, bytes)?;
+        {
+            let mut f = fs::File::create(&tmp)?;
+            f.write_all(bytes)?;
+            f.sync_all()?;
+        }
         fs::rename(&tmp, path)?;
         Ok(())
     })();
@@ -110,12 +115,57 @@ pub fn export_macro_to_path(path: &Path, doc: &MacroDoc) -> Result<(), String> {
     write_atomic(path, json.as_bytes()).map_err(|e| format!("Couldn't save file: {e}"))
 }
 
+fn sanitize_macro_doc(doc: &mut MacroDoc) {
+    doc.steps.truncate(MAX_IMPORT_STEPS);
+    doc.playback.repeat_mode = doc.playback.repeat_mode.min(2);
+    doc.playback.loop_count = doc.playback.loop_count.clamp(1, 100_000);
+    doc.playback.duration_sec = doc.playback.duration_sec.clamp(1, 86_400);
+    if !doc.playback.speed_multiplier.is_finite() {
+        doc.playback.speed_multiplier = 1.0;
+    }
+    doc.playback.speed_multiplier = doc.playback.speed_multiplier.clamp(0.1, 10.0);
+    doc.playback.default_step_delay_ms = doc.playback.default_step_delay_ms.min(60_000);
+    doc.playback.default_key_hold_ms = doc.playback.default_key_hold_ms.min(5_000);
+    doc.playback.loop_delay_ms = doc.playback.loop_delay_ms.min(60_000);
+    doc.playback.min_safety_delay_ms = doc.playback.min_safety_delay_ms.min(1_000);
+
+    for step in &mut doc.steps {
+        step.step_type = step.step_type.min(4);
+        step.button = step.button.min(2);
+        step.vk_code = step.vk_code.min(0xFF);
+        step.modifiers &= 0x7;
+        step.scroll_delta = step.scroll_delta.clamp(-12_000, 12_000);
+        if step.step_type == 2 && step.vk_code == 0 {
+            step.enabled = false;
+        }
+        if step.step_type == 0 {
+            step.delay_ms = step.delay_ms.clamp(1, 60_000);
+            step.max_delay_ms = if step.max_delay_ms > step.delay_ms {
+                step.max_delay_ms.min(60_000)
+            } else {
+                0
+            };
+        } else {
+            step.max_delay_ms = 0;
+        }
+        step.hold_ms = step.hold_ms.min(60_000);
+        step.delay_after_ms = step.delay_after_ms.clamp(-1, 60_000);
+        step.repeat_count = step.repeat_count.clamp(1, 1000);
+        step.text = step.text.chars().take(MAX_TEXT_CHARS).collect();
+        step.name = step.name.chars().take(40).collect();
+    }
+}
+
 pub fn import_macro_from_path(path: &Path) -> Result<MacroDoc, String> {
-    let meta = fs::metadata(path).map_err(|_| crate::i18n::t("storage_err_read").to_string())?;
-    if meta.len() > MAX_IMPORT_BYTES {
+    let file = fs::File::open(path).map_err(|_| crate::i18n::t("storage_err_read").to_string())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_IMPORT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| crate::i18n::t("storage_err_read").to_string())?;
+    if bytes.len() as u64 > MAX_IMPORT_BYTES {
         return Err(crate::i18n::t("storage_err_too_large").to_string());
     }
-    let raw = fs::read_to_string(path)
+    let raw = String::from_utf8(bytes)
         .map_err(|_| crate::i18n::t("storage_err_pick_json").to_string())?;
     let val: serde_json::Value = serde_json::from_str(&raw)
         .map_err(|_| crate::i18n::t("storage_err_pick_json").to_string())?;
@@ -156,39 +206,7 @@ pub fn import_macro_from_path(path: &Path) -> Result<MacroDoc, String> {
     doc.hotkeys = None;
     doc.hud = None;
 
-    doc.playback.repeat_mode = doc.playback.repeat_mode.min(2);
-    doc.playback.loop_count = doc.playback.loop_count.clamp(1, 100_000);
-    doc.playback.duration_sec = doc.playback.duration_sec.clamp(1, 86_400);
-    if !doc.playback.speed_multiplier.is_finite() {
-        doc.playback.speed_multiplier = 1.0;
-    }
-    doc.playback.speed_multiplier = doc.playback.speed_multiplier.clamp(0.1, 10.0);
-    doc.playback.default_step_delay_ms = doc.playback.default_step_delay_ms.min(60_000);
-    doc.playback.default_key_hold_ms = doc.playback.default_key_hold_ms.min(5_000);
-    doc.playback.loop_delay_ms = doc.playback.loop_delay_ms.min(60_000);
-    doc.playback.min_safety_delay_ms = doc.playback.min_safety_delay_ms.min(1_000);
-
-    for step in &mut doc.steps {
-        step.step_type = step.step_type.min(4);
-        step.button = step.button.min(2);
-        step.vk_code = step.vk_code.min(0xFF);
-        step.modifiers &= 0x7;
-        if step.step_type == 0 {
-            step.delay_ms = step.delay_ms.clamp(1, 60_000);
-            step.max_delay_ms = if step.max_delay_ms > step.delay_ms {
-                step.max_delay_ms.min(60_000)
-            } else {
-                0
-            };
-        } else {
-            step.max_delay_ms = 0;
-        }
-        step.hold_ms = step.hold_ms.min(60_000);
-        step.delay_after_ms = step.delay_after_ms.clamp(-1, 60_000);
-        step.repeat_count = step.repeat_count.clamp(1, 1000);
-        step.text = step.text.chars().take(MAX_TEXT_CHARS).collect();
-        step.name = step.name.chars().take(40).collect();
-    }
+    sanitize_macro_doc(&mut doc);
     Ok(doc)
 }
 
@@ -231,10 +249,12 @@ fn parse_macro_value(val: serde_json::Value) -> Option<MacroDoc> {
     let is_legacy = val
         .get("steps")
         .and_then(|s| s.as_array())
-        .and_then(|arr| arr.first())
-        .and_then(|first| first.as_object())
-        .map(|obj| obj.contains_key("type") && !obj.contains_key("step_type"))
-        .unwrap_or(false);
+        .is_some_and(|arr| {
+            arr.iter().any(|s| {
+                s.as_object()
+                    .is_some_and(|o| o.contains_key("type") && !o.contains_key("step_type"))
+            })
+        });
 
     if !is_legacy {
         return serde_json::from_value(val).ok();
@@ -344,9 +364,11 @@ pub fn try_save_named_macro(name: &str, doc: &MacroDoc) -> Result<String, String
 pub fn load_named_macro(name: &str) -> Option<MacroDoc> {
     let safe = sanitize_name(name);
     let path = data_dir().join("macros").join(format!("{safe}.json"));
-    fs::read_to_string(path)
+    let mut doc = fs::read_to_string(path)
         .ok()
-        .and_then(|s| parse_macro_json(&s))
+        .and_then(|s| parse_macro_json(&s))?;
+    sanitize_macro_doc(&mut doc);
+    Some(doc)
 }
 
 pub fn delete_named_macro(name: &str) {
@@ -479,5 +501,61 @@ mod tests {
         assert_eq!(doc.steps[1].delay_ms, 250);
         assert_eq!(doc.steps[2].step_type, 1);
         assert_eq!((doc.steps[2].x, doc.steps[2].y), (640, 400));
+    }
+
+    #[test]
+    fn sanitize_macro_doc_clamps_bounds_and_disables_zero_vk_key() {
+        let mut doc = MacroDoc::default();
+        doc.playback.loop_count = 999_999;
+        doc.playback.speed_multiplier = 99.0;
+        doc.steps.push(MacroStep {
+            step_type: 2,
+            enabled: true,
+            vk_code: 9999,
+            scroll_delta: 999_999,
+            repeat_count: 5_000,
+            text: "x".repeat(10_000),
+            ..Default::default()
+        });
+        doc.steps.push(MacroStep {
+            step_type: 2,
+            enabled: true,
+            vk_code: 0,
+            ..Default::default()
+        });
+        sanitize_macro_doc(&mut doc);
+        assert_eq!(doc.playback.loop_count, 100_000);
+        assert_eq!(doc.playback.speed_multiplier, 10.0);
+        assert_eq!(doc.steps[0].vk_code, 0xFF);
+        assert_eq!(doc.steps[0].scroll_delta, 12_000);
+        assert_eq!(doc.steps[0].repeat_count, 1000);
+        assert_eq!(doc.steps[0].text.chars().count(), MAX_TEXT_CHARS);
+        assert!(!doc.steps[1].enabled);
+    }
+
+    #[test]
+    fn import_macro_rejects_oversized_file() {
+        let path = std::env::temp_dir().join(format!("relay-oversize-{}.json", std::process::id()));
+        let oversized = vec![b' '; (MAX_IMPORT_BYTES + 1) as usize];
+        fs::write(&path, oversized).unwrap();
+        let res = import_macro_from_path(&path);
+        let _ = fs::remove_file(&path);
+        assert!(res.is_err());
+    }
+
+    #[test]
+    fn legacy_detection_handles_malformed_first_step() {
+        let legacy = r#"{
+            "name": "mixed",
+            "steps": [
+                {"note": "missing type field"},
+                {"type": 7, "delayMs": 50, "vkCode": 65, "modifiers": 0}
+            ]
+        }"#;
+        let doc = parse_macro_json(legacy).expect("legacy macro should parse");
+        assert_eq!(doc.name, "mixed");
+        assert_eq!(doc.steps.len(), 1);
+        assert_eq!(doc.steps[0].step_type, 2);
+        assert_eq!(doc.steps[0].vk_code, 65);
     }
 }

@@ -10,8 +10,38 @@ use crate::win32_input::{
     sleep_interruptible_checked, system_cpu_times, type_unicode_text, HighResTimerGuard,
 };
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+/// Locks `m`, recovering the inner value if a previous holder panicked so UI
+/// callbacks and the hotkey monitor keep working instead of crashing.
+pub(crate) fn lock_or_recover<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Updates a recorded step's hold duration only if `step_idx` still holds the
+/// exact step type and key/button recorded at press time.
+fn apply_recorded_hold(
+    steps: &mut [MacroStep],
+    step_idx: usize,
+    expected_type: u8,
+    expected_code: u32,
+    held_ms: u32,
+) -> bool {
+    let Some(step) = steps.get_mut(step_idx) else {
+        return false;
+    };
+    let matches = match expected_type {
+        1 => step.step_type == 1 && step.button as u32 == expected_code,
+        2 => step.step_type == 2 && step.vk_code == expected_code,
+        _ => false,
+    };
+    if !matches {
+        return false;
+    }
+    step.hold_ms = held_ms.min(60_000);
+    true
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BenchState {
@@ -124,20 +154,14 @@ impl Engine {
         // the UI or emergency-stop thread. Its handle stays in the slot and the
         // next stop/start reaps it once it finishes; starts refuse to replace a
         // live worker.
-        if let Ok(mut w) = self.worker.lock() {
-            self.stop_flag.store(true, Ordering::SeqCst);
-            if let Some(ev) = &self.stop_event {
-                ev.signal();
-            }
-            if w.as_ref().is_some_and(|h| h.is_finished()) {
-                if let Some(h) = w.take() {
-                    let _ = h.join();
-                }
-            }
-        } else {
-            self.stop_flag.store(true, Ordering::SeqCst);
-            if let Some(ev) = &self.stop_event {
-                ev.signal();
+        let mut w = lock_or_recover(&self.worker);
+        self.stop_flag.store(true, Ordering::SeqCst);
+        if let Some(ev) = &self.stop_event {
+            ev.signal();
+        }
+        if w.as_ref().is_some_and(|h| h.is_finished()) {
+            if let Some(h) = w.take() {
+                let _ = h.join();
             }
         }
         self.state.store(STATE_IDLE, Ordering::SeqCst);
@@ -151,14 +175,13 @@ impl Engine {
     /// shared state that a lingering worker could still write to.
     pub fn stop_all_and_wait(&self, wait: Duration) {
         self.stop_all();
-        if let Ok(mut w) = self.worker.lock() {
-            let _ = clear_finished_worker(&mut w, wait);
-        }
+        let mut w = lock_or_recover(&self.worker);
+        let _ = clear_finished_worker(&mut w, wait);
     }
 
     pub fn start_cpu_bench(self: &Arc<Self>) {
         {
-            let mut b = self.bench.lock().unwrap();
+            let mut b = lock_or_recover(&self.bench);
             if b.running {
                 return;
             }
@@ -234,19 +257,21 @@ impl Engine {
     }
 
     pub fn toggle_macro_play(self: &Arc<Self>) {
-        self.toggle_macro_play_with_delay(0);
+        let _ = self.toggle_macro_play_with_delay(0);
     }
 
-    pub fn toggle_macro_play_with_delay(self: &Arc<Self>, min_delay_sec: u32) {
+    /// Toggles macro playback. Returns `true` only when a new playback worker
+    /// was actually launched.
+    pub fn toggle_macro_play_with_delay(self: &Arc<Self>, min_delay_sec: u32) -> bool {
         let cur = self.state.load(Ordering::SeqCst);
         let macro_counting = cur == STATE_COUNTDOWN
             && self.countdown_is_macro.load(Ordering::Relaxed);
         if cur == STATE_PLAYING || macro_counting {
             self.stop_all();
-            return;
+            return false;
         }
         self.stop_all();
-        self.start_macro_worker(min_delay_sec);
+        self.start_macro_worker(min_delay_sec)
     }
 
     pub fn toggle_macro_record(self: &Arc<Self>) {
@@ -261,7 +286,7 @@ impl Engine {
 
     fn start_clicker_worker(self: &Arc<Self>, min_delay_sec: u32) {
         crate::win32_input::disable_power_throttling_once();
-        let cfg = self.config.lock().unwrap().clone();
+        let cfg = lock_or_recover(&self.config).clone();
         let mut clicker = cfg.clicker.clone();
         if min_delay_sec > 0 && clicker.target_mode == 0 && !cfg.safety.background_window_mode {
             clicker.start_delay_sec = clicker.start_delay_sec.max(min_delay_sec);
@@ -278,7 +303,7 @@ impl Engine {
             stop_event: self.stop_event.clone(),
         };
 
-        let mut worker_guard = self.worker.lock().unwrap();
+        let mut worker_guard = lock_or_recover(&self.worker);
         if !clear_finished_worker(&mut worker_guard, Duration::from_millis(20)) {
             return;
         }
@@ -319,15 +344,15 @@ impl Engine {
         };
     }
 
-    fn start_macro_worker(self: &Arc<Self>, min_delay_sec: u32) {
-        let doc = self.macro_doc.lock().unwrap().clone();
+    fn start_macro_worker(self: &Arc<Self>, min_delay_sec: u32) -> bool {
+        let doc = lock_or_recover(&self.macro_doc).clone();
         if doc.steps.iter().all(|s| !s.enabled) {
-            return;
+            return false;
         }
-        let safety = self.config.lock().unwrap().safety.clone();
-        let mut worker_guard = self.worker.lock().unwrap();
+        let safety = lock_or_recover(&self.config).safety.clone();
+        let mut worker_guard = lock_or_recover(&self.worker);
         if !clear_finished_worker(&mut worker_guard, Duration::from_millis(20)) {
-            return;
+            return false;
         }
         self.stop_flag.store(false, Ordering::SeqCst);
         if let Some(ev) = &self.stop_event {
@@ -384,6 +409,7 @@ impl Engine {
                 eng.countdown_is_macro.store(false, Ordering::Relaxed);
                 eng.dirty_ui.store(true, Ordering::Relaxed);
             });
+        let started = handle.is_ok();
         *worker_guard = match handle {
             Ok(h) => Some(h),
             Err(_) => {
@@ -394,10 +420,11 @@ impl Engine {
                 None
             }
         };
+        started
     }
 
     fn start_record_worker(self: &Arc<Self>) {
-        let mut worker_guard = self.worker.lock().unwrap();
+        let mut worker_guard = lock_or_recover(&self.worker);
         if !clear_finished_worker(&mut worker_guard, Duration::from_millis(20)) {
             return;
         }
@@ -412,10 +439,12 @@ impl Engine {
         let handle = std::thread::Builder::new()
             .stack_size(64 * 1024)
             .spawn(move || {
-                let rec_hk = eng.config.lock().unwrap().hotkeys.macro_record;
-                let stop_hk = eng.config.lock().unwrap().hotkeys.emergency_stop;
+                let (rec_hk, stop_hk) = {
+                    let c = lock_or_recover(&eng.config);
+                    (c.hotkeys.macro_record, c.hotkeys.emergency_stop)
+                };
                 let mut prev_down = [false; 256];
-                let mut down_at: [Option<(Instant, usize)>; 256] = [None; 256];
+                let mut down_at: [Option<(Instant, usize, u8, u32)>; 256] = [None; 256];
                 // Snapshot currently held keys so hotkey release isn't recorded
                 for (vk, prev) in prev_down.iter_mut().enumerate().take(255).skip(1) {
                     *prev = is_vk_down(vk as i32);
@@ -435,15 +464,21 @@ impl Engine {
 
                         if !down && was {
                             // Record real hold duration on key/mouse release (>= 40ms)
-                            if let Some((t0, step_idx)) = down_at[vk as usize].take() {
+                            if let Some((t0, step_idx, expected_type, expected_code)) =
+                                down_at[vk as usize].take()
+                            {
                                 let held_ms = t0.elapsed().as_millis() as u32;
                                 if held_ms >= 40 {
-                                    if let Ok(mut doc) = eng.macro_doc.lock() {
-                                        if let Some(step) = doc.steps.get_mut(step_idx) {
-                                            step.hold_ms = held_ms.min(60_000);
-                                        }
+                                    let mut doc = lock_or_recover(&eng.macro_doc);
+                                    if apply_recorded_hold(
+                                        &mut doc.steps,
+                                        step_idx,
+                                        expected_type,
+                                        expected_code,
+                                        held_ms,
+                                    ) {
+                                        eng.dirty_ui.store(true, Ordering::Relaxed);
                                     }
-                                    eng.dirty_ui.store(true, Ordering::Relaxed);
                                 }
                                 last_event = Instant::now();
                             }
@@ -455,42 +490,52 @@ impl Engine {
                             }
                             let gap_ms = last_event.elapsed().as_millis() as u32;
 
-                            let step = if matches!(vk, 0x01 | 0x02 | 0x04) {
-                                let (x, y) = get_cursor_pos();
-                                // Ignore clicks inside Relay's own windows so clicking Stop isn't recorded
-                                if is_point_in_own_window(x, y) {
-                                    continue;
-                                }
-                                last_event = Instant::now();
-                                let btn = match vk {
-                                    0x02 => 1,
-                                    0x04 => 2,
-                                    _ => 0,
+                            let (step, expected_type, expected_code) =
+                                if matches!(vk, 0x01 | 0x02 | 0x04) {
+                                    let (x, y) = get_cursor_pos();
+                                    // Ignore clicks inside Relay's own windows so clicking Stop isn't recorded
+                                    if is_point_in_own_window(x, y) {
+                                        continue;
+                                    }
+                                    last_event = Instant::now();
+                                    let btn = match vk {
+                                        0x02 => 1,
+                                        0x04 => 2,
+                                        _ => 0,
+                                    };
+                                    (
+                                        MacroStep {
+                                            step_type: 1,
+                                            enabled: true,
+                                            button: btn,
+                                            x,
+                                            y,
+                                            delay_after_ms: -1,
+                                            repeat_count: 1,
+                                            ..Default::default()
+                                        },
+                                        1,
+                                        btn as u32,
+                                    )
+                                } else {
+                                    last_event = Instant::now();
+                                    (
+                                        MacroStep {
+                                            step_type: 2,
+                                            enabled: true,
+                                            vk_code: vk,
+                                            modifiers: mods,
+                                            delay_after_ms: -1,
+                                            repeat_count: 1,
+                                            ..Default::default()
+                                        },
+                                        2,
+                                        vk,
+                                    )
                                 };
-                                MacroStep {
-                                    step_type: 1,
-                                    enabled: true,
-                                    button: btn,
-                                    x,
-                                    y,
-                                    delay_after_ms: -1,
-                                    repeat_count: 1,
-                                    ..Default::default()
-                                }
-                            } else {
-                                last_event = Instant::now();
-                                MacroStep {
-                                    step_type: 2,
-                                    enabled: true,
-                                    vk_code: vk,
-                                    modifiers: mods,
-                                    delay_after_ms: -1,
-                                    repeat_count: 1,
-                                    ..Default::default()
-                                }
-                            };
 
-                            if let Ok(mut doc) = eng.macro_doc.lock() {
+                            {
+                                let mut doc = lock_or_recover(&eng.macro_doc);
                                 if !doc.steps.is_empty() && gap_ms >= 40 {
                                     doc.steps.push(MacroStep {
                                         step_type: 0,
@@ -501,7 +546,8 @@ impl Engine {
                                 }
                                 let step_idx = doc.steps.len();
                                 doc.steps.push(step);
-                                down_at[vk as usize] = Some((Instant::now(), step_idx));
+                                down_at[vk as usize] =
+                                    Some((Instant::now(), step_idx, expected_type, expected_code));
                             }
                             eng.dirty_ui.store(true, Ordering::Relaxed);
                         }
@@ -560,10 +606,10 @@ impl Engine {
         // Take cheap snapshots first (no nested locks) and skip cloning the loaded
         // macro unless the watch action actually runs a macro.
         let (color_cfg, safety) = {
-            let c = self.config.lock().unwrap();
+            let c = lock_or_recover(&self.config);
             (c.color.clone(), c.safety.clone())
         };
-        let tmpl = self.color_template.lock().unwrap().clone();
+        let tmpl = lock_or_recover(&self.color_template).clone();
         let Some(tmpl) = tmpl else {
             return;
         };
@@ -571,7 +617,7 @@ impl Engine {
             return;
         }
         let doc = if color_cfg.action == 1 {
-            let current_doc = self.macro_doc.lock().unwrap().clone();
+            let current_doc = lock_or_recover(&self.macro_doc).clone();
             let Some(resolved) = Self::resolve_color_macro(&color_cfg, &current_doc) else {
                 return;
             };
@@ -583,7 +629,7 @@ impl Engine {
             MacroDoc::default()
         };
 
-        let mut worker_guard = self.worker.lock().unwrap();
+        let mut worker_guard = lock_or_recover(&self.worker);
         if !clear_finished_worker(&mut worker_guard, Duration::from_millis(20)) {
             return;
         }
@@ -609,11 +655,8 @@ impl Engine {
                 let mut hits: u64 = 0;
 
                 while !eng.stop_flag.load(Ordering::Relaxed) {
-                    if safety.corner_flick_failsafe {
-                        let (cx, cy) = get_cursor_pos();
-                        if cx <= 4 && cy <= 4 {
-                            break;
-                        }
+                    if safety.corner_flick_failsafe && in_failsafe_corner() {
+                        break;
                     }
 
                     let (sx, sy, sw, sh) = if color_cfg.search_scope == 1 {
@@ -723,7 +766,7 @@ impl Engine {
 
                     // Copy only scalar fields — zero heap allocation per poll
                     let (hk, clicker_trig) = {
-                        let c = eng.config.lock().unwrap();
+                        let c = lock_or_recover(&eng.config);
                         (c.hotkeys.clone(), c.clicker.trigger_mode)
                     };
                     let mods = current_modifiers();
@@ -821,6 +864,8 @@ pub fn run_macro_loop(
         return 0;
     }
 
+    let timed_limit = Duration::from_secs(pb.duration_sec.max(1) as u64);
+
     loop {
         if stop.load(Ordering::Relaxed) {
             break;
@@ -828,7 +873,7 @@ pub fn run_macro_loop(
         if pb.repeat_mode == 1 && loops_done >= pb.loop_count.max(1) {
             break;
         }
-        if pb.repeat_mode == 2 && start.elapsed().as_secs() >= pb.duration_sec.max(1) as u64 {
+        if pb.repeat_mode == 2 && start.elapsed() >= timed_limit {
             break;
         }
 
@@ -838,12 +883,12 @@ pub fn run_macro_loop(
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            if corner_failsafe {
-                let (cx, cy) = get_cursor_pos();
-                if cx <= 4 && cy <= 4 {
-                    stop.store(true, Ordering::SeqCst);
-                    break;
-                }
+            if pb.repeat_mode == 2 && start.elapsed() >= timed_limit {
+                break;
+            }
+            if corner_failsafe && in_failsafe_corner() {
+                stop.store(true, Ordering::SeqCst);
+                break;
             }
             current_step.store(idx as i32, Ordering::Relaxed);
             let s = &doc.steps[idx];
@@ -903,6 +948,9 @@ pub fn run_macro_loop(
 
             for r in 0..reps {
                 if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                if pb.repeat_mode == 2 && start.elapsed() >= timed_limit {
                     break;
                 }
                 if corner_failsafe && in_failsafe_corner() {
@@ -1380,5 +1428,81 @@ mod tests {
         tx.send(()).unwrap();
         assert!(clear_finished_worker(&mut slot, Duration::from_millis(200)));
         assert!(slot.is_none());
+    }
+
+    #[test]
+    fn lock_or_recover_survives_poisoned_mutex() {
+        let m = Arc::new(Mutex::new(42u32));
+        let m2 = Arc::clone(&m);
+        let _ = std::thread::spawn(move || {
+            let mut g = m2.lock().unwrap();
+            *g = 7;
+            panic!("intentional poison");
+        })
+        .join();
+        assert!(m.is_poisoned());
+        assert_eq!(*lock_or_recover(&m), 7);
+    }
+
+    #[test]
+    fn recorder_stale_index_guard_skips_mismatched_step() {
+        let mut steps = vec![
+            MacroStep {
+                step_type: 2,
+                enabled: true,
+                vk_code: 0x41, // 'A'
+                hold_ms: 0,
+                ..Default::default()
+            },
+            MacroStep {
+                step_type: 0, // Wait
+                enabled: true,
+                delay_ms: 150,
+                hold_ms: 0,
+                ..Default::default()
+            },
+        ];
+        // Simulate deleting step 0 while key A was held: Wait shifts to index 0.
+        steps.remove(0);
+        assert!(!apply_recorded_hold(&mut steps, 0, 2, 0x41, 250));
+        assert_eq!(steps[0].hold_ms, 0);
+
+        // Matching key step still updates hold_ms.
+        let mut ok_steps = vec![MacroStep {
+            step_type: 2,
+            enabled: true,
+            vk_code: 0x42,
+            hold_ms: 0,
+            ..Default::default()
+        }];
+        assert!(apply_recorded_hold(&mut ok_steps, 0, 2, 0x42, 180));
+        assert_eq!(ok_steps[0].hold_ms, 180);
+    }
+
+    #[test]
+    fn timed_macro_exits_mid_loop_when_duration_expires() {
+        let mut doc = MacroDoc::default();
+        doc.playback.repeat_mode = 2; // Timed
+        doc.playback.duration_sec = 1;
+        doc.playback.loop_delay_ms = 0;
+        doc.playback.min_safety_delay_ms = 0;
+        for _ in 0..10 {
+            doc.steps.push(MacroStep {
+                step_type: 0,
+                enabled: true,
+                delay_ms: 500,
+                ..Default::default()
+            });
+        }
+        let stop = AtomicBool::new(false);
+        let cur = AtomicI32::new(-1);
+        let t0 = Instant::now();
+        let loops = run_macro_loop(&doc, false, None, &stop, &cur, false);
+        let elapsed = t0.elapsed();
+        assert_eq!(loops, 1);
+        assert!(
+            elapsed < Duration::from_millis(2200),
+            "expected timed macro to stop mid-loop near ~1s, took {elapsed:?}"
+        );
     }
 }

@@ -1,6 +1,15 @@
 use crate::callbacks_macro::cancel_capture;
-use crate::types::{format_cps_value, format_interval_ms, MIN_CPS};
+use crate::types::{format_cps_value, format_interval_ms, AppConfig, MIN_CPS};
 use crate::*;
+
+fn update_config(eng: &Engine, f: impl FnOnce(&mut AppConfig)) {
+    let snapshot = {
+        let mut c = eng.config.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut c);
+        c.clone()
+    };
+    storage::save_config(&snapshot);
+}
 
 pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
     // Wire Clicker Callbacks
@@ -19,11 +28,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
             };
             // No upper cap: keep any positive rate as entered.
             let cps = v.max(MIN_CPS);
-            {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.cps = cps;
-                storage::save_config(&c);
-            }
+            update_config(&e, |c| c.clicker.cps = cps);
             if let Some(u) = uw.upgrade() {
                 u.set_interval_ms_text(format_interval_ms(cps).into());
                 sync_all(&u, &e, &st.borrow(), false);
@@ -44,11 +49,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                     return;
                 }
                 let cps = cps.max(MIN_CPS);
-                {
-                    let mut c = e.config.lock().unwrap();
-                    c.clicker.cps = cps;
-                    storage::save_config(&c);
-                }
+                update_config(&e, |c| c.clicker.cps = cps);
                 if let Some(u) = uw.upgrade() {
                     u.set_cps_text(format_cps_value(cps).into());
                     sync_all(&u, &e, &st.borrow(), false);
@@ -65,11 +66,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                 return;
             }
             sfx::play(sfx::Sound::Tap);
-            {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.cps = (v as f64).max(MIN_CPS);
-                storage::save_config(&c);
-            }
+            update_config(&e, |c| c.clicker.cps = (v as f64).max(MIN_CPS));
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), true);
             }
@@ -96,11 +93,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                     _ => return,
                 }
             };
-            {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.speed_cap_cps = v;
-                storage::save_config(&c);
-            }
+            update_config(&e, |c| c.clicker.speed_cap_cps = v);
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
             }
@@ -112,11 +105,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let st = state.clone();
         ui.on_set_click_btn(move |v| {
             sfx::play(sfx::Sound::Tap);
-            {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.button = v.clamp(0, 2) as u8;
-                storage::save_config(&c);
-            }
+            update_config(&e, |c| c.clicker.button = v.clamp(0, 2) as u8);
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
             }
@@ -128,11 +117,9 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let st = state.clone();
         ui.on_set_click_act(move |v| {
             sfx::play(sfx::Sound::Tap);
-            {
-                let mut c = e.config.lock().unwrap();
+            update_config(&e, |c| {
                 c.clicker.action = if v == 2 { 3 } else { v.clamp(0, 1) as u8 };
-                storage::save_config(&c);
-            }
+            });
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
             }
@@ -144,11 +131,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let st = state.clone();
         ui.on_set_click_rep_mode(move |v| {
             sfx::play(sfx::Sound::Tap);
-            {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.repeat_mode = v.clamp(0, 2) as u8;
-                storage::save_config(&c);
-            }
+            update_config(&e, |c| c.clicker.repeat_mode = v.clamp(0, 2) as u8);
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
             }
@@ -158,9 +141,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         ui.on_set_click_rep_count(move |s| {
             if let Ok(v) = s.trim().parse::<u32>() {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.repeat_count = v.clamp(1, 1_000_000);
-                storage::save_config(&c);
+                update_config(&e, |c| c.clicker.repeat_count = v.clamp(1, 1_000_000));
             }
         });
     }
@@ -168,9 +149,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         ui.on_set_click_rep_sec(move |s| {
             if let Ok(v) = s.trim().parse::<u32>() {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.repeat_seconds = v.clamp(1, 86_400);
-                storage::save_config(&c);
+                update_config(&e, |c| c.clicker.repeat_seconds = v.clamp(1, 86_400));
             }
         });
     }
@@ -180,11 +159,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let st = state.clone();
         ui.on_set_click_target_mode(move |v| {
             sfx::play(sfx::Sound::Tap);
-            {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.target_mode = v.clamp(0, 2) as u8;
-                storage::save_config(&c);
-            }
+            update_config(&e, |c| c.clicker.target_mode = v.clamp(0, 2) as u8);
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
             }
@@ -194,9 +169,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         ui.on_set_fixed_x(move |s| {
             if let Ok(v) = s.trim().parse::<i32>() {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.fixed_x = v.clamp(-100_000, 100_000);
-                storage::save_config(&c);
+                update_config(&e, |c| c.clicker.fixed_x = v.clamp(-100_000, 100_000));
             }
         });
     }
@@ -204,9 +177,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         ui.on_set_fixed_y(move |s| {
             if let Ok(v) = s.trim().parse::<i32>() {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.fixed_y = v.clamp(-100_000, 100_000);
-                storage::save_config(&c);
+                update_config(&e, |c| c.clicker.fixed_y = v.clamp(-100_000, 100_000));
             }
         });
     }
@@ -244,12 +215,17 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let st = state.clone();
         ui.on_remove_multi(move |idx| {
             sfx::play(sfx::Sound::Stop);
-            {
-                let mut c = e.config.lock().unwrap();
-                if (idx as usize) < c.clicker.multi_points.len() {
+            let snapshot = {
+                let mut c = e.config.lock().unwrap_or_else(|e| e.into_inner());
+                if idx >= 0 && (idx as usize) < c.clicker.multi_points.len() {
                     c.clicker.multi_points.remove(idx as usize);
-                    storage::save_config(&c);
+                    Some(c.clone())
+                } else {
+                    None
                 }
+            };
+            if let Some(cfg) = snapshot {
+                storage::save_config(&cfg);
             }
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
@@ -262,11 +238,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let st = state.clone();
         ui.on_clear_multi(move || {
             sfx::play(sfx::Sound::Tap);
-            {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.multi_points.clear();
-                storage::save_config(&c);
-            }
+            update_config(&e, |c| c.clicker.multi_points.clear());
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
             }
@@ -278,11 +250,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let st = state.clone();
         ui.on_set_click_trig_mode(move |v| {
             sfx::play(sfx::Sound::Tap);
-            {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.trigger_mode = v.clamp(0, 2) as u8;
-                storage::save_config(&c);
-            }
+            update_config(&e, |c| c.clicker.trigger_mode = v.clamp(0, 2) as u8);
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
             }
@@ -292,9 +260,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         ui.on_set_burst_count(move |s| {
             if let Ok(v) = s.trim().parse::<u32>() {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.burst_count = v.clamp(1, 1000);
-                storage::save_config(&c);
+                update_config(&e, |c| c.clicker.burst_count = v.clamp(1, 1000));
             }
         });
     }
@@ -302,9 +268,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         ui.on_set_start_delay(move |s| {
             if let Ok(v) = s.trim().parse::<u32>() {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.start_delay_sec = v.clamp(0, 60);
-                storage::save_config(&c);
+                update_config(&e, |c| c.clicker.start_delay_sec = v.clamp(0, 60));
             }
         });
     }
@@ -314,11 +278,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let st = state.clone();
         ui.on_toggle_click_humanize(move || {
             sfx::play(sfx::Sound::Tap);
-            {
-                let mut c = e.config.lock().unwrap();
-                c.clicker.humanize = !c.clicker.humanize;
-                storage::save_config(&c);
-            }
+            update_config(&e, |c| c.clicker.humanize = !c.clicker.humanize);
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
             }
@@ -332,7 +292,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
             let idle = e.state.load(Ordering::Relaxed) == STATE_IDLE;
             if idle {
                 let (trig, target_mode, mp_empty, bg_no_win, needs_grace, hk_str) = {
-                    let c = e.config.lock().unwrap();
+                    let c = e.config.lock().unwrap_or_else(|e| e.into_inner());
                     (
                         c.clicker.trigger_mode,
                         c.clicker.target_mode,

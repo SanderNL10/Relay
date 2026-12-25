@@ -11,10 +11,12 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             e.stop_all();
             if let Some(u) = uw.upgrade() {
                 u.set_color_macro_menu_open(false);
-                // Hide Relay & HUD first, then let winit/DWM pump for 120ms before freezing the screen.
-                {
+                // Hide Relay & HUD first, then let winit/DWM pump for 100ms before freezing the screen.
+                let gen = {
                     let mut s = st.borrow_mut();
                     cancel_capture(&mut s, &e);
+                    s.capture_gen = s.capture_gen.wrapping_add(1);
+                    s.color_snapshot = None;
                     s.pick_mode = PickMode::None;
                     s.pick_armed = false;
                     s.pick_r_armed = false;
@@ -33,7 +35,8 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                         }
                     });
                     s.pick_hid_hud = hud_was_visible;
-                }
+                    s.capture_gen
+                };
                 win32_input::set_own_windows_transitions_disabled(true);
                 let _ = u.hide();
                 let uw2 = uw.clone();
@@ -41,18 +44,31 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                 let st2 = st.clone();
                 Timer::single_shot(Duration::from_millis(100), move || {
                     let Some(u2) = uw2.upgrade() else {
+                        win32_input::set_own_windows_transitions_disabled(false);
                         return;
                     };
+                    if st2.borrow().capture_gen != gen {
+                        return;
+                    }
                     let snap = crate::color_scan::ScreenSnapshot::capture();
                     let mut s = st2.borrow_mut();
+                    if s.capture_gen != gen {
+                        return;
+                    }
                     let Some(snap) = snap else {
                         end_pick(&u2, &mut s);
                         show_toast(&u2, &mut s, i18n::t("trigger_toast_capture_failed"));
                         return;
                     };
+                    let Some(ov) = overlay::PickOverlay::show_frozen(&snap)
+                        .or_else(overlay::PickOverlay::show)
+                    else {
+                        end_pick(&u2, &mut s);
+                        show_toast(&u2, &mut s, i18n::t("trigger_toast_capture_failed"));
+                        return;
+                    };
                     s.pick_mode = PickMode::ColorImage;
-                    s.pick_overlay = overlay::PickOverlay::show_frozen(&snap)
-                        .or_else(overlay::PickOverlay::show);
+                    s.pick_overlay = Some(ov);
                     s.color_snapshot = Some(snap);
                     refresh_pick_overlay(&e2, &s);
                 });

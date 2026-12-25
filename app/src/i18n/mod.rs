@@ -1,14 +1,15 @@
 //! Zero-dependency built-in i18n catalog for 29 major languages.
-//! Every string lives in `langs/<code>.json`, embedded at compile time with
-//! English fallback so lookups never panic.
+//! Every string lives in `langs/<code>.json`, packed at compile time by
+//! `build.rs` into a flat UTF-8 byte table with English fallback.
 
 pub mod flags;
 
 use crate::{FloatingBarWindow, MainWindow, Tr};
 use slint::ComponentHandle;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
+
+include!(concat!(env!("OUT_DIR"), "/i18n_generated.rs"));
 
 pub struct LanguageMeta {
     pub code: &'static str,
@@ -16,7 +17,6 @@ pub struct LanguageMeta {
     pub native_name: &'static str,
     pub flag_emoji: &'static str,
     pub search_aliases: &'static str,
-    raw_json: &'static str,
 }
 
 pub const LANGUAGES: &[LanguageMeta] = &[
@@ -26,7 +26,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "English",
         flag_emoji: "\u{1F1FA}\u{1F1F8}",
         search_aliases: "en us uk united states america britain eng",
-        raw_json: include_str!("langs/en.json"),
     },
     LanguageMeta {
         code: "zh-CN",
@@ -34,7 +33,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "简体中文",
         flag_emoji: "\u{1F1E8}\u{1F1F3}",
         search_aliases: "zh cn chinese simplified mandarin china 简体 中文 汉语",
-        raw_json: include_str!("langs/zh-CN.json"),
     },
     LanguageMeta {
         code: "zh-TW",
@@ -42,7 +40,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "繁體中文",
         flag_emoji: "\u{1F1F9}\u{1F1FC}",
         search_aliases: "zh tw hk chinese traditional taiwan hong kong 繁體 繁体 中文",
-        raw_json: include_str!("langs/zh-TW.json"),
     },
     LanguageMeta {
         code: "ru",
@@ -50,7 +47,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Русский",
         flag_emoji: "\u{1F1F7}\u{1F1FA}",
         search_aliases: "ru russian russia русский россия",
-        raw_json: include_str!("langs/ru.json"),
     },
     LanguageMeta {
         code: "de",
@@ -58,7 +54,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Deutsch",
         flag_emoji: "\u{1F1E9}\u{1F1EA}",
         search_aliases: "de german germany deutsch deutschland austria",
-        raw_json: include_str!("langs/de.json"),
     },
     LanguageMeta {
         code: "pl",
@@ -66,7 +61,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Polski",
         flag_emoji: "\u{1F1F5}\u{1F1F1}",
         search_aliases: "pl polish poland polski polska",
-        raw_json: include_str!("langs/pl.json"),
     },
     LanguageMeta {
         code: "es",
@@ -74,7 +68,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Español",
         flag_emoji: "\u{1F1EA}\u{1F1F8}",
         search_aliases: "es spanish spain espanol español mexico latam",
-        raw_json: include_str!("langs/es.json"),
     },
     LanguageMeta {
         code: "fr",
@@ -82,7 +75,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Français",
         flag_emoji: "\u{1F1EB}\u{1F1F7}",
         search_aliases: "fr french france francais français",
-        raw_json: include_str!("langs/fr.json"),
     },
     LanguageMeta {
         code: "it",
@@ -90,7 +82,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Italiano",
         flag_emoji: "\u{1F1EE}\u{1F1F9}",
         search_aliases: "it italian italy italiano italia",
-        raw_json: include_str!("langs/it.json"),
     },
     LanguageMeta {
         code: "pt",
@@ -98,7 +89,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Português",
         flag_emoji: "\u{1F1E7}\u{1F1F7}",
         search_aliases: "pt br portuguese brazil portugal portugues português brasil",
-        raw_json: include_str!("langs/pt.json"),
     },
     LanguageMeta {
         code: "ja",
@@ -106,7 +96,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "日本語",
         flag_emoji: "\u{1F1EF}\u{1F1F5}",
         search_aliases: "ja jp japanese japan nihongo 日本語",
-        raw_json: include_str!("langs/ja.json"),
     },
     LanguageMeta {
         code: "ko",
@@ -114,7 +103,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "한국어",
         flag_emoji: "\u{1F1F0}\u{1F1F7}",
         search_aliases: "ko kr korean korea hangul 한국어",
-        raw_json: include_str!("langs/ko.json"),
     },
     LanguageMeta {
         code: "nl",
@@ -122,7 +110,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Nederlands",
         flag_emoji: "\u{1F1F3}\u{1F1F1}",
         search_aliases: "nl dutch netherlands holland nederlands",
-        raw_json: include_str!("langs/nl.json"),
     },
     LanguageMeta {
         code: "uk",
@@ -130,7 +117,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Українська",
         flag_emoji: "\u{1F1FA}\u{1F1E6}",
         search_aliases: "uk ua ukrainian ukraine українська",
-        raw_json: include_str!("langs/uk.json"),
     },
     LanguageMeta {
         code: "cs",
@@ -138,7 +124,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Čeština",
         flag_emoji: "\u{1F1E8}\u{1F1FF}",
         search_aliases: "cs cz czech czechia cestina čeština",
-        raw_json: include_str!("langs/cs.json"),
     },
     LanguageMeta {
         code: "bg",
@@ -146,7 +131,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Български",
         flag_emoji: "\u{1F1E7}\u{1F1EC}",
         search_aliases: "bg bulgarian bulgaria български",
-        raw_json: include_str!("langs/bg.json"),
     },
     LanguageMeta {
         code: "hu",
@@ -154,7 +138,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Magyar",
         flag_emoji: "\u{1F1ED}\u{1F1FA}",
         search_aliases: "hu hungarian hungary magyar",
-        raw_json: include_str!("langs/hu.json"),
     },
     LanguageMeta {
         code: "el",
@@ -162,7 +145,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Ελληνικά",
         flag_emoji: "\u{1F1EC}\u{1F1F7}",
         search_aliases: "el gr greek greece ελληνικά",
-        raw_json: include_str!("langs/el.json"),
     },
     LanguageMeta {
         code: "ro",
@@ -170,7 +152,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Română",
         flag_emoji: "\u{1F1F7}\u{1F1F4}",
         search_aliases: "ro romanian romania romana română",
-        raw_json: include_str!("langs/ro.json"),
     },
     LanguageMeta {
         code: "sv",
@@ -178,7 +159,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Svenska",
         flag_emoji: "\u{1F1F8}\u{1F1EA}",
         search_aliases: "sv se swedish sweden svenska",
-        raw_json: include_str!("langs/sv.json"),
     },
     LanguageMeta {
         code: "da",
@@ -186,7 +166,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Dansk",
         flag_emoji: "\u{1F1E9}\u{1F1F0}",
         search_aliases: "da dk danish denmark dansk",
-        raw_json: include_str!("langs/da.json"),
     },
     LanguageMeta {
         code: "no",
@@ -194,7 +173,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Norsk",
         flag_emoji: "\u{1F1F3}\u{1F1F4}",
         search_aliases: "no nb norwegian norway norsk",
-        raw_json: include_str!("langs/no.json"),
     },
     LanguageMeta {
         code: "fi",
@@ -202,7 +180,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Suomi",
         flag_emoji: "\u{1F1EB}\u{1F1EE}",
         search_aliases: "fi finnish finland suomi",
-        raw_json: include_str!("langs/fi.json"),
     },
     LanguageMeta {
         code: "tr",
@@ -210,7 +187,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Türkçe",
         flag_emoji: "\u{1F1F9}\u{1F1F7}",
         search_aliases: "tr turkish turkey turkce türkçe",
-        raw_json: include_str!("langs/tr.json"),
     },
     LanguageMeta {
         code: "ar",
@@ -218,7 +194,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "العربية",
         flag_emoji: "\u{1F1F8}\u{1F1E6}",
         search_aliases: "ar sa arabic saudi arabia العربية",
-        raw_json: include_str!("langs/ar.json"),
     },
     LanguageMeta {
         code: "hi",
@@ -226,7 +201,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "हिन्दी",
         flag_emoji: "\u{1F1EE}\u{1F1F3}",
         search_aliases: "hi in hindi india हिन्दी",
-        raw_json: include_str!("langs/hi.json"),
     },
     LanguageMeta {
         code: "vi",
@@ -234,7 +208,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Tiếng Việt",
         flag_emoji: "\u{1F1FB}\u{1F1F3}",
         search_aliases: "vi vn vietnamese vietnam tieng viet tiếng việt",
-        raw_json: include_str!("langs/vi.json"),
     },
     LanguageMeta {
         code: "th",
@@ -242,7 +215,6 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "ไทย",
         flag_emoji: "\u{1F1F9}\u{1F1ED}",
         search_aliases: "th thai thailand ไทย",
-        raw_json: include_str!("langs/th.json"),
     },
     LanguageMeta {
         code: "id",
@@ -250,19 +222,39 @@ pub const LANGUAGES: &[LanguageMeta] = &[
         native_name: "Bahasa Indonesia",
         flag_emoji: "\u{1F1EE}\u{1F1E9}",
         search_aliases: "id indonesian indonesia bahasa",
-        raw_json: include_str!("langs/id.json"),
     },
 ];
 
-static ACTIVE_IDX: AtomicUsize = AtomicUsize::new(0);
-static TABLES: [OnceLock<HashMap<String, String>>; 29] = [const { OnceLock::new() }; 29];
+struct LangSearchEntry {
+    en: String,
+    nat: String,
+    code: String,
+    aliases: String,
+}
 
-fn table_at(idx: usize) -> &'static HashMap<String, String> {
-    let i = idx.min(LANGUAGES.len() - 1);
-    TABLES[i].get_or_init(|| {
-        serde_json::from_str::<HashMap<String, String>>(LANGUAGES[i].raw_json)
-            .expect("embedded i18n JSON must be valid")
+static ACTIVE_IDX: AtomicUsize = AtomicUsize::new(0);
+static SEARCH_INDEX: OnceLock<Vec<LangSearchEntry>> = OnceLock::new();
+
+fn search_index() -> &'static [LangSearchEntry] {
+    SEARCH_INDEX.get_or_init(|| {
+        LANGUAGES
+            .iter()
+            .map(|l| LangSearchEntry {
+                en: l.english_name.to_lowercase(),
+                nat: l.native_name.to_lowercase(),
+                code: l.code.to_lowercase(),
+                aliases: l.search_aliases.to_lowercase(),
+            })
+            .collect()
     })
+}
+
+#[inline]
+fn value_at(lang_idx: usize, key_idx: usize) -> &'static str {
+    let slot = lang_idx * I18N_KEYS.len() + key_idx;
+    let start = I18N_OFFSETS[slot] as usize;
+    let end = I18N_OFFSETS[slot + 1] as usize;
+    std::str::from_utf8(&I18N_DATA[start..end]).unwrap_or("")
 }
 
 pub fn set_language(code: &str) -> &'static LanguageMeta {
@@ -285,44 +277,64 @@ pub fn current_meta() -> &'static LanguageMeta {
 
 pub fn t(key: &str) -> &'static str {
     let idx = ACTIVE_IDX.load(Ordering::Relaxed).min(LANGUAGES.len() - 1);
-    if let Some(val) = table_at(idx).get(key) {
-        return val.as_str();
-    }
-    if let Some(val) = table_at(0).get(key) {
-        return val.as_str();
+    if let Ok(key_idx) = I18N_KEYS.binary_search(&key) {
+        return value_at(idx, key_idx);
     }
     debug_assert!(false, "missing i18n key: {key}");
     ""
 }
 
-pub fn tf(key: &str, args: &[&str]) -> String {
-    let mut out = t(key).to_string();
-    for (i, arg) in args.iter().enumerate() {
-        let token = format!("{{{i}}}");
-        out = out.replace(&token, arg);
+fn format_template(tmpl: &str, args: &[&str]) -> String {
+    let bytes = tmpl.as_bytes();
+    let mut out = String::with_capacity(tmpl.len());
+    let mut i = 0;
+    let mut last = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'{' {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > i + 1 && j < bytes.len() && bytes[j] == b'}' {
+                if let Ok(idx) = tmpl[i + 1..j].parse::<usize>() {
+                    if let Some(arg) = args.get(idx) {
+                        out.push_str(&tmpl[last..i]);
+                        out.push_str(arg);
+                        i = j + 1;
+                        last = i;
+                        continue;
+                    }
+                }
+            }
+        }
+        i += 1;
     }
+    out.push_str(&tmpl[last..]);
     out
 }
 
+pub fn tf(key: &str, args: &[&str]) -> String {
+    format_template(t(key), args)
+}
+
 pub fn filter_languages(query: &str) -> Vec<&'static LanguageMeta> {
-    let q = query.trim().to_lowercase();
+    let raw_q = query.trim();
+    let q = raw_q.to_lowercase();
     if q.is_empty() {
         return LANGUAGES.iter().collect();
     }
+    let index = search_index();
     let mut prefix_hits = Vec::new();
     let mut sub_hits = Vec::new();
-    for lang in LANGUAGES {
-        let en = lang.english_name.to_lowercase();
-        let nat = lang.native_name.to_lowercase();
-        let code = lang.code.to_lowercase();
-        let aliases = lang.search_aliases.to_lowercase();
-        let is_prefix = en.starts_with(&q) || nat.starts_with(&q) || code.starts_with(&q);
+    for (lang, entry) in LANGUAGES.iter().zip(index.iter()) {
+        let is_prefix =
+            entry.en.starts_with(&q) || entry.nat.starts_with(&q) || entry.code.starts_with(&q);
         let is_match = is_prefix
-            || en.contains(&q)
-            || nat.contains(&q)
-            || code.contains(&q)
-            || aliases.contains(&q)
-            || lang.flag_emoji.contains(query.trim());
+            || entry.en.contains(&q)
+            || entry.nat.contains(&q)
+            || entry.code.contains(&q)
+            || entry.aliases.contains(&q)
+            || lang.flag_emoji.contains(raw_q);
         if is_prefix {
             prefix_hits.push(lang);
         } else if is_match {
@@ -373,7 +385,6 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_font_family(font_for_code(code).into());
     tr.set_font_scale(font_scale_for_code(code));
     tr.set_weight_ui(ui_weight_for_code(code));
-    tr.set_app_title(t("app_title").into());
     tr.set_nav_clicker(t("nav_clicker").into());
     tr.set_nav_macro(t("nav_macro").into());
     tr.set_nav_trigger(t("nav_trigger").into());
@@ -606,30 +617,17 @@ mod tests {
     #[test]
     fn all_29_languages_match_english_keys_and_placeholders() {
         assert_eq!(LANGUAGES.len(), 29);
-        assert_eq!(TABLES.len(), LANGUAGES.len());
-        let en = table_at(0);
-        assert!(!en.is_empty());
+        assert_eq!(I18N_LANG_CODES.len(), LANGUAGES.len());
+        assert!(!I18N_KEYS.is_empty());
+        assert_eq!(I18N_OFFSETS.len(), I18N_LANG_CODES.len() * I18N_KEYS.len() + 1);
         for (idx, lang) in LANGUAGES.iter().enumerate() {
-            let tbl = table_at(idx);
-            let mut missing = Vec::new();
-            let mut extra = Vec::new();
-            for k in en.keys() {
-                if !tbl.contains_key(k) {
-                    missing.push(k.as_str());
-                }
-            }
-            for k in tbl.keys() {
-                if !en.contains_key(k) {
-                    extra.push(k.as_str());
-                }
-            }
-            assert!(
-                missing.is_empty() && extra.is_empty(),
-                "language {} key mismatch: missing={missing:?} extra={extra:?}",
-                lang.code
+            assert_eq!(
+                I18N_LANG_CODES[idx], lang.code,
+                "build.rs LANG_CODES order mismatch at index {idx}"
             );
-            for (k, en_val) in en {
-                let val = tbl.get(k).unwrap();
+            for (key_idx, k) in I18N_KEYS.iter().enumerate() {
+                let en_val = value_at(0, key_idx);
+                let val = value_at(idx, key_idx);
                 assert!(
                     !val.trim().is_empty(),
                     "language {} key {k} is empty",
@@ -644,6 +642,15 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn format_template_is_single_pass() {
+        assert_eq!(format_template("{0} -> {1}", &["{1}", "X"]), "{1} -> X");
+        assert_eq!(format_template("{0} and {0}", &["ok"]), "ok and ok");
+        assert_eq!(format_template("{0} {9}", &["a"]), "a {9}");
+        assert_eq!(format_template("{{0}}", &["a"]), "{a}");
+        assert_eq!(format_template("{abc}", &["a"]), "{abc}");
     }
 
     #[test]

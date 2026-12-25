@@ -30,7 +30,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetCursorPos, GetSystemMetrics, GetWindowRect, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
     WindowFromPoint, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
     WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
@@ -83,11 +83,20 @@ pub fn sleep_interruptible(ms: u64, stop: &AtomicBool) -> bool {
     sleep_duration_interruptible(Duration::from_millis(ms), stop)
 }
 
+/// Returns true when `(cx, cy)` lies inside the virtual desktop's top-left failsafe corner.
+#[inline]
+pub fn is_in_failsafe_corner(cx: i32, cy: i32, vs: VirtualScreen) -> bool {
+    cx >= vs.x && cx <= vs.x.saturating_add(4) && cy >= vs.y && cy <= vs.y.saturating_add(4)
+}
+
 /// Returns true when the cursor is parked in the top-left corner failsafe zone.
+/// Returns false if `GetCursorPos` fails (e.g. locked or UAC desktop).
 #[inline]
 pub fn in_failsafe_corner() -> bool {
-    let (cx, cy) = get_cursor_pos();
-    cx <= 4 && cy <= 4
+    let Some((cx, cy)) = get_cursor_pos_checked() else {
+        return false;
+    };
+    is_in_failsafe_corner(cx, cy, VirtualScreen::current())
 }
 
 /// Paced interruptible sleep for macro waits. When `corner_failsafe` is on,
@@ -135,6 +144,15 @@ pub fn get_cursor_pos() -> (i32, i32) {
     let mut pt = POINT { x: 0, y: 0 };
     unsafe { GetCursorPos(&mut pt) };
     (pt.x, pt.y)
+}
+
+/// Returns `Some((x, y))` on success, or `None` when `GetCursorPos` fails.
+pub fn get_cursor_pos_checked() -> Option<(i32, i32)> {
+    let mut pt = POINT { x: 0, y: 0 };
+    if unsafe { GetCursorPos(&mut pt) } == 0 {
+        return None;
+    }
+    Some((pt.x, pt.y))
 }
 
 /// Returns true if the screen point lies over a window belonging to this Relay process.
@@ -191,10 +209,19 @@ impl VirtualScreen {
     }
 
     pub fn normalize(&self, x: i32, y: i32) -> (i32, i32) {
-        let nx = (((x as i64 - self.x as i64) * 65535) / (self.w - 1).max(1) as i64)
-            .clamp(0, 65535) as i32;
-        let ny = (((y as i64 - self.y as i64) * 65535) / (self.h - 1).max(1) as i64)
-            .clamp(0, 65535) as i32;
+        // Pixel-center mapping avoids truncation landing 1px left/up on wide desktops.
+        let nx = if self.w > 0 {
+            let dx = (x as i64 - self.x as i64).clamp(0, (self.w - 1) as i64);
+            (((dx * 2 + 1) * 65536) / (2 * self.w as i64)).clamp(0, 65535) as i32
+        } else {
+            0
+        };
+        let ny = if self.h > 0 {
+            let dy = (y as i64 - self.y as i64).clamp(0, (self.h - 1) as i64);
+            (((dy * 2 + 1) * 65536) / (2 * self.h as i64)).clamp(0, 65535) as i32
+        } else {
+            0
+        };
         (nx, ny)
     }
 }
@@ -440,6 +467,66 @@ pub fn send_key_vk(vk: u16, down: bool) {
     unsafe { SendInput(1, &inp, std::mem::size_of::<INPUT>() as i32) };
 }
 
+pub fn force_key_up(vk: u16) {
+    if vk == 0 {
+        return;
+    }
+    let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) as u16 };
+    let flags = key_event_flags(vk, false);
+    let inp = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: scan,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    for attempt in 0..8 {
+        if unsafe { SendInput(1, &inp, std::mem::size_of::<INPUT>() as i32) } != 0 {
+            return;
+        }
+        if attempt < 7 {
+            if attempt < 2 {
+                std::thread::yield_now();
+            } else {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+}
+
+struct KeyComboGuard {
+    vks: [u16; 4],
+    len: usize,
+}
+
+impl KeyComboGuard {
+    fn new() -> Self {
+        Self { vks: [0; 4], len: 0 }
+    }
+
+    fn press(&mut self, vk: u16) {
+        if vk == 0 || self.len >= self.vks.len() {
+            return;
+        }
+        self.vks[self.len] = vk;
+        self.len += 1;
+        send_key_vk(vk, true);
+    }
+}
+
+impl Drop for KeyComboGuard {
+    fn drop(&mut self) {
+        for i in (0..self.len).rev() {
+            force_key_up(self.vks[i]);
+        }
+    }
+}
+
 pub fn press_key_combo_checked(
     vk: u32,
     mods: u32,
@@ -447,29 +534,23 @@ pub fn press_key_combo_checked(
     stop: &AtomicBool,
     corner_failsafe: bool,
 ) {
+    let mut guard = KeyComboGuard::new();
     if (mods & 1) != 0 {
-        send_key_vk(VK_CONTROL, true);
+        guard.press(VK_CONTROL);
     }
     if (mods & 2) != 0 {
-        send_key_vk(VK_SHIFT, true);
+        guard.press(VK_SHIFT);
     }
     if (mods & 4) != 0 {
-        send_key_vk(VK_MENU, true);
+        guard.press(VK_MENU);
     }
-    send_key_vk(vk as u16, true);
+    if vk != 0 {
+        guard.press(vk as u16);
+    }
     if hold_ms > 0 {
         let _ = sleep_interruptible_checked(hold_ms as u64, stop, corner_failsafe);
     }
-    send_key_vk(vk as u16, false);
-    if (mods & 4) != 0 {
-        send_key_vk(VK_MENU, false);
-    }
-    if (mods & 2) != 0 {
-        send_key_vk(VK_SHIFT, false);
-    }
-    if (mods & 1) != 0 {
-        send_key_vk(VK_CONTROL, false);
-    }
+    // guard drops here and releases key + modifiers in reverse order.
 }
 
 pub fn type_unicode_text(text: &str, stop: &AtomicBool) {
@@ -502,36 +583,55 @@ pub fn type_unicode_text(text: &str, stop: &AtomicBool) {
             },
         };
         let arr = [down, up];
-        unsafe { SendInput(2, arr.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+        let sent = unsafe { SendInput(2, arr.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+        if sent == 1 {
+            // Partial send: only DOWN was inserted; retry UP so the key cannot stick.
+            for attempt in 0..8 {
+                if unsafe { SendInput(1, &up, std::mem::size_of::<INPUT>() as i32) } != 0 {
+                    break;
+                }
+                if attempt < 7 {
+                    if attempt < 2 {
+                        std::thread::yield_now();
+                    } else {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                }
+            }
+        }
     }
 }
 
-pub fn post_bg_click(hwnd: isize, button: u8, screen_x: i32, screen_y: i32) -> bool {
-    let h = hwnd as HWND;
-    if h.is_null() {
-        return false;
+/// Packs signed 16-bit client coordinates into a Win32 mouse message `LPARAM`.
+/// Returns `None` if either coordinate overflows `-32768..=32767`.
+#[inline]
+pub fn pack_client_lparam(x: i32, y: i32) -> Option<isize> {
+    if !(-32768..=32767).contains(&x) || !(-32768..=32767).contains(&y) {
+        return None;
     }
-    let mut pt = POINT {
-        x: screen_x,
-        y: screen_y,
-    };
-    unsafe { ScreenToClient(h, &mut pt) };
-    let lparam = ((pt.y as isize & 0xFFFF) << 16) | (pt.x as isize & 0xFFFF);
+    Some(((y as isize & 0xFFFF) << 16) | (x as isize & 0xFFFF))
+}
+
+#[inline]
+pub fn is_window_valid(hwnd: isize) -> bool {
+    let h = hwnd as HWND;
+    !h.is_null() && unsafe { IsWindow(h) != 0 }
+}
+
+fn bg_button_messages(button: u8) -> Option<(u32, u32, usize, usize)> {
     // WM_LBUTTON*/WM_RBUTTON*/WM_MBUTTON*; WM_XBUTTONDOWN=0x020B,
     // WM_XBUTTONUP=0x020C with XBUTTON1/2 in the high word and MK_XBUTTON* down.
-    let (down_msg, up_msg, wp_down, wp_up) = match button {
+    Some(match button {
         0 => (WM_LBUTTONDOWN, WM_LBUTTONUP, 0x0001usize, 0usize),
         1 => (WM_RBUTTONDOWN, WM_RBUTTONUP, 0x0002usize, 0usize),
         2 => (WM_MBUTTONDOWN, WM_MBUTTONUP, 0x0010usize, 0usize),
         3 => (0x020Bu32, 0x020Cu32, 0x0020usize | (1usize << 16), 1usize << 16),
         4 => (0x020Bu32, 0x020Cu32, 0x0040usize | (2usize << 16), 2usize << 16),
-        _ => return false,
-    };
-    let down_ok = unsafe { PostMessageW(h, down_msg, wp_down, lparam) != 0 };
-    if !down_ok {
-        return false;
-    }
-    // DOWN was queued: retry UP so the target cannot stay logically pressed.
+        _ => return None,
+    })
+}
+
+fn post_bg_button_up_retry(h: HWND, up_msg: u32, wp_up: usize, lparam: isize) -> bool {
     for attempt in 0..8 {
         if unsafe { PostMessageW(h, up_msg, wp_up, lparam) != 0 } {
             return true;
@@ -547,6 +647,89 @@ pub fn post_bg_click(hwnd: isize, button: u8, screen_x: i32, screen_y: i32) -> b
     // WM_CANCELMODE (0x001F): ask the window to cancel any captured press.
     unsafe { PostMessageW(h, 0x001Fu32, 0, 0) };
     false
+}
+
+/// RAII background-window button hold. Drop always posts the matching UP message.
+pub struct BgMouseButtonGuard {
+    hwnd: isize,
+    up_msg: u32,
+    wp_up: usize,
+    lparam: isize,
+    released: bool,
+}
+
+impl BgMouseButtonGuard {
+    pub fn down(hwnd: isize, button: u8, screen_x: i32, screen_y: i32) -> Option<Self> {
+        let h = hwnd as HWND;
+        if h.is_null() || unsafe { IsWindow(h) == 0 || IsIconic(h) != 0 } {
+            return None;
+        }
+        let mut pt = POINT {
+            x: screen_x,
+            y: screen_y,
+        };
+        if unsafe { ScreenToClient(h, &mut pt) } == 0 {
+            return None;
+        }
+        let lparam = pack_client_lparam(pt.x, pt.y)?;
+        let (down_msg, up_msg, wp_down, wp_up) = bg_button_messages(button)?;
+        if unsafe { PostMessageW(h, down_msg, wp_down, lparam) == 0 } {
+            return None;
+        }
+        Some(Self {
+            hwnd,
+            up_msg,
+            wp_up,
+            lparam,
+            released: false,
+        })
+    }
+
+    pub fn release(mut self) {
+        self.send_up();
+    }
+
+    fn send_up(&mut self) {
+        if !self.released {
+            self.released = true;
+            let h = self.hwnd as HWND;
+            if !h.is_null() && unsafe { IsWindow(h) != 0 } {
+                let _ = post_bg_button_up_retry(h, self.up_msg, self.wp_up, self.lparam);
+            }
+        }
+    }
+}
+
+impl Drop for BgMouseButtonGuard {
+    fn drop(&mut self) {
+        self.send_up();
+    }
+}
+
+pub fn post_bg_click(hwnd: isize, button: u8, screen_x: i32, screen_y: i32) -> bool {
+    let h = hwnd as HWND;
+    if h.is_null() || unsafe { IsWindow(h) == 0 || IsIconic(h) != 0 } {
+        return false;
+    }
+    let mut pt = POINT {
+        x: screen_x,
+        y: screen_y,
+    };
+    if unsafe { ScreenToClient(h, &mut pt) } == 0 {
+        return false;
+    }
+    let Some(lparam) = pack_client_lparam(pt.x, pt.y) else {
+        return false;
+    };
+    let Some((down_msg, up_msg, wp_down, wp_up)) = bg_button_messages(button) else {
+        return false;
+    };
+    let down_ok = unsafe { PostMessageW(h, down_msg, wp_down, lparam) != 0 };
+    if !down_ok {
+        return false;
+    }
+    // DOWN was queued: retry UP so the target cannot stay logically pressed.
+    post_bg_button_up_retry(h, up_msg, wp_up, lparam)
 }
 
 /// Posts a single WM_KEYDOWN or WM_KEYUP with a complete lParam: repeat count,
@@ -804,5 +987,60 @@ mod tests {
         assert!(t0.elapsed() >= Duration::from_millis(5));
         let stopped = AtomicBool::new(true);
         assert!(!sleep_interruptible(1000, &stopped));
+    }
+
+    #[test]
+    fn failsafe_corner_uses_virtual_screen_origin() {
+        let multi = VirtualScreen {
+            x: -1920,
+            y: -1080,
+            w: 3840,
+            h: 2160,
+        };
+        assert!(!is_in_failsafe_corner(-500, -200, multi));
+        assert!(!is_in_failsafe_corner(0, 0, multi));
+        assert!(is_in_failsafe_corner(-1920, -1080, multi));
+        assert!(is_in_failsafe_corner(-1918, -1078, multi));
+        assert!(!is_in_failsafe_corner(-1915, -1080, multi));
+
+        let single = VirtualScreen {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1080,
+        };
+        assert!(is_in_failsafe_corner(0, 0, single));
+        assert!(is_in_failsafe_corner(4, 4, single));
+        assert!(!is_in_failsafe_corner(5, 0, single));
+    }
+
+    #[test]
+    fn pack_client_lparam_rejects_overflow() {
+        assert_eq!(pack_client_lparam(0, 0), Some(0));
+        assert_eq!(pack_client_lparam(10, 20), Some((20 << 16) | 10));
+        assert_eq!(pack_client_lparam(-32768, 32767), Some((0x7FFF << 16) | 0x8000));
+        assert_eq!(pack_client_lparam(32768, 0), None);
+        assert_eq!(pack_client_lparam(0, -32769), None);
+        assert!(!post_bg_click(0, 0, 10, 10));
+    }
+
+    #[test]
+    fn virtual_screen_normalize_round_trips_pixels() {
+        let cases = [
+            VirtualScreen { x: 0, y: 0, w: 1920, h: 1080 },
+            VirtualScreen { x: 0, y: 0, w: 3840, h: 1080 },
+            VirtualScreen { x: -1920, y: -1080, w: 3840, h: 2160 },
+        ];
+        for vs in cases {
+            for dx in (0..vs.w).step_by(7).chain(std::iter::once(vs.w - 1)) {
+                for dy in [0, 1, vs.h / 2, vs.h - 1] {
+                    let (nx, ny) = vs.normalize(vs.x + dx, vs.y + dy);
+                    assert_eq!((nx as i64 * vs.w as i64) / 65536, dx as i64, "vs={vs:?} dx={dx}");
+                    assert_eq!((ny as i64 * vs.h as i64) / 65536, dy as i64, "vs={vs:?} dy={dy}");
+                }
+            }
+        }
+        let empty = VirtualScreen { x: 0, y: 0, w: 0, h: 0 };
+        assert_eq!(empty.normalize(10, 10), (0, 0));
     }
 }

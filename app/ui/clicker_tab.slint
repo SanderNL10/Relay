@@ -124,7 +124,7 @@ export component ClickerTab inherits VerticalLayout {
                                 alignment: end;
                                 MacInput { width: 72px; y: (parent.height - self.height) / 2; text <=> root.cps-text; placeholder: "10.0"; accepted(v) => { root.set-cps(v); root.normalize-inputs(); } edited(v) => { root.set-cps(v); } }
                                 Text { text: Tr.clicker-cps-unit; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
-                                Text { text: "="; font-family: "Segoe UI"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
+                                Text { text: "="; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                                 MacInput { width: 64px; y: (parent.height - self.height) / 2; text <=> root.interval-ms-text; placeholder: "100"; accepted(v) => { root.set-interval-ms(v); root.normalize-inputs(); } edited(v) => { root.set-interval-ms(v); } }
                                 Text { text: Tr.clicker-ms-apart; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
                             }
@@ -240,9 +240,9 @@ export component ClickerTab inherits VerticalLayout {
                             HorizontalLayout {
                                 spacing: 8px;
                                 MacBtn { width: 84px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: Tr.pick-spot; clicked => { root.pick-fixed(); } }
-                                Text { text: "X"; font-family: "Segoe UI"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
+                                Text { text: "X"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                                 MacInput { width: 58px; y: (parent.height - self.height) / 2; text <=> root.fixed-x-text; accepted(v) => { root.set-fixed-x(v); root.normalize-inputs(); } edited(v) => { root.set-fixed-x(v); } }
-                                Text { text: "Y"; font-family: "Segoe UI"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
+                                Text { text: "Y"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                                 MacInput { width: 58px; y: (parent.height - self.height) / 2; text <=> root.fixed-y-text; accepted(v) => { root.set-fixed-y(v); root.normalize-inputs(); } edited(v) => { root.set-fixed-y(v); } }
                             }
                         }
@@ -295,7 +295,7 @@ export component ClickerTab inherits VerticalLayout {
                                                         border-radius: 4px;
                                                         background: mrm-ta.has-hover ? Mac.red.with-alpha(0.22) : transparent;
                                                         mrm-ta := TouchArea { mouse-cursor: pointer; clicked => { root.remove-multi(idx); } }
-                                                        Text { text: "×"; font-family: "Segoe UI"; font-size: 13px; color: mrm-ta.has-hover ? Mac.red : Mac.label-sec; horizontal-alignment: center; vertical-alignment: center; }
+                                                        Text { text: "×"; font-size: 13px; color: mrm-ta.has-hover ? Mac.red : Mac.label-sec; horizontal-alignment: center; vertical-alignment: center; }
                                                     }
                                                 }
                                             }
@@ -381,7 +381,7 @@ export component ClickerTab inherits VerticalLayout {
                                 spacing: 6px;
                                 Text { text: Tr.clicker-speed-cap; font-size: Tr.fs-14; font-weight: Tr.weight-ui; color: Mac.label; vertical-alignment: center; }
                                 MacInput { width: 50px; y: (parent.height - self.height) / 2; text <=> root.speed-cap-text; placeholder: Tr.off; accepted(v) => { root.set-speed-cap(v); root.normalize-inputs(); } edited(v) => { root.set-speed-cap(v); } }
-                                Text { text: "/s"; font-family: "Segoe UI"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
+                                Text { text: "/s"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                             }
                             HorizontalLayout {
                                 spacing: 8px;
@@ -415,13 +415,13 @@ export component ClickerTab inherits VerticalLayout {
                 alignment: center;
                 spacing: 3px;
                 Rectangle {
-                    width: fstat.preferred-width + 20px; height: 24px;
+                    width: min(fstat.preferred-width + 20px, parent.width); height: 24px;
                     border-radius: 7px;
                     background: root.clicker-running ? #FFFFFF14 : #FFFFFF0A;
                     border-width: 1px;
                     border-color: root.clicker-running ? #FFFFFF33 : #FFFFFF14;
                     animate background, border-color { duration: Fx.on ? 150ms : 0ms; }
-                    fstat := Text { text: root.clicker-footer-top; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label; }
+                    fstat := Text { width: parent.width - 16px; x: 8px; text: root.clicker-footer-top; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label; horizontal-alignment: center; overflow: elide; }
                 }
                 Text {
                     text: root.clicker-footer-sub;

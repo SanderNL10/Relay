@@ -615,7 +615,9 @@ pub fn compute_macro_cycle_ms(doc: &MacroDoc) -> (u32, Vec<(u8, f32)>) {
             };
             let d = (base / speed).max(1.0);
             total_ms += d;
-            segs.push((1, d as f32));
+            if segs.len() < 80 {
+                segs.push((1, d as f32));
+            }
             continue;
         }
         let hold = if s.hold_ms > 0 {
@@ -681,5 +683,21 @@ mod tests {
         d.steps.push(step);
         let (cycle, _) = compute_macro_cycle_ms(&d);
         assert!(cycle > 0, "NaN speed must not zero out macro timing");
+    }
+
+    #[test]
+    fn compute_macro_cycle_caps_wait_segments() {
+        let mut doc = MacroDoc::default();
+        for _ in 0..500 {
+            doc.steps.push(MacroStep {
+                step_type: 0,
+                enabled: true,
+                delay_ms: 10,
+                ..Default::default()
+            });
+        }
+        let (cycle, segs) = compute_macro_cycle_ms(&doc);
+        assert!(cycle >= 5000);
+        assert!(segs.len() <= 81, "expected <= 81 segs, got {}", segs.len());
     }
 }

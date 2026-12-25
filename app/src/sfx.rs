@@ -1,7 +1,15 @@
 //! Short UI sounds, synthesized once in memory (no asset files) and played async with
 //! `PlaySoundW`. Shared by Relay and PassGen. Never used per click of the clicker itself.
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+const SAME_SOUND_COOLDOWN: Duration = Duration::from_millis(40);
+static LAST_PLAYED: Mutex<[Option<Instant>; 4]> = Mutex::new([None; 4]);
+
+fn should_play_with_cooldown(last: Option<Instant>, now: Instant, cooldown: Duration) -> bool {
+    last.map_or(true, |prev| now.duration_since(prev) >= cooldown)
+}
 
 #[derive(Clone, Copy)]
 pub enum Sound {
@@ -43,7 +51,15 @@ pub fn play(sound: Sound) {
     if !ENABLED.load(Ordering::Relaxed) {
         return;
     }
-    let data = &bank()[sound as usize];
+    let idx = sound as usize;
+    let now = Instant::now();
+    if let Ok(mut last) = LAST_PLAYED.lock() {
+        if !should_play_with_cooldown(last[idx], now, SAME_SOUND_COOLDOWN) {
+            return;
+        }
+        last[idx] = Some(now);
+    }
+    let data = &bank()[idx];
     #[cfg(windows)]
     // SAFETY: `data` lives in a static for the whole program, as SND_MEMORY|SND_ASYNC requires.
     unsafe {
@@ -97,6 +113,24 @@ fn wav(notes: &[(f32, f32, f32)], volume: f32) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn cooldown_blocks_duplicate_within_window() {
+        let t0 = Instant::now();
+        assert!(should_play_with_cooldown(None, t0, SAME_SOUND_COOLDOWN));
+        assert!(!should_play_with_cooldown(
+            Some(t0),
+            t0 + Duration::from_millis(20),
+            SAME_SOUND_COOLDOWN
+        ));
+        assert!(should_play_with_cooldown(
+            Some(t0),
+            t0 + Duration::from_millis(40),
+            SAME_SOUND_COOLDOWN
+        ));
+    }
+
     #[test]
     fn wav_header_matches_data() {
         let w = super::wav(&[(1000.0, 1000.0, 0.01)], 0.2);

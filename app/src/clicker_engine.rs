@@ -5,9 +5,10 @@ use crate::types::{
     ClickerConfig, SafetyConfig, STATE_BURST, STATE_CLICKING, STATE_COUNTDOWN, STATE_IDLE,
 };
 use crate::win32_input::{
-    empty_input, force_button_up, get_cursor_pos, mouse_down_input, mouse_move_down_input,
-    mouse_up_input, post_bg_click, send_inputs, sleep_interruptible, VirtualScreen,
-    HighResTimerGuard, MouseButtonGuard,
+    empty_input, force_button_up, get_cursor_pos_checked, in_failsafe_corner,
+    is_in_failsafe_corner, is_window_valid, mouse_down_input, mouse_move_down_input,
+    mouse_up_input, post_bg_click, send_inputs, sleep_interruptible, BgMouseButtonGuard,
+    HighResTimerGuard, MouseButtonGuard, VirtualScreen,
 };
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
@@ -112,6 +113,54 @@ pub struct ClickerRuntime {
     pub countdown_sec: Arc<AtomicU32>,
     pub dirty_ui: Arc<AtomicBool>,
     pub stop_event: Option<Arc<StopEvent>>,
+}
+
+const VS_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
+const CPS_UPDATE_INTERVAL: Duration = Duration::from_millis(50);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HoldTarget {
+    Background(isize),
+    Global,
+}
+
+#[inline]
+fn resolve_hold_target(bg_hwnd: Option<isize>) -> HoldTarget {
+    match bg_hwnd {
+        Some(hwnd) => HoldTarget::Background(hwnd),
+        None => HoldTarget::Global,
+    }
+}
+
+#[inline]
+fn should_refresh_vs(now: Instant, next_refresh: Instant) -> bool {
+    now >= next_refresh
+}
+
+#[inline]
+fn fallback_wait_ms(slice: Duration) -> u32 {
+    (slice.as_nanos() / 1_000_000).clamp(1, (u32::MAX - 1) as u128) as u32
+}
+
+#[inline]
+fn make_rng_seed(start: Instant) -> u64 {
+    let wall_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64;
+    0x9E37_79B9_7F4A_7C15 ^ wall_ns ^ (start.elapsed().as_nanos() as u64)
+}
+
+/// Panic-safe reset of shared clicker UI/runtime state when the worker exits.
+struct RunStateGuard<'a>(&'a ClickerRuntime);
+
+impl Drop for RunStateGuard<'_> {
+    fn drop(&mut self) {
+        self.0.state.store(STATE_IDLE, Ordering::SeqCst);
+        self.0.actual_cps_x10.store(0, Ordering::Relaxed);
+        self.0.countdown_sec.store(0, Ordering::Relaxed);
+        self.0.dirty_ui.store(true, Ordering::Relaxed);
+    }
 }
 
 /// Manual-reset stop event wrapped with RAII `CloseHandle`.
@@ -351,10 +400,7 @@ impl HybridWaiter {
 
     fn fallback_wait(&self, slice: Duration, stop: &AtomicBool) -> bool {
         if let Some(ev) = &self.stop_event {
-            let ms = slice
-                .as_nanos()
-                .div_ceil(1_000_000)
-                .clamp(1, (u32::MAX - 1) as u128) as u32;
+            let ms = fallback_wait_ms(slice);
             let handles = [ev.raw()];
             let r = unsafe { WaitForMultipleObjects(1, handles.as_ptr(), 0, ms) };
             if r == WAIT_OBJECT_0 {
@@ -412,6 +458,20 @@ fn update_cps(rt: &ClickerRuntime, clicks: u64, start: Instant) {
         0
     };
     rt.actual_cps_x10.store(val, Ordering::Relaxed);
+}
+
+#[inline]
+fn maybe_update_cps(
+    rt: &ClickerRuntime,
+    clicks: u64,
+    start: Instant,
+    next_update: &mut Instant,
+) {
+    let now = Instant::now();
+    if now >= *next_update {
+        update_cps(rt, clicks, start);
+        *next_update = now.checked_add(CPS_UPDATE_INTERVAL).unwrap_or(now);
+    }
 }
 
 /// True when `SendInput` inserted the DOWN event but not its matching UP.
@@ -476,8 +536,7 @@ fn wait_until_paced(
         if slice_end >= deadline {
             return true;
         }
-        let (cx, cy) = get_cursor_pos();
-        if cx <= 4 && cy <= 4 {
+        if in_failsafe_corner() {
             return false;
         }
     }
@@ -527,9 +586,7 @@ fn pace_next_click(
     }
     // The click overran its interval (slow target, hook or SendInput). Resync
     // and pause briefly so the input queue can drain instead of being hammered.
-    let cooldown = wait_dur
-        .min(Duration::from_millis(1))
-        .min(Duration::from_micros(250));
+    let cooldown = wait_dur.min(Duration::from_micros(250));
     let Some(deadline) = now.checked_add(cooldown) else {
         *next_due = now;
         return !stop.load(Ordering::Relaxed);
@@ -547,8 +604,12 @@ fn pace_next_click(
 
 /// Runs the full autoclicker job on the dedicated worker thread.
 pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
+    let _run_guard = RunStateGuard(&rt);
     let _timer_guard = HighResTimerGuard::new();
-    crate::win32_input::raise_thread_priority();
+    // Avoid starving the OS when spin-waiting at >1818 CPS (intervals < 550 µs).
+    if settings.interval_ns >= 550_000 {
+        crate::win32_input::raise_thread_priority();
+    }
     let waiter = HybridWaiter::new(rt.stop_event.clone());
 
     if settings.start_delay_sec > 0 {
@@ -561,9 +622,6 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
                 None => sleep_interruptible(1000, &rt.stop_flag),
             };
             if !ok {
-                rt.state.store(STATE_IDLE, Ordering::SeqCst);
-                rt.countdown_sec.store(0, Ordering::Relaxed);
-                rt.dirty_ui.store(true, Ordering::Relaxed);
                 return;
             }
         }
@@ -580,50 +638,78 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
     );
     rt.dirty_ui.store(true, Ordering::Relaxed);
 
-    if settings.is_hold {
-        if settings.target_mode == 1 {
-            crate::win32_input::move_mouse_abs(settings.fixed_x, settings.fixed_y);
-        }
-        let guard = MouseButtonGuard::down(settings.button);
-        let start = Instant::now();
-        loop {
-            if rt.stop_flag.load(Ordering::Relaxed) {
-                break;
-            }
-            if settings.corner_failsafe {
-                let (cx, cy) = get_cursor_pos();
-                if cx <= 4 && cy <= 4 {
-                    break;
-                }
-            }
-            if settings.repeat_mode == 2
-                && start.elapsed().as_secs() >= settings.repeat_seconds
-            {
-                break;
-            }
-            if !sleep_interruptible(8, &rt.stop_flag) {
-                break;
-            }
-        }
-        guard.release();
-        rt.state.store(STATE_IDLE, Ordering::SeqCst);
-        rt.dirty_ui.store(true, Ordering::Relaxed);
-        return;
-    }
-
     let start = Instant::now();
-    let mut rng: u64 = 0x9E37_79B9_7F4A_7C15 ^ (start.elapsed().as_nanos() as u64);
     let timed_limit = if !settings.is_burst && settings.repeat_mode == 2 {
         start.checked_add(Duration::from_secs(settings.repeat_seconds))
     } else {
         None
     };
+
+    if settings.is_hold {
+        match resolve_hold_target(settings.bg_hwnd) {
+            HoldTarget::Background(hwnd) => {
+                let (px, py) = if settings.target_mode == 1 {
+                    (settings.fixed_x, settings.fixed_y)
+                } else if let Some(pos) = get_cursor_pos_checked() {
+                    pos
+                } else {
+                    return;
+                };
+                let Some(guard) = BgMouseButtonGuard::down(hwnd, settings.button, px, py) else {
+                    return;
+                };
+                loop {
+                    if rt.stop_flag.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if !is_window_valid(hwnd) {
+                        break;
+                    }
+                    if settings.corner_failsafe && in_failsafe_corner() {
+                        break;
+                    }
+                    if timed_limit.is_some_and(|lim| Instant::now() >= lim) {
+                        break;
+                    }
+                    if !sleep_interruptible(8, &rt.stop_flag) {
+                        break;
+                    }
+                }
+                guard.release();
+            }
+            HoldTarget::Global => {
+                if settings.target_mode == 1 {
+                    crate::win32_input::move_mouse_abs(settings.fixed_x, settings.fixed_y);
+                }
+                let guard = MouseButtonGuard::down(settings.button);
+                loop {
+                    if rt.stop_flag.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if settings.corner_failsafe && in_failsafe_corner() {
+                        break;
+                    }
+                    if timed_limit.is_some_and(|lim| Instant::now() >= lim) {
+                        break;
+                    }
+                    if !sleep_interruptible(8, &rt.stop_flag) {
+                        break;
+                    }
+                }
+                guard.release();
+            }
+        }
+        return;
+    }
+
+    let mut rng: u64 = make_rng_seed(start);
     let mut next_due = Instant::now();
     let mut clicks: u64 = 0;
     let mut multi_idx: usize = 0;
     let mut vs = VirtualScreen::current();
+    let mut next_vs_refresh = start.checked_add(VS_REFRESH_INTERVAL).unwrap_or(start);
+    let mut next_cps_update = start;
     let mut fail_streak: u32 = 0;
-    let mut cycle_counter: u64 = 0;
     let mut buf: [INPUT; INPUTS_PER_CLICK] = std::array::from_fn(|_| empty_input());
     let mut next_failsafe_check = Instant::now();
 
@@ -640,10 +726,7 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
         } else if settings.repeat_mode == 1 && clicks >= settings.repeat_limit {
             break;
         }
-        if !settings.is_burst
-            && settings.repeat_mode == 2
-            && start.elapsed().as_secs() >= settings.repeat_seconds
-        {
+        if timed_limit.is_some_and(|lim| Instant::now() >= lim) {
             break;
         }
         if settings.corner_failsafe {
@@ -652,14 +735,19 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
                 next_failsafe_check = now
                     .checked_add(Duration::from_millis(4))
                     .unwrap_or(now);
-                let (cx, cy) = get_cursor_pos();
-                if cx <= 4 && cy <= 4 {
+                if get_cursor_pos_checked()
+                    .is_some_and(|(cx, cy)| is_in_failsafe_corner(cx, cy, vs))
+                {
                     break;
                 }
             }
         }
-        if settings.use_abs && cycle_counter != 0 && (cycle_counter & 0xFFF) == 0 {
-            vs = VirtualScreen::current();
+        if settings.use_abs {
+            let now = Instant::now();
+            if should_refresh_vs(now, next_vs_refresh) {
+                vs = VirtualScreen::current();
+                next_vs_refresh = now.checked_add(VS_REFRESH_INTERVAL).unwrap_or(now);
+            }
         }
 
         // Background-window mode: keep the original PostMessage path intact.
@@ -667,24 +755,28 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
             let cycle_start = Instant::now();
             let (tx, ty) = next_target(&settings, &mut multi_idx, &mut rng);
             let mut sent = false;
+            let mut window_gone = false;
             for t in 0..settings.taps {
                 if rt.stop_flag.load(Ordering::Relaxed) {
                     break;
                 }
-                if settings.corner_failsafe {
-                    let (cx, cy) = get_cursor_pos();
-                    if cx <= 4 && cy <= 4 {
-                        rt.stop_flag.store(true, Ordering::Relaxed);
-                        break;
-                    }
+                if settings.corner_failsafe && in_failsafe_corner() {
+                    rt.stop_flag.store(true, Ordering::Relaxed);
+                    break;
                 }
                 let (px, py) = if settings.use_abs {
                     (tx, ty)
+                } else if let Some(pos) = get_cursor_pos_checked() {
+                    pos
                 } else {
-                    get_cursor_pos()
+                    fail_streak = fail_streak.saturating_add(1);
+                    break;
                 };
                 if post_bg_click(hwnd, settings.button, px, py) {
                     sent = true;
+                } else if !is_window_valid(hwnd) {
+                    window_gone = true;
+                    break;
                 } else {
                     fail_streak = fail_streak.saturating_add(1);
                 }
@@ -699,11 +791,14 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
                     }
                 }
             }
+            if window_gone {
+                break;
+            }
             if sent {
                 fail_streak = 0;
                 clicks = clicks.saturating_add(1);
                 rt.click_count.store(clicks, Ordering::Relaxed);
-                update_cps(&rt, clicks, start);
+                maybe_update_cps(&rt, clicks, start, &mut next_cps_update);
             } else if fail_streak >= 2 {
                 if let Some(deadline) = Instant::now().checked_add(Duration::from_millis(1)) {
                     if !waiter.wait_until(deadline, &rt.stop_flag) {
@@ -722,7 +817,6 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
             ) {
                 break;
             }
-            cycle_counter = cycle_counter.wrapping_add(1);
             continue;
         }
 
@@ -735,12 +829,9 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
                 if rt.stop_flag.load(Ordering::Relaxed) {
                     break;
                 }
-                if settings.corner_failsafe {
-                    let (cx, cy) = get_cursor_pos();
-                    if cx <= 4 && cy <= 4 {
-                        rt.stop_flag.store(true, Ordering::Relaxed);
-                        break;
-                    }
+                if settings.corner_failsafe && in_failsafe_corner() {
+                    rt.stop_flag.store(true, Ordering::Relaxed);
+                    break;
                 }
                 if settings.use_abs {
                     let (nx, ny) = vs.normalize(tx, ty);
@@ -768,7 +859,7 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
             if any_sent {
                 clicks = clicks.saturating_add(1);
                 rt.click_count.store(clicks, Ordering::Relaxed);
-                update_cps(&rt, clicks, start);
+                maybe_update_cps(&rt, clicks, start, &mut next_cps_update);
             }
             if fail_streak >= 2 {
                 if let Some(deadline) = Instant::now().checked_add(Duration::from_millis(1)) {
@@ -788,7 +879,6 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
             ) {
                 break;
             }
-            cycle_counter = cycle_counter.wrapping_add(1);
             continue;
         }
 
@@ -808,7 +898,7 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
         if done > 0 {
             clicks = clicks.saturating_add(done as u64);
             rt.click_count.store(clicks, Ordering::Relaxed);
-            update_cps(&rt, clicks, start);
+            maybe_update_cps(&rt, clicks, start, &mut next_cps_update);
         }
         if fail_streak >= 2 {
             if let Some(deadline) = Instant::now().checked_add(Duration::from_millis(1)) {
@@ -828,12 +918,7 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
         ) {
             break;
         }
-        cycle_counter = cycle_counter.wrapping_add(1);
     }
-
-    rt.state.store(STATE_IDLE, Ordering::SeqCst);
-    rt.actual_cps_x10.store(0, Ordering::Relaxed);
-    rt.dirty_ui.store(true, Ordering::Relaxed);
 }
 
 #[cfg(test)]
@@ -1083,6 +1168,48 @@ mod tests {
             "wait was not capped at the timed limit: {elapsed:?}"
         );
         assert!(next_due >= limit);
+    }
+
+    #[test]
+    fn vs_refresh_gate_and_fallback_wait_floor_math() {
+        let t0 = Instant::now();
+        let next = t0 + VS_REFRESH_INTERVAL;
+        assert!(!should_refresh_vs(t0 + Duration::from_secs(1), next));
+        assert!(should_refresh_vs(next, next));
+        assert!(should_refresh_vs(next + Duration::from_millis(1), next));
+
+        assert_eq!(fallback_wait_ms(Duration::from_nanos(500_000)), 1);
+        assert_eq!(fallback_wait_ms(Duration::from_nanos(1_450_000)), 1);
+        assert_eq!(fallback_wait_ms(Duration::from_nanos(2_999_999)), 2);
+        assert_eq!(fallback_wait_ms(Duration::from_secs(1)), 1000);
+    }
+
+    #[test]
+    fn hold_target_routes_background_mode_away_from_send_input() {
+        assert_eq!(resolve_hold_target(Some(42)), HoldTarget::Background(42));
+        assert_eq!(resolve_hold_target(None), HoldTarget::Global);
+    }
+
+    #[test]
+    fn run_state_guard_resets_on_panic() {
+        let rt = ClickerRuntime {
+            state: Arc::new(AtomicU8::new(STATE_CLICKING)),
+            stop_flag: Arc::new(AtomicBool::new(false)),
+            click_count: Arc::new(AtomicU64::new(5)),
+            actual_cps_x10: Arc::new(AtomicU32::new(123)),
+            countdown_sec: Arc::new(AtomicU32::new(2)),
+            dirty_ui: Arc::new(AtomicBool::new(false)),
+            stop_event: None,
+        };
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = RunStateGuard(&rt);
+            panic!("boom");
+        }));
+        assert!(res.is_err());
+        assert_eq!(rt.state.load(Ordering::SeqCst), STATE_IDLE);
+        assert_eq!(rt.actual_cps_x10.load(Ordering::Relaxed), 0);
+        assert_eq!(rt.countdown_sec.load(Ordering::Relaxed), 0);
+        assert!(rt.dirty_ui.load(Ordering::Relaxed));
     }
 
 }

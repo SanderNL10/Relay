@@ -20,6 +20,9 @@ export component ColorTab inherits VerticalLayout {
     in property <int> rebinding-slot;
     in property <bool> is-watching;
     in property <string> color-footer-sub;
+    in-out property <length> macro-picker-x: 506px;
+    in-out property <length> macro-picker-y: 359px;
+    in-out property <length> macro-picker-h: 28px;
 
     callback pick-color-area();
     callback capture-color-image();
@@ -57,6 +60,7 @@ export component ColorTab inherits VerticalLayout {
             text: Tr.trigger-desc;
             font-size: Tr.fs-12;
             color: Mac.label-sec;
+            wrap: word-wrap;
         }
 
         // Group 1: Image Pattern & Search Scope
@@ -111,11 +115,13 @@ export component ColorTab inherits VerticalLayout {
                                 font-size: Tr.fs-13;
                                 font-weight: Tr.weight-ui;
                                 color: Mac.label;
+                                overflow: elide;
                             }
                             Text {
                                 text: root.color-image-sub;
                                 font-size: Tr.fs-12;
                                 color: Mac.label-sec;
+                                overflow: elide;
                             }
                         }
                     }
@@ -255,7 +261,12 @@ export component ColorTab inherits VerticalLayout {
                         y: (parent.height - self.height) / 2;
                         text: root.color-macro-label;
                         selected: root.color-macro-menu-open;
-                        clicked => { root.open-color-macro-picker(); }
+                        clicked => {
+                            root.macro-picker-x = self.absolute-position.x;
+                            root.macro-picker-y = self.absolute-position.y;
+                            root.macro-picker-h = self.height;
+                            root.open-color-macro-picker();
+                        }
                     }
                 }
 
@@ -361,6 +372,7 @@ export component ColorTab inherits VerticalLayout {
             alignment: space-between;
 
             Text {
+                horizontal-stretch: 1;
                 text: root.color-footer-sub;
                 font-size: Tr.fs-13;
                 color: Mac.label-sec;

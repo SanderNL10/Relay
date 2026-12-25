@@ -3,6 +3,7 @@
 //! as `GetCursorPos`, `PickOverlay`, and `move_mouse_abs`.
 
 use std::ptr;
+use std::sync::Arc;
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, GetDC,
     ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC,
@@ -140,7 +141,11 @@ impl PixelScanner {
 
     /// Captures a rectangle into the internal DIB and returns the pixel slice (`0xXXRRGGBB`).
     fn capture(&mut self, x: i32, y: i32, w: i32, h: i32) -> Option<&[u32]> {
-        if w <= 0 || h <= 0 || !self.ensure_surface(w, h) {
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let len = (w as usize).checked_mul(h as usize)?;
+        if !self.ensure_surface(w, h) {
             return None;
         }
         unsafe {
@@ -149,7 +154,7 @@ impl PixelScanner {
                 return None;
             }
             GdiFlush();
-            Some(std::slice::from_raw_parts(self.bits, (w * h) as usize))
+            Some(std::slice::from_raw_parts(self.bits, len))
         }
     }
 
@@ -165,10 +170,7 @@ impl PixelScanner {
         tol: u8,
     ) -> Option<(i32, i32)> {
         let (vx, vy, vw, vh) = virtual_screen_bounds();
-        let x0 = x.clamp(vx, vx + vw - 1);
-        let y0 = y.clamp(vy, vy + vh - 1);
-        let x1 = (x + w).clamp(x0 + 1, vx + vw);
-        let y1 = (y + h).clamp(y0 + 1, vy + vh);
+        let (x0, y0, x1, y1) = clamp_search_region(x, y, w, h, vx, vy, vw, vh)?;
         let cw = x1 - x0;
         let ch = y1 - y0;
         let buf = self.capture(x0, y0, cw, ch)?;
@@ -204,6 +206,33 @@ impl Drop for PixelScanner {
     }
 }
 
+/// Intersects a requested scan rectangle with the virtual screen using saturating math.
+#[allow(clippy::too_many_arguments)]
+fn clamp_search_region(
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    vx: i32,
+    vy: i32,
+    vw: i32,
+    vh: i32,
+) -> Option<(i32, i32, i32, i32)> {
+    if w <= 0 || h <= 0 || vw <= 0 || vh <= 0 {
+        return None;
+    }
+    let v_right = vx.saturating_add(vw);
+    let v_bottom = vy.saturating_add(vh);
+    let x0 = x.max(vx);
+    let y0 = y.max(vy);
+    let x1 = x.saturating_add(w).min(v_right);
+    let y1 = y.saturating_add(h).min(v_bottom);
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    Some((x0, y0, x1, y1))
+}
+
 /// One-shot clean virtual-screen capture taken BEFORE showing `PickOverlay` so overlay chrome
 /// never contaminates eyedropper RGB samples.
 pub struct ScreenSnapshot {
@@ -211,7 +240,7 @@ pub struct ScreenSnapshot {
     pub vy: i32,
     pub w: i32,
     pub h: i32,
-    pub pixels: Vec<u32>,
+    pub pixels: Arc<[u32]>,
 }
 
 impl ScreenSnapshot {
@@ -219,12 +248,17 @@ impl ScreenSnapshot {
         let (vx, vy, vw, vh) = virtual_screen_bounds();
         let mut scanner = PixelScanner::new()?;
         let slice = scanner.capture(vx, vy, vw, vh)?;
+        // Force opaque alpha once at capture so FrozenBg can share this buffer via Arc.
+        let pixels: Arc<[u32]> = slice
+            .iter()
+            .map(|&p| (p & 0x00FF_FFFF) | 0xFF00_0000)
+            .collect();
         Some(Self {
             vx,
             vy,
             w: vw,
             h: vh,
-            pixels: slice.to_vec(),
+            pixels,
         })
     }
 
@@ -544,14 +578,15 @@ pub fn auto_select_in_pixels(
         let oy0 = bbox.1.saturating_sub(pad);
         let ox1 = (bbox.2 + pad).min(w - 1);
         let oy1 = (bbox.3 + pad).min(h - 1);
-        let mut ring: Vec<(usize, usize, (u8, u8, u8))> = Vec::with_capacity(16);
+        let mut ring = [(0usize, 0usize, (0u8, 0u8, 0u8)); 16];
         for i in 1..=4 {
             let rx = ox0 + (ox1 - ox0) * i / 5;
             let ry = oy0 + (oy1 - oy0) * i / 5;
-            ring.push((rx, oy0, unpack_rgb(pixels[oy0 * w + rx])));
-            ring.push((rx, oy1, unpack_rgb(pixels[oy1 * w + rx])));
-            ring.push((ox0, ry, unpack_rgb(pixels[ry * w + ox0])));
-            ring.push((ox1, ry, unpack_rgb(pixels[ry * w + ox1])));
+            let base = (i - 1) * 4;
+            ring[base] = (rx, oy0, unpack_rgb(pixels[oy0 * w + rx]));
+            ring[base + 1] = (rx, oy1, unpack_rgb(pixels[oy1 * w + rx]));
+            ring[base + 2] = (ox0, ry, unpack_rgb(pixels[ry * w + ox0]));
+            ring[base + 3] = (ox1, ry, unpack_rgb(pixels[ry * w + ox1]));
         }
         if let Some((ex, ey, _)) = ring.iter().copied().find(|&(_, _, c)| {
             channel_max_diff(c, seed) > 28
@@ -1299,16 +1334,25 @@ impl BrightnessScanPlan {
         let (o0, c0) = self.off[0];
         let (o1, c1) = self.off[1];
         let p0 = unpack_rgb(buf[base + o0]);
-        let dr = p0.0 as i16 - c0.0 as i16;
-        let dg = p0.1 as i16 - c0.1 as i16;
-        let db = p0.2 as i16 - c0.2 as i16;
-        // Require a mostly uniform brightness shift (not an arbitrary hue change).
-        let avg = (dr + dg + db) / 3;
+        let p1 = unpack_rgb(buf[base + o1]);
+        let dr0 = p0.0 as i16 - c0.0 as i16;
+        let dg0 = p0.1 as i16 - c0.1 as i16;
+        let db0 = p0.2 as i16 - c0.2 as i16;
+        let dr1 = p1.0 as i16 - c1.0 as i16;
+        let dg1 = p1.1 as i16 - c1.1 as i16;
+        let db1 = p1.2 as i16 - c1.2 as i16;
+        // Average brightness shift across the first two anchors so single-pixel noise won't bias it.
+        let avg0 = (dr0 + dg0 + db0) / 3;
+        let avg1 = (dr1 + dg1 + db1) / 3;
+        let avg = (avg0 + avg1) / 2;
         let tol = self.tol as i16;
         if avg.abs() > self.shift_lim
-            || (dr - avg).abs() > tol
-            || (dg - avg).abs() > tol
-            || (db - avg).abs() > tol
+            || (dr0 - avg0).abs() > tol
+            || (dg0 - avg0).abs() > tol
+            || (db0 - avg0).abs() > tol
+            || (dr1 - avg1).abs() > tol
+            || (dg1 - avg1).abs() > tol
+            || (db1 - avg1).abs() > tol
         {
             return false;
         }
@@ -1319,7 +1363,7 @@ impl BrightnessScanPlan {
                 (c.2 as i16 + avg).clamp(0, 255) as u8,
             )
         };
-        if !colors_match(unpack_rgb(buf[base + o1]), adj(c1), self.tol) {
+        if !colors_match(p0, adj(c0), self.tol) || !colors_match(p1, adj(c1), self.tol) {
             return false;
         }
         let mut misses = 0usize;
@@ -1853,5 +1897,36 @@ mod tests {
             *px = (seed as u32) & 0x00FF_FFFF;
         }
         assert_eq!(find_template_in_buffer(&noise, bw, bh, 0, 0, &tmpl, 26, |_, _| false), None);
+    }
+
+    #[test]
+    fn clamp_search_region_handles_negative_offscreen_and_overflow() {
+        // Normal negative virtual-screen origin (left monitor)
+        assert_eq!(
+            clamp_search_region(-1920, 0, 1000, 500, -1920, 0, 3840, 1080),
+            Some((-1920, 0, -920, 500))
+        );
+        // Partially off-screen clamps to intersection
+        assert_eq!(
+            clamp_search_region(-2100, -100, 400, 300, -1920, 0, 3840, 1080),
+            Some((-1920, 0, -1700, 200))
+        );
+        // Completely off-screen returns None instead of a 1px strip
+        assert_eq!(
+            clamp_search_region(5000, 5000, 100, 100, 0, 0, 1920, 1080),
+            None
+        );
+        assert_eq!(
+            clamp_search_region(-500, 100, 100, 100, 0, 0, 1920, 1080),
+            None
+        );
+        // Zero/negative dimensions
+        assert_eq!(clamp_search_region(0, 0, 0, 100, 0, 0, 1920, 1080), None);
+        assert_eq!(clamp_search_region(0, 0, 100, -5, 0, 0, 1920, 1080), None);
+        // Overflow safety on i32::MAX
+        assert_eq!(
+            clamp_search_region(i32::MAX - 10, 0, 100, 50, 0, 0, i32::MAX, 1080),
+            Some((i32::MAX - 10, 0, i32::MAX, 50))
+        );
     }
 }

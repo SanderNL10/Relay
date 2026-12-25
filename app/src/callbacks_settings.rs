@@ -106,6 +106,9 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let e = eng.clone();
         let st = state.clone();
         ui.on_rebind_hotkey(move |slot| {
+            if !(0..=4).contains(&slot) {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if s.rebinding_slot == Some(slot as u8) {
@@ -938,7 +941,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                             let pct = if tot > 0 {
                                 (dl as f32 / tot as f32).clamp(0.0, 1.0)
                             } else {
-                                0.5
+                                0.0
                             };
                             let _ = tx_p.send(UpdateEvent::Progress {
                                 pct,

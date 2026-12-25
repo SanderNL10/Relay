@@ -3,6 +3,7 @@
 //! the pick loop in main.rs still reads clicks via `GetAsyncKeyState`.
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
+use std::sync::Arc;
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, GdiFlush, GetDC,
@@ -11,13 +12,15 @@ use windows_sys::Win32::Graphics::Gdi::{
     HBITMAP, HDC, HFONT, HGDIOBJ, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+#[cfg(test)]
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetSystemMetrics, LoadCursorW, RegisterClassW,
-    SetCursor, ShowWindow, UpdateLayeredWindow, IDC_CROSS, MA_NOACTIVATE, SM_CXSCREEN,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE,
-    SW_SHOWNOACTIVATE, ULW_ALPHA, WM_MOUSEACTIVATE, WM_SETCURSOR, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    ShowWindow, UpdateLayeredWindow, IDC_CROSS, MA_NOACTIVATE, SM_CXSCREEN, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA,
+    WM_MOUSEACTIVATE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 
 /// Darkness in each screen corner.
@@ -35,16 +38,12 @@ fn wide(s: &str) -> Vec<u16> {
 unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
-        WM_SETCURSOR => {
-            SetCursor(LoadCursorW(null_mut(), IDC_CROSS));
-            1
-        }
         _ => DefWindowProcW(h, m, w, l),
     }
 }
 
 struct FrozenBg {
-    raw: Vec<u32>,
+    raw: Arc<[u32]>,
     dimmed: Vec<u32>,
 }
 
@@ -60,6 +59,14 @@ struct Surface {
     h: i32,
     /// Precomputed corner vignette alpha plane for the non-frozen overlay (same size as the DIB).
     vignette: Option<Vec<u32>>,
+    /// Mode rendered on the previous frame; `None` forces a full-surface background fill.
+    prev_was_frozen: Option<bool>,
+    /// Dirty rects painted in the previous frame, restored from bg before drawing the next frame.
+    prev_dirty_rects: Vec<(i32, i32, i32, i32)>,
+    /// Reusable scratch buffers to avoid per-frame allocations at 40 Hz.
+    title_buf: Vec<u16>,
+    text_rects: Vec<(i32, i32, i32, i32)>,
+    badges: Vec<(i32, i32, usize)>,
 }
 
 impl Surface {
@@ -108,6 +115,11 @@ impl Surface {
                 w,
                 h,
                 vignette: None,
+                prev_was_frozen: None,
+                prev_dirty_rects: Vec::new(),
+                title_buf: Vec::new(),
+                text_rects: Vec::new(),
+                badges: Vec::new(),
             })
         }
     }
@@ -132,8 +144,8 @@ struct Fonts {
 }
 
 impl Fonts {
-    fn new() -> Self {
-        let s = unsafe { GetDpiForSystem() }.max(96) as i32;
+    fn for_dpi(dpi: u32) -> Self {
+        let s = dpi.max(96) as i32;
         let sc = |v: i32| v * s / 96;
         let face = wide("Segoe UI");
         unsafe {
@@ -184,11 +196,10 @@ impl PickOverlay {
         if len == 0 || snap.pixels.len() != len {
             return Self::show();
         }
-        let mut raw = Vec::with_capacity(len);
+        // Share snap.pixels (already alpha=0xFF) via Arc to avoid duplicating raw pixels.
+        let raw = Arc::clone(&snap.pixels);
         let mut dimmed = Vec::with_capacity(len);
-        for &p in &snap.pixels {
-            let opaque = (p & 0x00FF_FFFF) | 0xFF00_0000;
-            raw.push(opaque);
+        for &p in raw.iter() {
             let r = (((p >> 16) & 0xFF) * 145) >> 8;
             let g = (((p >> 8) & 0xFF) * 145) >> 8;
             let b = ((p & 0xFF) * 145) >> 8;
@@ -204,6 +215,7 @@ impl PickOverlay {
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(wndproc),
                 hInstance: hinst,
+                hCursor: LoadCursorW(null_mut(), IDC_CROSS),
                 lpszClassName: class.as_ptr(),
                 ..std::mem::zeroed()
             };
@@ -242,6 +254,7 @@ impl PickOverlay {
                 DestroyWindow(hwnd);
                 return None;
             };
+            let dpi = GetDpiForWindow(hwnd);
             let o = Self {
                 hwnd,
                 x,
@@ -250,7 +263,7 @@ impl PickOverlay {
                 h,
                 frozen,
                 surface: RefCell::new(Some(surface)),
-                fonts: Fonts::new(),
+                fonts: Fonts::for_dpi(dpi),
                 hidden_after_failure: Cell::new(false),
             };
             // First presentation must succeed before the window is shown; a layered window
@@ -356,16 +369,39 @@ fn render_core(
         let s = fonts.dpi;
         let sc = |v: i32| v * s / 96;
         let scf = |v: f32| v * s as f32 / 96.0;
+        let wu = w as usize;
 
-        if let Some(bg) = frozen.filter(|b| b.dimmed.len() == px.len()) {
-            // Frozen screenshot: dimmed outside selection, full brightness inside selection cutout.
-            px.copy_from_slice(&bg.dimmed);
+        let restore_rects = |dst: &mut [u32], src: &[u32], rects: &[(i32, i32, i32, i32)]| {
+            for &(dl, dt, dr, db) in rects {
+                let l = dl.clamp(0, w) as usize;
+                let t = dt.clamp(0, h) as usize;
+                let r = dr.clamp(0, w) as usize;
+                let b = db.clamp(0, h) as usize;
+                if r > l && b > t {
+                    for yy in t..b {
+                        let row = yy * wu;
+                        dst[row + l..row + r].copy_from_slice(&src[row + l..row + r]);
+                    }
+                }
+            }
+        };
+
+        let active_frozen = frozen.filter(|b| b.dimmed.len() == px.len());
+        let is_frozen = active_frozen.is_some();
+        let full_reset = surface.prev_was_frozen != Some(is_frozen);
+
+        if let Some(bg) = active_frozen {
+            if full_reset {
+                px.copy_from_slice(&bg.dimmed);
+            } else {
+                restore_rects(px, &bg.dimmed, &surface.prev_dirty_rects);
+            }
+            // Frozen screenshot: full brightness inside selection cutout.
             if let Some((dl, dt, dr, db)) = drag_rect {
                 let l = (dl - ox).clamp(0, w) as usize;
                 let t = (dt - oy).clamp(0, h) as usize;
                 let r = (dr - ox).clamp(0, w) as usize;
                 let b = (db - oy).clamp(0, h) as usize;
-                let wu = w as usize;
                 if r > l && b > t {
                     for yy in t..b {
                         let row = yy * wu;
@@ -376,6 +412,7 @@ fn render_core(
         } else {
             // Corner vignette: each corner darkens radially; the rest stays clear (alpha 1 keeps it clickable).
             // The alpha plane only depends on the overlay size, so compute it once and reuse it.
+            let mut rebuilt_vig = false;
             if surface.vignette.as_ref().map_or(true, |v| v.len() != px.len()) {
                 let reach = (w.min(h) as f32 * 0.45).max(1.0);
                 let mut vig = vec![0u32; px.len()];
@@ -390,11 +427,18 @@ fn render_core(
                     }
                 }
                 surface.vignette = Some(vig);
+                rebuilt_vig = true;
             }
             if let Some(vig) = surface.vignette.as_ref() {
-                px.copy_from_slice(vig);
+                if full_reset || rebuilt_vig {
+                    px.copy_from_slice(vig);
+                } else {
+                    restore_rects(px, vig, &surface.prev_dirty_rects);
+                }
             }
         }
+        surface.prev_was_frozen = Some(is_frozen);
+        surface.prev_dirty_rects.clear();
 
         let font_title = fonts.title;
         let font_num = fonts.num;
@@ -405,9 +449,10 @@ fn render_core(
         };
 
         // Banner: dark rounded panel with a hairline and a soft shadow, centered on the primary monitor.
-        let tw: Vec<u16> = title.encode_utf16().collect();
+        surface.title_buf.clear();
+        surface.title_buf.extend(title.encode_utf16());
         let old_font = SelectObject(mem, font_title);
-        let ts = measure(mem, &tw);
+        let ts = measure(mem, &surface.title_buf);
         let (pad_x, pad_y) = (sc(22), sc(12));
         let bw = ts.cx + pad_x * 2;
         let bh = ts.cy + pad_y * 2;
@@ -416,6 +461,13 @@ fn render_core(
         let rad = (bh as f32 / 2.0).min(scf(14.0));
         let rect = (bl as f32, bt as f32, (bl + bw) as f32, (bt + bh) as f32);
         let shadow = scf(18.0);
+        let sh_l = (rect.0 - shadow).floor() as i32 - 1;
+        let sh_t = (rect.1 - shadow).floor() as i32 - 1;
+        let sh_r = (rect.2 + shadow).ceil() as i32 + 1;
+        let sh_b = (rect.3 + shadow * 1.5).ceil() as i32 + 1;
+        surface
+            .prev_dirty_rects
+            .push((sh_l.min(bl - 2), sh_t.min(bt - 2), sh_r.max(bl + bw + 2), sh_b.max(bt + bh + 2)));
         shade(
             px,
             w,
@@ -448,7 +500,7 @@ fn render_core(
 
         // GDI text writes alpha 0 over these opaque panels; remember the text boxes (with a
         // small margin for antialiasing) so the repair pass only touches pixels text drew on.
-        let mut text_rects: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(spots.len() + 1);
+        surface.text_rects.clear();
 
         SetBkMode(mem, TRANSPARENT as i32);
         SetTextColor(mem, INK_TEXT);
@@ -459,11 +511,11 @@ fn render_core(
             mem,
             title_x,
             title_y,
-            tw.as_ptr(),
-            tw.len() as i32,
+            surface.title_buf.as_ptr(),
+            surface.title_buf.len() as i32,
         );
-        if !tw.is_empty() && ts.cx > 0 && ts.cy > 0 {
-            text_rects.push((
+        if !surface.title_buf.is_empty() && ts.cx > 0 && ts.cy > 0 {
+            surface.text_rects.push((
                 title_x - 2,
                 title_y - 2,
                 title_x + ts.cx + 2,
@@ -475,9 +527,10 @@ fn render_core(
         if let Some((dl, dt, dr, db)) = drag_rect {
             let (l, t, r, b) = (dl - ox, dt - oy, dr - ox, db - oy);
             if r > l + 1 && b > t + 1 {
+                surface.prev_dirty_rects.push((l - 3, t - 3, r + 3, b + 3));
                 let drect = (l as f32, t as f32, r as f32, b as f32);
                 let bw_px = scf(2.0);
-                let (border_rgb, fill_a) = if frozen.is_some() {
+                let (border_rgb, fill_a) = if is_frozen {
                     (0xFF_FF_FF, 0.0)
                 } else {
                     (ACCENT, 0.12)
@@ -494,7 +547,7 @@ fn render_core(
                         let d = sd_round_rect(x, y, drect, scf(3.0));
                         let fill = cover(d) * fill_a;
                         let border = cover(d.abs() - bw_px / 2.0);
-                        let shadow_line = if frozen.is_some() {
+                        let shadow_line = if is_frozen {
                             cover((d - bw_px).abs() - 0.75) * 0.55
                         } else {
                             0.0
@@ -508,7 +561,7 @@ fn render_core(
         // Spot markers. The newest spot carries the accent.
         let (halo, ring_r, ring_w, dot_r, badge_r) =
             (scf(30.0), scf(14.0), scf(2.0), scf(2.5), scf(11.0));
-        let mut badges = Vec::with_capacity(spots.len());
+        surface.badges.clear();
         for (i, &(sx, sy)) in spots.iter().enumerate() {
             let (mx, my) = ((sx - ox) as f32 + 0.5, (sy - oy) as f32 + 0.5);
             let tint = if i + 1 == spots.len() {
@@ -517,6 +570,9 @@ fn render_core(
                 0xFFFFFF
             };
             let r = halo as i32 + 2;
+            surface
+                .prev_dirty_rects
+                .push((mx as i32 - r, my as i32 - r, mx as i32 + r, my as i32 + r));
             shade(
                 px,
                 w,
@@ -539,6 +595,9 @@ fn render_core(
                 my - ring_r * 0.95 - badge_r * 0.6,
             );
             let br = badge_r as i32 + 2;
+            surface
+                .prev_dirty_rects
+                .push((bx as i32 - br, by as i32 - br, bx as i32 + br, by as i32 + br));
             shade(
                 px,
                 w,
@@ -552,24 +611,26 @@ fn render_core(
                     [(PANEL, cover(d)), (tint, cover(d.abs() - 0.5) * 0.5)]
                 },
             );
-            badges.push((bx as i32, by as i32, i + 1));
+            surface.badges.push((bx as i32, by as i32, i + 1));
         }
         SelectObject(mem, font_num);
         SetTextColor(mem, INK_TEXT);
-        for (bx, by, n) in badges {
+        for &(bx, by, n) in &surface.badges {
             let n: Vec<u16> = n.to_string().encode_utf16().collect();
             let ns = measure(mem, &n);
             let nx = bx - ns.cx / 2;
             let ny = by - ns.cy / 2;
             TextOutW(mem, nx, ny, n.as_ptr(), n.len() as i32);
             if ns.cx > 0 && ns.cy > 0 {
-                text_rects.push((nx - 2, ny - 2, nx + ns.cx + 2, ny + ns.cy + 2));
+                surface
+                    .text_rects
+                    .push((nx - 2, ny - 2, nx + ns.cx + 2, ny + ns.cy + 2));
             }
         }
 
         GdiFlush();
         // GDI leaves alpha at 0 on the text it drew (always over opaque panels): make it opaque.
-        for &(l, t, r, b) in &text_rects {
+        for &(l, t, r, b) in &surface.text_rects {
             let (l, t) = (l.max(0), t.max(0));
             let (r, b) = (r.min(w), b.min(h));
             if r <= l || b <= t {
@@ -609,7 +670,7 @@ fn render(
     let Some(mut surface) = Surface::new(w, h) else {
         return;
     };
-    let fonts = Fonts::new();
+    let fonts = Fonts::for_dpi(unsafe { GetDpiForSystem() });
     let mut once = Some(present);
     let mut call_once = |s: HDC, m: HDC| {
         if let Some(f) = once.take() {
@@ -766,7 +827,7 @@ mod tests {
     #[test]
     fn frozen_overlay_renders_opaque_with_bright_cutout() {
         let (w, h) = (320, 200);
-        let raw = vec![0xFF_C8_C8_C8u32; (w * h) as usize];
+        let raw: std::sync::Arc<[u32]> = vec![0xFF_C8_C8_C8u32; (w * h) as usize].into();
         let dimmed = vec![0xFF_70_70_70u32; (w * h) as usize];
         let bg = super::FrozenBg { raw, dimmed };
         let mut inside_px = 0u32;
@@ -797,5 +858,58 @@ mod tests {
         assert_eq!(inside_px >> 24, 0xFF);
         assert_eq!(outside_px >> 24, 0xFF);
         assert!((inside_px & 0xFF) > (outside_px & 0xFF), "cutout should be brighter than dimmed bg");
+    }
+
+    #[test]
+    fn dirty_rect_restore_clears_previous_drag_rect() {
+        let (w, h) = (320, 200);
+        let raw: std::sync::Arc<[u32]> = vec![0xFF_C8_C8_C8u32; (w * h) as usize].into();
+        let dimmed = vec![0xFF_70_70_70u32; (w * h) as usize];
+        let bg = super::FrozenBg { raw, dimmed };
+        let mut surface = super::Surface::new(w, h).expect("surface");
+        let fonts = super::Fonts::for_dpi(96);
+
+        let mut old_px = 0u32;
+        let mut new_px = 0u32;
+        let mut noop = |_, _| {};
+        // Frame 1: cutout on left
+        super::render_core(
+            &mut surface,
+            &fonts,
+            0,
+            0,
+            "Capture",
+            &[],
+            Some((20, 90, 90, 150)),
+            Some(&bg),
+            &mut noop,
+        );
+        // Frame 2: cutout moved to right; old rect must restore to dimmed bg
+        let mut read_px = |_, mem| unsafe {
+            use windows_sys::Win32::Graphics::Gdi::*;
+            let bmp = GetCurrentObject(mem, OBJ_BITMAP as u32);
+            let mut ds: DIBSECTION = std::mem::zeroed();
+            GetObjectW(
+                bmp,
+                std::mem::size_of::<DIBSECTION>() as i32,
+                &mut ds as *mut _ as _,
+            );
+            let px = std::slice::from_raw_parts(ds.dsBm.bmBits as *const u32, (w * h) as usize);
+            old_px = px[(120 * w + 55) as usize];
+            new_px = px[(120 * w + 240) as usize];
+        };
+        super::render_core(
+            &mut surface,
+            &fonts,
+            0,
+            0,
+            "Capture",
+            &[],
+            Some((200, 90, 280, 150)),
+            Some(&bg),
+            &mut read_px,
+        );
+        assert_eq!(old_px, 0xFF_70_70_70, "old drag rect must restore to dimmed bg");
+        assert_eq!(new_px, 0xFF_C8_C8_C8, "new drag rect must show raw bg");
     }
 }

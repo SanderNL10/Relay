@@ -128,7 +128,7 @@ export component SettingsTab inherits VerticalLayout {
                         padding-right: 14px;
                         spacing: 10px;
                         alignment: space-between;
-                        Text { text: Tr.settings-app-language; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                        Text { text: Tr.settings-app-language; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; overflow: elide; }
                         lang-box := Rectangle {
                             width: 280px;
                             height: 28px;
@@ -160,7 +160,6 @@ export component SettingsTab inherits VerticalLayout {
                                     Text {
                                         horizontal-stretch: 1;
                                         text: root.current-lang-name;
-                                        font-family: Tr.font-family;
                                         font-size: Tr.fs-13;
                                         font-weight: Tr.weight-ui;
                                         color: Mac.label;
@@ -501,10 +500,17 @@ export component SettingsTab inherits VerticalLayout {
         }
 
         // Unified searchable Language dropdown overlay (search bar + flag list)
-        if root.lang-menu-open && root.settings-subtab == 0 : Rectangle {
+        if root.lang-menu-open && root.settings-subtab == 0 : lang-fs := FocusScope {
             width: 100%;
             height: 100%;
-            background: transparent;
+            key-pressed(ev) => {
+                if ev.text == Key.Escape {
+                    root.lang-menu-open = false;
+                    root.lang-search-text = "";
+                    return accept;
+                }
+                return reject;
+            }
 
             TouchArea {
                 clicked => {
@@ -526,7 +532,9 @@ export component SettingsTab inherits VerticalLayout {
                 drop-shadow-color: #00000090;
                 clip: true;
 
-                TouchArea {}
+                TouchArea {
+                    clicked => { lang-fs.focus(); }
+                }
 
                 VerticalLayout {
                     // Search bar header (replaces closed dropdown trigger in place)
@@ -604,7 +612,6 @@ export component SettingsTab inherits VerticalLayout {
                                 }
                                 Text {
                                     text: "×";
-                                    font-family: "Segoe UI";
                                     font-size: 13px;
                                     color: lclr-ta.has-hover ? #FFFFFF : Mac.label-sec;
                                     horizontal-alignment: center;
@@ -700,7 +707,6 @@ export component SettingsTab inherits VerticalLayout {
                                         if lang.english-name != lang.name : Text {
                                             horizontal-stretch: 1;
                                             text: lang.english-name;
-                                            font-family: "Segoe UI";
                                             font-size: 12px;
                                             font-weight: 400;
                                             color: Mac.label-ter;
@@ -711,7 +717,6 @@ export component SettingsTab inherits VerticalLayout {
 
                                     if lang.active : Text {
                                         text: "✓";
-                                        font-family: "Segoe UI";
                                         font-size: 13px;
                                         font-weight: 700;
                                         color: #FFFFFF;
@@ -726,10 +731,17 @@ export component SettingsTab inherits VerticalLayout {
         }
 
         // Target window dropdown overlay, anchored to the Target window button.
-        if root.win-menu-open && root.settings-subtab == 0 : Rectangle {
+        if root.win-menu-open && root.settings-subtab == 0 : FocusScope {
             width: 100%;
             height: 100%;
-            background: transparent;
+            init => { self.focus(); }
+            key-pressed(ev) => {
+                if ev.text == Key.Escape {
+                    root.win-menu-open = false;
+                    return accept;
+                }
+                return reject;
+            }
 
             TouchArea {
                 clicked => { root.win-menu-open = false; }
@@ -772,6 +784,7 @@ export component SettingsTab inherits VerticalLayout {
                                     font-weight: !root.target-window-set ? 700 : 500;
                                     color: !root.target-window-set ? #FFFFFF : Mac.label-sec;
                                     vertical-alignment: center;
+                                    overflow: elide;
                                 }
                             }
                         }

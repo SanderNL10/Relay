@@ -1,5 +1,7 @@
 use std::ptr;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Mutex;
+use std::thread::JoinHandle;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
@@ -10,8 +12,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetCursorPos, GetMessageW, GetWindowLongPtrW, LoadIconW, PostMessageW,
     PostQuitMessage, RegisterClassW, SetForegroundWindow, SetWindowLongPtrW, TrackPopupMenu,
     TranslateMessage, GWLP_USERDATA, HWND_MESSAGE, IDI_APPLICATION, MF_STRING, MSG,
-    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_CLOSE, WM_DESTROY, WM_LBUTTONDBLCLK,
-    WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
+    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_CANCELMODE, WM_CLOSE, WM_DESTROY,
+    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
 };
 
 const WM_TRAY: u32 = WM_APP + 7;
@@ -31,6 +33,7 @@ pub enum TrayEvent {
 
 pub struct TrayHandle {
     hwnd: isize,
+    thread: Mutex<Option<JoinHandle<()>>>,
     pub rx: Receiver<TrayEvent>,
 }
 
@@ -43,7 +46,7 @@ impl TrayHandle {
         let (tx, rx) = mpsc::channel();
         let (hwnd_tx, hwnd_rx) = mpsc::channel();
 
-        let _ = std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .stack_size(64 * 1024)
             .spawn(move || unsafe {
                 let hinst = GetModuleHandleW(ptr::null());
@@ -113,23 +116,27 @@ impl TrayHandle {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
-
-                Shell_NotifyIconW(NIM_DELETE, &nid);
-                let p = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Sender<TrayEvent>;
-                if !p.is_null() {
-                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-                    drop(Box::from_raw(p));
-                }
-            });
+            })
+            .ok();
 
         let hwnd = hwnd_rx.recv().unwrap_or(0);
-        Self { hwnd, rx }
+        Self {
+            hwnd,
+            thread: Mutex::new(handle),
+            rx,
+        }
     }
 
     pub fn shutdown(&self) {
         if self.hwnd != 0 {
             unsafe {
+                PostMessageW(self.hwnd as HWND, WM_CANCELMODE, 0, 0);
                 PostMessageW(self.hwnd as HWND, WM_CLOSE, 0, 0);
+            }
+        }
+        if let Ok(mut guard) = self.thread.lock() {
+            if let Some(h) = guard.take() {
+                let _ = h.join();
             }
         }
     }
@@ -201,6 +208,16 @@ unsafe extern "system" fn tray_proc(
             0
         }
         WM_DESTROY => {
+            let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
+            nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+            nid.hWnd = hwnd;
+            nid.uID = TRAY_UID;
+            Shell_NotifyIconW(NIM_DELETE, &nid);
+            let p = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Sender<TrayEvent>;
+            if !p.is_null() {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                drop(Box::from_raw(p));
+            }
             PostQuitMessage(0);
             0
         }

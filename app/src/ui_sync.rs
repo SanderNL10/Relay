@@ -584,7 +584,13 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         );
     }
 
-    sync_live(ui, eng, st);
+    let (bench_running, bench_rem) = eng
+        .bench
+        .lock()
+        .map(|b| (b.running, if b.running { b.live_remaining_sec() } else { 0.0 }))
+        .unwrap_or((false, 0.0));
+    invalidate_live_cache();
+    sync_live(ui, eng, st, bench_running, bench_rem);
 }
 
 pub(crate) fn sync_update_ui(ui: &MainWindow, st: &UiState) {
@@ -629,12 +635,31 @@ pub(crate) fn sync_update_ui(ui: &MainWindow, st: &UiState) {
         i18n::tf("update_heading_current", &[&notes.version])
     };
     ui.set_changelog_heading(heading.into());
-    ui.set_whats_new_version(notes.version.into());
-    let list = if ui.get_changelog_detail_mode() == 1 {
+    ui.set_whats_new_version(notes.version.clone().into());
+    let detail_mode = ui.get_changelog_detail_mode();
+    let notes_version = notes.version;
+    let list = if detail_mode == 1 {
         notes.advanced
     } else {
         notes.simple
     };
+    let list_len = list.len();
+    thread_local! {
+        static LAST_CHANGELOG: RefCell<Option<(String, i32, usize)>> = const { RefCell::new(None) };
+    }
+    let needs_rebuild = LAST_CHANGELOG.with(|cell| {
+        let key = (notes_version.clone(), detail_mode, list_len);
+        let mut guard = cell.borrow_mut();
+        if guard.as_ref() == Some(&key) {
+            false
+        } else {
+            *guard = Some(key);
+            true
+        }
+    });
+    if !needs_rebuild {
+        return;
+    }
     let mut current_sec = 2i32;
     let items: Vec<ChangelogItem> = updater::grouped_rows(&list)
         .into_iter()
@@ -729,6 +754,7 @@ pub(crate) fn start_pick(u: &MainWindow, e: &Engine, s: &mut UiState, mode: Pick
     e.stop_all();
     // Every picker also cancels key capture/rebind so typed keys cannot edit macro steps.
     crate::callbacks_macro::cancel_capture(s, e);
+    s.capture_gen = s.capture_gen.wrapping_add(1);
     s.pick_mode = mode;
     s.pick_armed = false;
     s.pick_r_armed = false;
@@ -812,6 +838,7 @@ impl PickCleanup {
 }
 
 pub(crate) fn take_pick_cleanup(s: &mut UiState) -> PickCleanup {
+    s.capture_gen = s.capture_gen.wrapping_add(1);
     s.pick_mode = PickMode::None;
     s.pick_armed = false;
     s.pick_r_armed = false;
@@ -849,8 +876,60 @@ pub(crate) fn end_pick(u: &MainWindow, s: &mut UiState) {
     }
 }
 
-pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
+#[derive(Clone, PartialEq)]
+struct LiveCache {
+    state: u8,
+    click_count: u64,
+    actual_cps_tenths: i64,
+    countdown_sec: u32,
+    countdown_is_macro: bool,
+    current_macro_step: i32,
+    macro_steps_len: usize,
+    color_hits: u64,
+    bench_running: bool,
+    bench_tenths: i64,
+    clicker_eff_bits: u64,
+    clicker_button: u8,
+    clicker_target_mode: u8,
+    clicker_fixed_x: i32,
+    clicker_fixed_y: i32,
+    multi_len: usize,
+    hk_click_bind: (u32, u32),
+    hk_play_bind: (u32, u32),
+    hk_rec_bind: (u32, u32),
+    click_block: Option<String>,
+    hud_present: bool,
+    hud_show_clicks: bool,
+    hud_show_cps: bool,
+}
+
+thread_local! {
+    static LIVE_CACHE: RefCell<Option<LiveCache>> = const { RefCell::new(None) };
+}
+
+fn invalidate_live_cache() {
+    LIVE_CACHE.with(|c| {
+        *c.borrow_mut() = None;
+    });
+}
+
+pub(crate) fn sync_live(
+    ui: &MainWindow,
+    eng: &Engine,
+    st: &UiState,
+    bench_running: bool,
+    bench_rem: f32,
+) {
     let live = eng.live_stats();
+    let prev = st.last_live_state.replace(live.state);
+    if prev != live.state {
+        match (prev, live.state) {
+            (_, STATE_IDLE) => sfx::play(sfx::Sound::Stop),
+            (STATE_IDLE, _) => sfx::play(sfx::Sound::Start),
+            _ => {}
+        }
+    }
+
     // Copy only the fields this 25 ms tick needs instead of cloning all of
     // AppConfig (which holds several Strings and Vecs) on every tick.
     let (
@@ -883,21 +962,59 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
             hud,
         )
     };
-    let prev = st.last_live_state.replace(live.state);
-    if prev != live.state {
-        match (prev, live.state) {
-            (_, STATE_IDLE) => sfx::play(sfx::Sound::Stop),
-            (STATE_IDLE, _) => sfx::play(sfx::Sound::Start),
-            _ => {}
+
+    let color_hits = eng.color_hits.load(Ordering::Relaxed);
+    let macro_steps_len = if matches!(live.state, STATE_RECORDING | STATE_PLAYING) {
+        eng.macro_doc.lock().map(|d| d.steps.len()).unwrap_or(0)
+    } else {
+        0
+    };
+    let next_cache = LiveCache {
+        state: live.state,
+        click_count: live.click_count,
+        actual_cps_tenths: (live.actual_cps * 10.0).round() as i64,
+        countdown_sec: live.countdown_sec,
+        countdown_is_macro: live.countdown_is_macro,
+        current_macro_step: live.current_macro_step,
+        macro_steps_len,
+        color_hits,
+        bench_running,
+        bench_tenths: if bench_running {
+            (bench_rem * 10.0).round() as i64
+        } else {
+            0
+        },
+        clicker_eff_bits: clicker_eff.to_bits(),
+        clicker_button,
+        clicker_target_mode,
+        clicker_fixed_x,
+        clicker_fixed_y,
+        multi_len,
+        hk_click_bind: (hk_click_bind.vk, hk_click_bind.modifiers),
+        hk_play_bind: (hk_play_bind.vk, hk_play_bind.modifiers),
+        hk_rec_bind: (hk_rec_bind.vk, hk_rec_bind.modifiers),
+        click_block: click_block.clone(),
+        hud_present: hud_cfg.is_some(),
+        hud_show_clicks: hud_cfg.map_or(false, |h| h.show_clicks),
+        hud_show_cps: hud_cfg.map_or(false, |h| h.show_cps),
+    };
+    let unchanged = LIVE_CACHE.with(|c| {
+        let mut guard = c.borrow_mut();
+        if guard.as_ref() == Some(&next_cache) {
+            true
+        } else {
+            *guard = Some(next_cache);
+            false
         }
+    });
+    if unchanged {
+        return;
     }
 
-    if let Ok(bench) = eng.bench.lock() {
-        if bench.running {
-            let rem = format!("{:.1}", bench.live_remaining_sec());
-            ui.set_bench_btn_label(format!("{rem}s...").into());
-            ui.set_bench_status_text(i18n::tf("clicker_bench_testing", &[&rem]).into());
-        }
+    if bench_running {
+        let rem = format!("{:.1}", bench_rem);
+        ui.set_bench_btn_label(format!("{rem}s...").into());
+        ui.set_bench_status_text(i18n::tf("clicker_bench_testing", &[&rem]).into());
     }
 
     let click_countdown = live.state == STATE_COUNTDOWN && !live.countdown_is_macro;
@@ -915,29 +1032,25 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     let watching = live.state == STATE_WATCHING;
     ui.set_is_watching(watching);
     if watching {
-        let hits = eng.color_hits.load(Ordering::Relaxed);
-        let unit = if hits == 1 {
+        let unit = if color_hits == 1 {
             i18n::t("common_match_one")
         } else {
             i18n::t("common_match_many")
         };
         ui.set_color_footer_sub(
-            i18n::tf("trigger_footer_watching", &[&hits.to_string(), unit]).into(),
+            i18n::tf("trigger_footer_watching", &[&color_hits.to_string(), unit]).into(),
+        );
+    } else if color_hits > 0 {
+        let unit = if color_hits == 1 {
+            i18n::t("common_match_one")
+        } else {
+            i18n::t("common_match_many")
+        };
+        ui.set_color_footer_sub(
+            i18n::tf("trigger_footer_stopped", &[&color_hits.to_string(), unit]).into(),
         );
     } else {
-        let hits = eng.color_hits.load(Ordering::Relaxed);
-        if hits > 0 {
-            let unit = if hits == 1 {
-                i18n::t("common_match_one")
-            } else {
-                i18n::t("common_match_many")
-            };
-            ui.set_color_footer_sub(
-                i18n::tf("trigger_footer_stopped", &[&hits.to_string(), unit]).into(),
-            );
-        } else {
-            ui.set_color_footer_sub(i18n::t("trigger_footer_ready").into());
-        }
+        ui.set_color_footer_sub(i18n::t("trigger_footer_ready").into());
     }
 
     let top_stats = if click_countdown {
@@ -971,7 +1084,6 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
         "clicker_footer_details",
         &[btn_name, &format_cps_value(clicker_eff), &tgt_name],
     );
-    let hk_clicker = format_hotkey(hk_click_bind.vk, hk_click_bind.modifiers);
     let click_sub = if live.state == STATE_COUNTDOWN && live.countdown_is_macro {
         i18n::tf(
             "clicker_footer_macro_countdown",
@@ -979,10 +1091,13 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
         )
     } else {
         match live.state {
-            STATE_COUNTDOWN => i18n::tf(
-                "clicker_footer_countdown_sub",
-                &[&live.countdown_sec.to_string(), &hk_clicker],
-            ),
+            STATE_COUNTDOWN => {
+                let hk_clicker = format_hotkey(hk_click_bind.vk, hk_click_bind.modifiers);
+                i18n::tf(
+                    "clicker_footer_countdown_sub",
+                    &[&live.countdown_sec.to_string(), &hk_clicker],
+                )
+            }
             STATE_CLICKING | STATE_BURST => i18n::tf("clicker_footer_clicking", &[&details]),
             STATE_PLAYING => i18n::t("clicker_status_macro_playing").to_string(),
             STATE_RECORDING => i18n::t("clicker_status_macro_recording").to_string(),
@@ -1019,40 +1134,33 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
     );
 
     // Macro footer: live playback/recording status. Base text comes from sync_all.
-    let hk_play = format_hotkey(hk_play_bind.vk, hk_play_bind.modifiers);
-    let hk_record = format_hotkey(hk_rec_bind.vk, hk_rec_bind.modifiers);
     if macro_counting {
+        let hk_play = format_hotkey(hk_play_bind.vk, hk_play_bind.modifiers);
         ui.set_macro_footer_top(
             i18n::tf("clicker_footer_countdown", &[&live.countdown_sec.to_string()]).into(),
         );
         ui.set_macro_footer_sub(i18n::tf("macro_footer_countdown_sub", &[&hk_play]).into());
     } else if rec {
-        let n = eng.macro_doc.lock().map(|d| d.steps.len()).unwrap_or(0);
-        let unit = if n == 1 {
+        let hk_record = format_hotkey(hk_rec_bind.vk, hk_rec_bind.modifiers);
+        let unit = if macro_steps_len == 1 {
             i18n::t("common_step_one")
         } else {
             i18n::t("common_step_many")
         };
         ui.set_macro_footer_top(
-            i18n::tf("macro_footer_recording", &[&n.to_string(), unit]).into(),
+            i18n::tf(
+                "macro_footer_recording",
+                &[&macro_steps_len.to_string(), unit],
+            )
+            .into(),
         );
         ui.set_macro_footer_sub(i18n::tf("macro_footer_recording_sub", &[&hk_record]).into());
     } else if live.state == STATE_PLAYING {
-        let (total, current) = eng
-            .macro_doc
-            .lock()
-            .map(|d| {
-                let total = d.steps.len().max(1);
-                let cur = ((live.current_macro_step + 1).max(1) as usize).min(total);
-                (total, cur)
-            })
-            .unwrap_or((1, 1));
+        let hk_play = format_hotkey(hk_play_bind.vk, hk_play_bind.modifiers);
+        let total = macro_steps_len.max(1);
+        let cur = ((live.current_macro_step + 1).max(1) as usize).min(total);
         ui.set_macro_footer_top(
-            i18n::tf(
-                "macro_footer_playing",
-                &[&current.to_string(), &total.to_string()],
-            )
-            .into(),
+            i18n::tf("macro_footer_playing", &[&cur.to_string(), &total.to_string()]).into(),
         );
         ui.set_macro_footer_sub(i18n::tf("macro_footer_playing_sub", &[&hk_play]).into());
     }
@@ -1068,17 +1176,18 @@ pub(crate) fn sync_live(ui: &MainWindow, eng: &Engine, st: &UiState) {
         let metrics = if live.state == STATE_COUNTDOWN {
             i18n::tf("clicker_footer_countdown", &[&live.countdown_sec.to_string()])
         } else if live.state == STATE_RECORDING {
-            let n = eng.macro_doc.lock().map(|d| d.steps.len()).unwrap_or(0);
-            let unit = if n == 1 {
+            let unit = if macro_steps_len == 1 {
                 i18n::t("common_step_one")
             } else {
                 i18n::t("common_step_many")
             };
-            i18n::tf("hud_recording", &[&n.to_string(), unit])
+            i18n::tf("hud_recording", &[&macro_steps_len.to_string(), unit])
         } else if live.state == STATE_PLAYING {
-            let total = eng.macro_doc.lock().map(|d| d.steps.len()).unwrap_or(0);
             let cur = (live.current_macro_step + 1).max(1);
-            i18n::tf("hud_playing", &[&cur.to_string(), &total.to_string()])
+            i18n::tf(
+                "hud_playing",
+                &[&cur.to_string(), &macro_steps_len.to_string()],
+            )
         } else {
             match (hud_cfg.show_clicks, hud_cfg.show_cps) {
                 (true, true) => i18n::tf(

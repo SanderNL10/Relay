@@ -1,4 +1,22 @@
+use crate::engine::lock_or_recover;
 use crate::*;
+
+/// Clamps macro gap preset values to the valid 0..=60_000 ms range.
+fn clamp_gap_preset_ms(ms: i32) -> u32 {
+    ms.clamp(0, 60_000) as u32
+}
+
+/// Validates and toggles step selection, rejecting negative and out-of-bounds indices.
+fn resolve_select_step(current: Option<usize>, idx: i32, len: usize) -> Option<Option<usize>> {
+    if idx < 0 {
+        return None;
+    }
+    let i = idx as usize;
+    if i >= len {
+        return None;
+    }
+    Some(if current == Some(i) { None } else { Some(i) })
+}
 
 /// Cancels any active key-capture or rebind mode and re-enables global hotkeys.
 pub(crate) fn cancel_capture(s: &mut UiState, e: &Engine) {
@@ -17,7 +35,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let st = state.clone();
         ui.on_set_macro_timing(move |gap, hold, lg, fl, spd, lc, ds| {
             {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 if let Ok(v) = gap.trim().parse::<u32>() {
                     d.playback.default_step_delay_ms = v.min(60_000);
                 }
@@ -55,8 +73,8 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         ui.on_set_macro_gap_preset(move |ms| {
             sfx::play(sfx::Sound::Tap);
             {
-                let mut d = e.macro_doc.lock().unwrap();
-                d.playback.default_step_delay_ms = ms.max(0) as u32;
+                let mut d = lock_or_recover(&e.macro_doc);
+                d.playback.default_step_delay_ms = clamp_gap_preset_ms(ms);
 
             }
             if let Some(u) = uw.upgrade() {
@@ -71,7 +89,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         ui.on_set_macro_rep_mode(move |v| {
             sfx::play(sfx::Sound::Tap);
             {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 d.playback.repeat_mode = v.clamp(0, 2) as u8;
 
             }
@@ -87,7 +105,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         ui.on_toggle_macro_humanize(move || {
             sfx::play(sfx::Sound::Tap);
             {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 d.playback.humanize = !d.playback.humanize;
 
             }
@@ -136,9 +154,12 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_add_macro_wait(move || {
+            if e.state.load(Ordering::Relaxed) == STATE_RECORDING {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             let idx = {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 d.steps.push(MacroStep {
                     step_type: 0,
                     enabled: true,
@@ -159,9 +180,12 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_add_macro_text(move || {
+            if e.state.load(Ordering::Relaxed) == STATE_RECORDING {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             let idx = {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 d.steps.push(MacroStep {
                     step_type: 3,
                     enabled: true,
@@ -184,8 +208,11 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_clear_macro(move || {
+            if e.state.load(Ordering::Relaxed) == STATE_RECORDING {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
-            let count = e.macro_doc.lock().unwrap().steps.len();
+            let count = lock_or_recover(&e.macro_doc).steps.len();
             if count == 0 {
                 return;
             }
@@ -223,7 +250,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             }
             e.stop_all_and_wait(Duration::from_millis(250));
             {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 d.steps.clear();
                 d.name = "Untitled".into();
 
@@ -247,9 +274,12 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_step_enabled(move |idx| {
+            if idx < 0 {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 if let Some(s) = d.steps.get_mut(idx as usize) {
                     s.enabled = !s.enabled;
                 }
@@ -265,14 +295,13 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_select_step(move |idx| {
-            sfx::play(sfx::Sound::Tap);
+            let len = lock_or_recover(&e.macro_doc).steps.len();
             let mut s = st.borrow_mut();
-            let i = idx as usize;
-            s.selected_step = if s.selected_step == Some(i) {
-                None
-            } else {
-                Some(i)
+            let Some(next) = resolve_select_step(s.selected_step, idx, len) else {
+                return;
             };
+            sfx::play(sfx::Sound::Tap);
+            s.selected_step = next;
             s.rebind_step_key = false;
             e.suppress_hotkeys
                 .store(s.is_capturing_any_key(), Ordering::Relaxed);
@@ -286,10 +315,13 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_move_step_up(move |idx| {
+            if idx < 0 || e.state.load(Ordering::Relaxed) == STATE_RECORDING {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             let i = idx as usize;
             if i > 0 {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 if i < d.steps.len() {
                     d.steps.swap(i, i - 1);
 
@@ -311,10 +343,13 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_move_step_down(move |idx| {
+            if idx < 0 || e.state.load(Ordering::Relaxed) == STATE_RECORDING {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             let i = idx as usize;
             {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 if i.checked_add(1).is_some_and(|next| next < d.steps.len()) {
                     let next = i + 1;
                     d.steps.swap(i, next);
@@ -337,11 +372,14 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_duplicate_selected_step(move || {
+            if e.state.load(Ordering::Relaxed) == STATE_RECORDING {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             let new_idx = {
                 let mut s = st.borrow_mut();
                 if let Some(idx) = s.selected_step {
-                    let mut d = e.macro_doc.lock().unwrap();
+                    let mut d = lock_or_recover(&e.macro_doc);
                     if idx < d.steps.len() {
                         let cloned = d.steps[idx].clone();
                         d.steps.insert(idx + 1, cloned);
@@ -373,7 +411,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         ui.on_set_step_hold_preset(move |ms| {
             sfx::play(sfx::Sound::Tap);
             if let Some(idx) = st.borrow().selected_step {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 if let Some(step) = d.steps.get_mut(idx) {
                     step.hold_ms = (ms.max(0) as u32).min(60_000);
                 }
@@ -391,7 +429,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         ui.on_set_step_after_preset(move |ms| {
             sfx::play(sfx::Sound::Tap);
             if let Some(idx) = st.borrow().selected_step {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 if let Some(step) = d.steps.get_mut(idx) {
                     step.delay_after_ms = ms.clamp(0, 60_000);
                 }
@@ -407,10 +445,13 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_delete_step(move |idx| {
+            if idx < 0 || e.state.load(Ordering::Relaxed) == STATE_RECORDING {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             let i = idx as usize;
             let removed = {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 let ok = i < d.steps.len();
                 if ok {
                     d.steps.remove(i);
@@ -475,7 +516,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         ui.on_cycle_step_btn(move || {
             sfx::play(sfx::Sound::Tap);
             if let Some(idx) = st.borrow().selected_step {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 if let Some(step) = d.steps.get_mut(idx) {
                     step.button = (step.button + 1) % 3;
                 }
@@ -496,7 +537,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             let st = st.clone();
             ui.on_rename_step(move |name| {
                 if let Some(idx) = st.borrow().selected_step {
-                    let mut d = e.macro_doc.lock().unwrap();
+                    let mut d = lock_or_recover(&e.macro_doc);
                     if let Some(step) = d.steps.get_mut(idx) {
                         step.name = name.trim().chars().take(40).collect();
                     }
@@ -509,7 +550,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         }
         ui.on_apply_inspector(move |delay, x, y, txt, hold, after, rep, max_delay| {
             if let Some(idx) = st.borrow().selected_step {
-                let mut d = e.macro_doc.lock().unwrap();
+                let mut d = lock_or_recover(&e.macro_doc);
                 if let Some(step) = d.steps.get_mut(idx) {
                     if let Ok(v) = delay.trim().parse::<u32>() {
                         step.delay_ms = v.clamp(1, 60_000);
@@ -599,15 +640,21 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             }
             let cur = e.state.load(Ordering::Relaxed);
             if cur == STATE_IDLE {
-                let has_enabled = e.macro_doc.lock().unwrap().steps.iter().any(|s| s.enabled);
+                let has_enabled = lock_or_recover(&e.macro_doc)
+                    .steps
+                    .iter()
+                    .any(|s| s.enabled);
                 if !has_enabled {
                     if let Some(u) = uw.upgrade() {
                         show_toast(&u, &mut st.borrow_mut(), i18n::t("macro_toast_need_step"));
                     }
                     return;
                 }
+            }
+            let started = e.toggle_macro_play_with_delay(2);
+            if started {
                 let hk = {
-                    let c = e.config.lock().unwrap();
+                    let c = lock_or_recover(&e.config);
                     format_hotkey(c.hotkeys.macro_play.vk, c.hotkeys.macro_play.modifiers)
                 };
                 if let Some(u) = uw.upgrade() {
@@ -618,8 +665,30 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                     );
                 }
             }
-            e.toggle_macro_play_with_delay(2);
         });
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gap_preset_clamps_both_bounds() {
+        assert_eq!(clamp_gap_preset_ms(-5), 0);
+        assert_eq!(clamp_gap_preset_ms(0), 0);
+        assert_eq!(clamp_gap_preset_ms(120), 120);
+        assert_eq!(clamp_gap_preset_ms(999_999), 60_000);
+    }
+
+    #[test]
+    fn select_step_rejects_negative_and_oob_indices() {
+        assert_eq!(resolve_select_step(None, -1, 3), None);
+        assert_eq!(resolve_select_step(Some(1), -10, 3), None);
+        assert_eq!(resolve_select_step(None, 3, 3), None);
+        assert_eq!(resolve_select_step(None, 0, 0), None);
+        assert_eq!(resolve_select_step(None, 1, 3), Some(Some(1)));
+        assert_eq!(resolve_select_step(Some(1), 1, 3), Some(None));
+    }
 }

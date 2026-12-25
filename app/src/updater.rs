@@ -102,30 +102,65 @@ pub fn current_version_changelog() -> ChangelogNotes {
         simple: vec![
             entry(
                 ChangeKind::Improved,
-                "Uniform text sizing",
-                "Normalized font sizes and weights across all 29 languages so every script matches cleanly.",
+                "40% smaller download",
+                "Relay.exe (x64) shrank from 17.59 MB to 10.44 MB without losing any features or speed.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Faster builds",
-                "Kept the build cache between runs and switched to parallel ThinLTO for faster rebuilds.",
+                "Faster & lighter runtime",
+                "Zero-allocation i18n lookups, dirty-rect overlay redraws, cached live UI updates, and 100 ms idle polling.",
+            ),
+            entry(
+                ChangeKind::Fixed,
+                "Clicker & macro reliability",
+                "Fixed multi-monitor failsafe corners, background hold mode, stuck-key guards, recorder edit protection, and timed macro exits.",
+            ),
+            entry(
+                ChangeKind::Fixed,
+                "Updater, tray & UI polish",
+                "Fixed self-updater wait loop and move retries, tray icon cleanup on exit, Capture race, Escape handling, and dynamic dropdown anchoring.",
             ),
         ],
         advanced: vec![
             entry(
                 ChangeKind::Improved,
-                "Optical font scaling",
-                "Calibrated font_scale_for_code against Windows TTF/TTC cap-height metrics and ui_weight_for_code (500 for fonts without SemiBold, 600 otherwise) via Tr.fs-12 to Tr.fs-18 and Tr.weight-ui.",
+                "Binary size (-7.15 MB)",
+                "Added [profile.dist] (opt-level = \"z\", lto = \"fat\", codegen-units = 1), MSVC /OPT:REF /OPT:ICF /INCREMENTAL:NO, Slint with_debug_info(false), and removed unused compat-1-2/UI properties.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Locked chrome & dropdown rows",
-                "Pinned Relay titlebar/footer/version labels to Segoe UI and numeric/hotkey readouts to Cascadia Mono; each language dropdown row scales with its own font family and factor.",
+                "Compile-time packed i18n",
+                "build.rs packs all 29 languages into a flat UTF-8 static table with binary_search lookup (no runtime JSON parsing), single-pass tf() formatting, and cached language search keys.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Permanent fast-build setup",
-                "Removed automatic cargo clean from build.bat (added explicit build.bat clean), switched release to lto = \"thin\" + codegen-units = 16, and enabled incremental = true on release-fast.",
+                "Overlay & live-tick perf",
+                "Shared ScreenSnapshot Arc<[u32]> in FrozenBg (removes duplicate full-screen buffer), added dirty-rect restoration and scratch Vec reuse in Surface, and cached LiveCache + changelog models in ui_sync.rs.",
+            ),
+            entry(
+                ChangeKind::Fixed,
+                "Clicker & Win32 input",
+                "Virtual-desktop failsafe origin check with checked GetCursorPos, pixel-center VirtualScreen::normalize, IsWindow/IsIconic/ScreenToClient/lparam guards in post_bg_click, bg Hold mode, RAII KeyComboGuard & RunStateGuard, floor fallback wait, 2s VS refresh, and 50 ms CPS throttle.",
+            ),
+            entry(
+                ChangeKind::Fixed,
+                "Macro engine & storage",
+                "Added lock_or_recover across engine/callbacks, stale down_at step guard and structural-edit lockout during recording, negative-index guards, mid-loop timed exit, sanitize_macro_doc on named loads, sync_all atomic writes, and TOCTOU-safe imports.",
+            ),
+            entry(
+                ChangeKind::Fixed,
+                "Color trigger & overlay",
+                "Added capture_gen timer cancellation, fallback end_pick when overlay creation fails, checked_mul & saturating_add region clamping, averaged brightness-shift anchors, and per-monitor Fonts::for_dpi.",
+            ),
+            entry(
+                ChangeKind::Fixed,
+                "Runtime, tray & updater",
+                "Bounded self-updater ping -n 2 wait loop with 5x move /Y retries, stricter download URL checks, pre-release rejection, WM_DESTROY tray cleanup + JoinHandle join, RefCell borrow release before Slint calls, hotkey slot validation, and 40 ms sfx cooldown.",
+            ),
+            entry(
+                ChangeKind::Fixed,
+                "Slint UI & localization",
+                "Anchored Trigger macro dropdown dynamically to its button, added FocusScope + Escape on modals/dropdowns, added wrap/elide across long translations, replaced fixed floating bar widths with min-width, and handled PointerEventKind.cancel.",
             ),
         ],
     }
@@ -255,6 +290,10 @@ pub fn parse_semver(raw: &str) -> Option<(u32, u32, u32)> {
 }
 
 pub fn is_newer(latest: &str, current: &str) -> bool {
+    let clean_latest = latest.trim().trim_start_matches(['v', 'V']);
+    if clean_latest.contains('-') {
+        return false;
+    }
     match (parse_semver(latest), parse_semver(current)) {
         (Some(l), Some(c)) => l > c,
         _ => false,
@@ -284,7 +323,11 @@ pub fn is_allowed_download_url(url: &str) -> bool {
         return false;
     };
     !tag.is_empty()
+        && tag != "."
+        && tag != ".."
+        && !tag.contains(['\\', '?', '#'])
         && !file.contains('/')
+        && !file.contains(['?', '#'])
         && ALLOWED_ASSETS.iter().any(|name| file.eq_ignore_ascii_case(name))
 }
 
@@ -493,7 +536,8 @@ where
     } != 0;
     let total_bytes = if has_len { content_len as usize } else { 0 };
 
-    let mut out = Vec::with_capacity(total_bytes.min(max_bytes));
+    const MAX_PREALLOC_BYTES: usize = 4 * 1024 * 1024;
+    let mut out = Vec::with_capacity(total_bytes.min(max_bytes).min(MAX_PREALLOC_BYTES));
     let mut last_reported: usize = 0;
     loop {
         let mut avail: u32 = 0;
@@ -654,6 +698,13 @@ pub fn check_latest_release() -> Result<Option<ReleaseInfo>, String> {
     }))
 }
 
+fn ensure_dir_writable(dir: &Path) -> Result<(), String> {
+    let probe = dir.join(format!(".relay_write_probe_{}", std::process::id()));
+    fs::write(&probe, b"").map_err(|e| format!("Update folder is not writable: {e}"))?;
+    let _ = fs::remove_file(&probe);
+    Ok(())
+}
+
 /// Downloads the matching Relay executable from the official GitHub Release, reporting
 /// progress, requires a SHA-256 checksum, verifies PE magic bytes and the hash, and
 /// writes the file beside the running binary as a staged `.exe.new` file.
@@ -671,6 +722,9 @@ where
         .sha256
         .as_deref()
         .ok_or_else(|| "Update has no SHA-256 checksum".to_string())?;
+    let exe_path = std::env::current_exe().map_err(|_| "Could not locate Relay.exe".to_string())?;
+    let exe_dir = exe_path.parent().unwrap_or_else(|| Path::new("."));
+    ensure_dir_writable(exe_dir)?;
     let bytes =
         https_get_with_progress(&info.download_url, None, MAX_DOWNLOAD_BYTES, |dl, tot| {
             on_progress(dl, tot);
@@ -682,10 +736,40 @@ where
     if !actual.eq_ignore_ascii_case(expected) {
         return Err("SHA-256 verification failed — update aborted".to_string());
     }
-    let exe_path = std::env::current_exe().map_err(|_| "Could not locate Relay.exe".to_string())?;
     let staged = exe_path.with_extension("exe.new");
     fs::write(&staged, &bytes).map_err(|e| format!("Could not write staged update: {e}"))?;
     Ok(staged)
+}
+
+fn build_update_script(pid: u32) -> String {
+    format!(
+        "@echo off\r\n\
+         setlocal\r\n\
+         set /a waits=0\r\n\
+         :wait\r\n\
+         set /a waits+=1\r\n\
+         tasklist /FI \"PID eq {pid}\" 2>nul | find \" {pid} \" >nul\r\n\
+         if not errorlevel 1 (\r\n\
+           if %waits% LSS 30 (\r\n\
+             ping -n 2 127.0.0.1 >nul\r\n\
+             goto wait\r\n\
+           )\r\n\
+           exit /b 1\r\n\
+         )\r\n\
+         set /a tries=0\r\n\
+         :move_loop\r\n\
+         set /a tries+=1\r\n\
+         move /Y \"%RELAY_STAGED%\" \"%RELAY_EXE%\" >nul 2>&1\r\n\
+         if errorlevel 1 (\r\n\
+           if %tries% LSS 5 (\r\n\
+             ping -n 2 127.0.0.1 >nul\r\n\
+             goto move_loop\r\n\
+           )\r\n\
+           exit /b 1\r\n\
+         )\r\n\
+         if exist \"%RELAY_EXE%\" start \"\" \"%RELAY_EXE%\"\r\n\
+         del \"%~f0\" >nul 2>&1\r\n"
+    )
 }
 
 /// Spawns a hidden one-shot batch helper that waits for this PID to exit, atomically swaps
@@ -700,19 +784,7 @@ pub fn apply_staged_update_and_relaunch(staged: &Path) -> Result<(), String> {
 
     // Paths travel through the Unicode environment so spaces, '%', and non-ASCII
     // characters in the install folder are not mangled by the batch parser.
-    let script = format!(
-        "@echo off\r\n\
-         setlocal\r\n\
-         :wait\r\n\
-         tasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul\r\n\
-         if not errorlevel 1 (\r\n\
-           ping -n 1 -w 250 127.0.0.1 >nul\r\n\
-           goto wait\r\n\
-         )\r\n\
-         move /Y \"%RELAY_STAGED%\" \"%RELAY_EXE%\" >nul\r\n\
-         if exist \"%RELAY_EXE%\" start \"\" \"%RELAY_EXE%\"\r\n\
-         del \"%~f0\" >nul 2>&1\r\n"
-    );
+    let script = build_update_script(pid);
     fs::write(&script_path, script).map_err(|e| format!("Could not write updater script: {e}"))?;
 
     std::process::Command::new("cmd.exe")
@@ -739,6 +811,20 @@ mod tests {
         assert!(!is_newer("v2.3.0", "2.3.0"));
         assert!(!is_newer("v2.2.9", "2.3.0"));
         assert!(!is_newer("invalid", "2.3.0"));
+        assert!(!is_newer("v2.8.0-rc.1", "2.7.9"));
+        assert!(!is_newer("v2.8.0-beta.1", "2.8.0"));
+    }
+
+    #[test]
+    fn update_script_is_bounded_and_retries_move() {
+        let s = build_update_script(4242);
+        assert!(s.contains("ping -n 2 127.0.0.1 >nul"));
+        assert!(!s.contains("ping -n 1 -w 250"));
+        assert!(s.contains("LSS 30"));
+        assert!(s.contains("LSS 5"));
+        assert!(s.contains("move /Y \"%RELAY_STAGED%\" \"%RELAY_EXE%\""));
+        assert!(s.contains("if errorlevel 1"));
+        assert!(s.contains("exit /b 1"));
     }
 
     #[test]
@@ -770,6 +856,21 @@ mod tests {
         ));
         assert!(!is_allowed_download_url(
             "https://github.com/SanderNL10/Relay/releases/download/v2.4.0/../Relay-arm64.exe"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://github.com/SanderNL10/Relay/releases/download/../Relay.exe"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://github.com/SanderNL10/Relay/releases/download/./Relay.exe"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://github.com/SanderNL10/Relay/releases/download/v1.0.0?x=1/Relay.exe"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://github.com/SanderNL10/Relay/releases/download/v1.0.0/Relay.exe#frag"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://github.com/SanderNL10/Relay/releases/download/v1.0.0\\x/Relay.exe"
         ));
     }
 

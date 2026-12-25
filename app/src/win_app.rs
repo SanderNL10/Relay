@@ -200,7 +200,14 @@ fn create_shortcut_lnk(lnk_path: &Path, target_exe: &Path, work_dir: &Path) -> R
         let dir_w = wide(&work_dir.to_string_lossy());
         let desc_w = wide("Relay — Auto Clicker & Macro Studio");
 
-        (vtbl.set_path)(link_ptr, target_w.as_ptr());
+        let hr_path = (vtbl.set_path)(link_ptr, target_w.as_ptr());
+        if hr_path < 0 {
+            (vtbl.base.release)(link_ptr);
+            if did_init {
+                CoUninitialize();
+            }
+            return Err(format!("IShellLinkW::SetPath failed: 0x{hr_path:08x}"));
+        }
         (vtbl.set_working_directory)(link_ptr, dir_w.as_ptr());
         (vtbl.set_description)(link_ptr, desc_w.as_ptr());
         (vtbl.set_icon_location)(link_ptr, target_w.as_ptr(), 0);
@@ -231,11 +238,15 @@ fn create_shortcut_lnk(lnk_path: &Path, target_exe: &Path, work_dir: &Path) -> R
     }
 }
 
-fn reg_set_sz(hkey: HKEY, name: Option<&str>, value: &str) {
+fn format_display_icon(exe_str: &str) -> String {
+    format!("\"{exe_str}\",0")
+}
+
+fn reg_set_sz(hkey: HKEY, name: Option<&str>, value: &str) -> Result<(), String> {
     let val_w = wide(value);
     let name_w = name.map(wide);
     let name_ptr = name_w.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null());
-    unsafe {
+    let res = unsafe {
         RegSetValueExW(
             hkey,
             name_ptr,
@@ -243,13 +254,20 @@ fn reg_set_sz(hkey: HKEY, name: Option<&str>, value: &str) {
             REG_SZ,
             val_w.as_ptr() as *const u8,
             (val_w.len() * 2) as u32,
-        );
+        )
+    };
+    if res != 0 {
+        return Err(format!(
+            "Registry write failed ({}): {res}",
+            name.unwrap_or("(Default)")
+        ));
     }
+    Ok(())
 }
 
-fn reg_set_dword(hkey: HKEY, name: &str, value: u32) {
+fn reg_set_dword(hkey: HKEY, name: &str, value: u32) -> Result<(), String> {
     let name_w = wide(name);
-    unsafe {
+    let res = unsafe {
         RegSetValueExW(
             hkey,
             name_w.as_ptr(),
@@ -257,8 +275,12 @@ fn reg_set_dword(hkey: HKEY, name: &str, value: u32) {
             REG_DWORD,
             &value as *const u32 as *const u8,
             std::mem::size_of::<u32>() as u32,
-        );
+        )
+    };
+    if res != 0 {
+        return Err(format!("Registry write failed ({name}): {res}"));
     }
+    Ok(())
 }
 
 fn reg_open_or_create(subkey: &str) -> Result<HKEY, String> {
@@ -299,46 +321,52 @@ pub fn register_windows_app(exe_path: &Path) -> Result<(), String> {
         .unwrap_or(9400);
 
     // 1. App Paths
-    if let Ok(hk) =
-        reg_open_or_create(r"Software\Microsoft\Windows\CurrentVersion\App Paths\Relay.exe")
-    {
-        reg_set_sz(hk, None, &exe_str);
-        reg_set_sz(hk, Some("Path"), &dir_str);
-        unsafe { RegCloseKey(hk) };
-    }
+    let hk = reg_open_or_create(r"Software\Microsoft\Windows\CurrentVersion\App Paths\Relay.exe")?;
+    let r1 = (|| -> Result<(), String> {
+        reg_set_sz(hk, None, &exe_str)?;
+        reg_set_sz(hk, Some("Path"), &dir_str)?;
+        Ok(())
+    })();
+    unsafe { RegCloseKey(hk) };
+    r1?;
 
     // 2. Installed Apps (HKCU Uninstall)
-    if let Ok(hk) = reg_open_or_create(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Relay")
-    {
-        reg_set_sz(hk, Some("DisplayName"), "Relay");
-        reg_set_sz(hk, Some("DisplayVersion"), CURRENT_VERSION);
-        reg_set_sz(hk, Some("Publisher"), "SanderNL10");
-        reg_set_sz(hk, Some("DisplayIcon"), &format!("{exe_str},0"));
-        reg_set_sz(hk, Some("InstallLocation"), &dir_str);
+    let hk = reg_open_or_create(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Relay")?;
+    let r2 = (|| -> Result<(), String> {
+        reg_set_sz(hk, Some("DisplayName"), "Relay")?;
+        reg_set_sz(hk, Some("DisplayVersion"), CURRENT_VERSION)?;
+        reg_set_sz(hk, Some("Publisher"), "SanderNL10")?;
+        reg_set_sz(hk, Some("DisplayIcon"), &format_display_icon(&exe_str))?;
+        reg_set_sz(hk, Some("InstallLocation"), &dir_str)?;
         reg_set_sz(
             hk,
             Some("UninstallString"),
             &format!("\"{exe_str}\" --uninstall"),
-        );
+        )?;
         reg_set_sz(
             hk,
             Some("URLInfoAbout"),
             "https://github.com/SanderNL10/Relay",
-        );
-        reg_set_dword(hk, "EstimatedSize", size_kb);
-        reg_set_dword(hk, "NoModify", 1);
-        reg_set_dword(hk, "NoRepair", 1);
-        unsafe { RegCloseKey(hk) };
-    }
+        )?;
+        reg_set_dword(hk, "EstimatedSize", size_kb)?;
+        reg_set_dword(hk, "NoModify", 1)?;
+        reg_set_dword(hk, "NoRepair", 1)?;
+        Ok(())
+    })();
+    unsafe { RegCloseKey(hk) };
+    r2?;
 
     Ok(())
 }
 
 /// Removes Start Menu shortcut and per-user Windows App / Installed Apps registry entries.
 pub fn unregister_windows_app() -> Result<(), String> {
+    const ERROR_FILE_NOT_FOUND: u32 = 2;
     if let Some(lnk) = start_menu_shortcut_path() {
-        if lnk.exists() {
-            let _ = fs::remove_file(lnk);
+        if let Err(e) = fs::remove_file(lnk) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return Err(format!("Could not remove Start Menu shortcut: {e}"));
+            }
         }
     }
     for sub in [
@@ -346,8 +374,9 @@ pub fn unregister_windows_app() -> Result<(), String> {
         r"Software\Microsoft\Windows\CurrentVersion\App Paths\Relay.exe",
     ] {
         let sub_w = wide(sub);
-        unsafe {
-            RegDeleteTreeW(HKEY_CURRENT_USER, sub_w.as_ptr());
+        let res = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, sub_w.as_ptr()) };
+        if res != 0 && res != ERROR_FILE_NOT_FOUND {
+            return Err(format!("Registry delete failed ({sub}): {res}"));
         }
     }
     Ok(())
@@ -356,6 +385,14 @@ pub fn unregister_windows_app() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quotes_display_icon_path() {
+        assert_eq!(
+            format_display_icon(r"C:\Users\First Last\Relay\Relay.exe"),
+            r#""C:\Users\First Last\Relay\Relay.exe",0"#
+        );
+    }
 
     #[test]
     fn detects_dev_and_test_binaries() {

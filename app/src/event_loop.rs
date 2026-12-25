@@ -1,7 +1,11 @@
 use crate::*;
 
+pub(crate) fn is_cancel_key(vk: u32, mods: u32) -> bool {
+    vk == 0x1B && mods == 0
+}
+
 pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>, tray: &Rc<TrayHandle>) -> Rc<Timer> {
-    // Periodic timer (25ms): tray events, live stats, pulse animation, coordinate pick, key capture, toast
+    // Periodic timer (25ms active, 100ms idle): tray events, live stats, pulse animation, coordinate pick, key capture, toast
     let timer = Rc::new(Timer::default());
     {
         let uw = ui.as_weak();
@@ -13,10 +17,10 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
             let Some(u) = uw.upgrade() else {
                 return;
             };
-            let mut s = st.borrow_mut();
 
-            // 0. Process system tray events
-            while let Ok(ev) = tr.rx.try_recv() {
+            // 0. Process system tray events without holding RefCell<UiState> across UI/window calls
+            let tray_events: Vec<TrayEvent> = tr.rx.try_iter().collect();
+            for ev in tray_events {
                 match ev {
                     TrayEvent::Open => {
                         if u.global::<Fx>().get_on() {
@@ -33,7 +37,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                         let _ = u.show();
                         let hud_on = e.config.lock().unwrap().safety.hud_enabled;
                         if hud_on {
-                            ensure_hud(uw.clone(), e.clone(), &mut s, true);
+                            ensure_hud(uw.clone(), e.clone(), &mut st.borrow_mut(), true);
                         }
                     }
                     TrayEvent::ToggleClicker => e.toggle_clicker(),
@@ -44,11 +48,11 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                             storage::save_config(&c);
                             c.safety.hud_enabled
                         };
-                        ensure_hud(uw.clone(), e.clone(), &mut s, show);
-                        sync_all(&u, &e, &s, false);
+                        ensure_hud(uw.clone(), e.clone(), &mut st.borrow_mut(), show);
+                        sync_all(&u, &e, &st.borrow(), false);
                     }
                     TrayEvent::Exit => {
-                        if let Some(h) = s.hud.as_ref() {
+                        if let Some(h) = st.borrow().hud.as_ref() {
                             let _ = h.hide();
                         }
                         tr.shutdown();
@@ -57,6 +61,8 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                     }
                 }
             }
+
+            let mut s = st.borrow_mut();
 
             // 1. Toast & confirm timer expiration
             let now_t = Instant::now();
@@ -462,7 +468,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                         if let Some(slot) = s.rebinding_slot {
                             s.rebinding_slot = None;
                             e.suppress_hotkeys.store(false, Ordering::Relaxed);
-                            if vk == 0x1B && mods == 0 {
+                            if is_cancel_key(vk, mods) {
                                 show_toast(&u, &mut s, i18n::t("settings_toast_rebind_cancelled"));
                             } else {
                                 let bind = HotkeyBind {
@@ -493,23 +499,44 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                         i18n::tf("settings_toast_hotkey_dup", &[&hk_name]),
                                     );
                                 } else {
-                                    {
+                                    let saved = {
                                         let mut c = e.config.lock().unwrap();
-                                        match slot {
-                                            0 => c.hotkeys.clicker_toggle = bind,
-                                            1 => c.hotkeys.macro_record = bind,
-                                            2 => c.hotkeys.macro_play = bind,
-                                            4 => c.hotkeys.color_toggle = bind,
-                                            _ => c.hotkeys.emergency_stop = bind,
+                                        let valid = match slot {
+                                            0 => {
+                                                c.hotkeys.clicker_toggle = bind;
+                                                true
+                                            }
+                                            1 => {
+                                                c.hotkeys.macro_record = bind;
+                                                true
+                                            }
+                                            2 => {
+                                                c.hotkeys.macro_play = bind;
+                                                true
+                                            }
+                                            3 => {
+                                                c.hotkeys.emergency_stop = bind;
+                                                true
+                                            }
+                                            4 => {
+                                                c.hotkeys.color_toggle = bind;
+                                                true
+                                            }
+                                            _ => false,
+                                        };
+                                        if valid {
+                                            storage::save_config(&c);
                                         }
-                                        storage::save_config(&c);
+                                        valid
+                                    };
+                                    if saved {
+                                        let hk_name = format_hotkey(vk, mods);
+                                        show_toast(
+                                            &u,
+                                            &mut s,
+                                            i18n::tf("settings_toast_hotkey_set", &[&hk_name]),
+                                        );
                                     }
-                                    let hk_name = format_hotkey(vk, mods);
-                                    show_toast(
-                                        &u,
-                                        &mut s,
-                                        i18n::tf("settings_toast_hotkey_set", &[&hk_name]),
-                                    );
                                 }
                             }
                             sync_all(&u, &e, &s, false);
@@ -517,7 +544,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                         } else if s.rebind_step_key {
                             s.rebind_step_key = false;
                             e.suppress_hotkeys.store(false, Ordering::Relaxed);
-                            if vk != 0x1B {
+                            if !is_cancel_key(vk, mods) {
                                 if let Some(idx) = s.selected_step {
                                     let mut d = e.macro_doc.lock().unwrap();
                                     if let Some(step) = d.steps.get_mut(idx) {
@@ -529,7 +556,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                             sync_all(&u, &e, &s, false);
                             break;
                         } else if s.capture_keys {
-                            if vk == 0x1B && mods == 0 {
+                            if is_cancel_key(vk, mods) {
                                 s.capture_keys = false;
                                 e.suppress_hotkeys.store(false, Ordering::Relaxed);
                                 sync_all(&u, &e, &s, false);
@@ -558,25 +585,32 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
 
             // 4. Live stats & engine dirty updates
             let active = e.state.load(Ordering::Relaxed) != STATE_IDLE;
-            let bench_running = e.bench.lock().map(|b| b.running).unwrap_or(false);
+            let (bench_running, bench_rem) = e
+                .bench
+                .lock()
+                .map(|b| (b.running, if b.running { b.live_remaining_sec() } else { 0.0 }))
+                .unwrap_or((false, 0.0));
             let dirty = e.dirty_ui.swap(false, Ordering::Relaxed);
-            if dirty {
-                sync_all(&u, &e, &s, false);
-            } else if active || bench_running {
-                sync_live(&u, &e, &s);
-            }
-
-            // Idle in the tray: wake 10x/s instead of 40x/s (tray clicks still feel instant).
+            // Throttle to 25ms only while something is animating, polling, or pending.
             let want = if active
                 || bench_running
-                || u.window().is_visible()
                 || s.pick_mode != PickMode::None
                 || s.is_capturing_any_key()
+                || s.toast_until.is_some()
+                || s.pending_macro_load.is_some()
+                || s.update_checking
+                || s.update_downloading
             {
                 25
             } else {
                 100
             };
+            drop(s);
+            if dirty {
+                sync_all(&u, &e, &st.borrow(), false);
+            } else if active || bench_running {
+                sync_live(&u, &e, &st.borrow(), bench_running, bench_rem);
+            }
             if let Some(t) = tw.upgrade() {
                 if t.interval() != Duration::from_millis(want) {
                     t.set_interval(Duration::from_millis(want));
@@ -586,4 +620,17 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
     }
 
     timer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_cancel_key;
+
+    #[test]
+    fn cancel_key_requires_unmodified_esc() {
+        assert!(is_cancel_key(0x1B, 0));
+        assert!(!is_cancel_key(0x1B, 1));
+        assert!(!is_cancel_key(0x1B, 2));
+        assert!(!is_cancel_key(0x41, 0));
+    }
 }

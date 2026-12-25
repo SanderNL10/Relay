@@ -52,7 +52,7 @@ export component FloatingBarWindow inherits Window {
                 if ev.kind == PointerEventKind.down {
                     self.press-x = self.mouse-x;
                     self.press-y = self.mouse-y;
-                } else if ev.kind == PointerEventKind.up {
+                } else if ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel {
                     root.drag-end();
                 }
             }
@@ -95,18 +95,18 @@ export component FloatingBarWindow inherits Window {
             if root.show-metrics : Text {
                 horizontal-stretch: 1;
                 text: root.metrics-text;
-                font-family: "Cascadia Mono";
-                font-size: 13px;
+                font-family: Tr.font-family;
+                font-size: Tr.fs-13;
                 font-weight: 600;
                 color: Mac.label;
                 vertical-alignment: center;
                 overflow: elide;
             }
 
-            if root.show-clicker-btn : MacBtn { width: 86px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: root.is-running ? Tr.stop : Tr.click; shortcut: root.hk-clicker; primary: true; running: root.is-running; disabled: root.is-recording || root.is-playing; font-sz: 12px; clicked => { root.toggle-clicker(); } }
-            if root.show-play-btn : MacBtn { width: 80px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: root.is-playing ? Tr.stop : Tr.play; shortcut: root.hk-play; running: root.is-playing; disabled: root.is-recording || root.is-running; font-sz: 12px; clicked => { root.toggle-play(); } }
-            if root.show-rec-btn : MacBtn { width: 86px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: root.is-recording ? Tr.stop : Tr.rec; shortcut: root.hk-record; record-dot: true; running: root.is-recording; disabled: root.is-running || root.is-playing; font-sz: 12px; clicked => { root.toggle-record(); } }
-            if root.show-open-btn : MacBtn { width: 54px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: Tr.open; font-sz: 12px; clicked => { root.open-main(); } }
+            if root.show-clicker-btn : MacBtn { min-width: 72px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: root.is-running ? Tr.stop : Tr.click; shortcut: root.hk-clicker; primary: true; running: root.is-running; disabled: root.is-recording || root.is-playing; font-sz: 12px; clicked => { root.toggle-clicker(); } }
+            if root.show-play-btn : MacBtn { min-width: 68px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: root.is-playing ? Tr.stop : Tr.play; shortcut: root.hk-play; running: root.is-playing; disabled: root.is-recording || root.is-running; font-sz: 12px; clicked => { root.toggle-play(); } }
+            if root.show-rec-btn : MacBtn { min-width: 72px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: root.is-recording ? Tr.stop : Tr.rec; shortcut: root.hk-record; record-dot: true; running: root.is-recording; disabled: root.is-running || root.is-playing; font-sz: 12px; clicked => { root.toggle-record(); } }
+            if root.show-open-btn : MacBtn { min-width: 54px; height: 26px; compact: true; y: (parent.height - self.height) / 2; text: Tr.open; font-sz: 12px; clicked => { root.open-main(); } }
 
             // Dismiss button to hide floating bar without returning to Settings
             Rectangle {

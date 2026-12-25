@@ -81,6 +81,7 @@ pub(crate) struct UiState {
     pub(crate) pick_hid_main: bool,
     pub(crate) pick_hid_hud: bool,
     pub(crate) pick_overlay: Option<overlay::PickOverlay>,
+    pub(crate) capture_gen: u64,
     pub(crate) color_snapshot: Option<color_scan::ScreenSnapshot>,
     pub(crate) color_area_first: Option<(i32, i32)>,
     pub(crate) color_drag_cur: Option<(i32, i32)>,
@@ -135,6 +136,7 @@ impl UiState {
             pick_hid_main: false,
             pick_hid_hud: false,
             pick_overlay: None,
+            capture_gen: 0,
             color_snapshot: None,
             color_area_first: None,
             color_drag_cur: None,
@@ -220,7 +222,12 @@ fn main() {
     }
     if hud_on_start {
         ensure_hud(ui.as_weak(), eng.clone(), &mut state.borrow_mut(), true);
-        sync_live(&ui, &eng, &state.borrow());
+        let (bench_running, bench_rem) = eng
+            .bench
+            .lock()
+            .map(|b| (b.running, if b.running { b.live_remaining_sec() } else { 0.0 }))
+            .unwrap_or((false, 0.0));
+        sync_live(&ui, &eng, &state.borrow(), bench_running, bench_rem);
     }
 
     // Opt-in startup update check (only runs when user has update notifications enabled)

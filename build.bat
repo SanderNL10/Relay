@@ -20,10 +20,10 @@ exit /b 2
 pushd "%~dp0app"
 cargo test --profile release-fast
 if errorlevel 1 goto :fail_build
-cargo build --release --target %TARGET_X64%
+cargo build --profile dist --target %TARGET_X64%
 if errorlevel 1 goto :fail_build
 popd
-copy /Y "%~dp0app\target\%TARGET_X64%\release\Relay.exe" "%~dp0Relay.exe" >nul
+copy /Y "%~dp0app\target\%TARGET_X64%\dist\Relay.exe" "%~dp0Relay.exe" >nul
 if errorlevel 1 goto :fail_copy
 echo.
 echo [OK] Built Relay.exe (x64). Build cache kept for fast rebuilds (run "build.bat clean" to clear).
@@ -34,10 +34,10 @@ exit /b 0
 pushd "%~dp0app"
 rustup target add %TARGET_ARM64%
 if errorlevel 1 goto :fail_build
-cargo build --release --target %TARGET_ARM64%
+cargo build --profile dist --target %TARGET_ARM64%
 if errorlevel 1 goto :fail_build
 popd
-copy /Y "%~dp0app\target\%TARGET_ARM64%\release\Relay.exe" "%~dp0Relay-arm64.exe" >nul
+copy /Y "%~dp0app\target\%TARGET_ARM64%\dist\Relay.exe" "%~dp0Relay-arm64.exe" >nul
 if errorlevel 1 goto :fail_copy
 echo.
 echo [OK] Built Relay-arm64.exe (ARM64). Build cache kept for fast rebuilds (run "build.bat clean" to clear).
@@ -48,21 +48,21 @@ exit /b 0
 pushd "%~dp0app"
 cargo test --profile release-fast
 if errorlevel 1 goto :fail_build
-cargo build --release --target %TARGET_X64%
+cargo build --profile dist --target %TARGET_X64%
 if errorlevel 1 goto :fail_build
 rustup target add %TARGET_ARM64%
 if errorlevel 1 goto :fail_build
-cargo build --release --target %TARGET_ARM64%
+cargo build --profile dist --target %TARGET_ARM64%
 if errorlevel 1 goto :fail_build
 popd
 if not exist "%~dp0dist" mkdir "%~dp0dist"
-copy /Y "%~dp0app\target\%TARGET_X64%\release\Relay.exe" "%~dp0dist\Relay.exe" >nul
+copy /Y "%~dp0app\target\%TARGET_X64%\dist\Relay.exe" "%~dp0dist\Relay.exe" >nul
 if errorlevel 1 goto :fail_copy
-copy /Y "%~dp0app\target\%TARGET_X64%\release\Relay.exe" "%~dp0Relay.exe" >nul
+copy /Y "%~dp0app\target\%TARGET_X64%\dist\Relay.exe" "%~dp0Relay.exe" >nul
 if errorlevel 1 goto :fail_copy
-copy /Y "%~dp0app\target\%TARGET_ARM64%\release\Relay.exe" "%~dp0dist\Relay-arm64.exe" >nul
+copy /Y "%~dp0app\target\%TARGET_ARM64%\dist\Relay.exe" "%~dp0dist\Relay-arm64.exe" >nul
 if errorlevel 1 goto :fail_copy
-copy /Y "%~dp0app\target\%TARGET_ARM64%\release\Relay.exe" "%~dp0Relay-arm64.exe" >nul
+copy /Y "%~dp0app\target\%TARGET_ARM64%\dist\Relay.exe" "%~dp0Relay-arm64.exe" >nul
 if errorlevel 1 goto :fail_copy
 echo.
 echo [OK] Built dist\Relay.exe (x64) and dist\Relay-arm64.exe (ARM64). Build cache kept.

@@ -121,9 +121,9 @@ export component MacroTab inherits VerticalLayout {
                 }
             }
             Rectangle {
-                width: mmeta.preferred-width + 20px; height: 26px; y: (parent.height - self.height) / 2;
+                width: min(mmeta.preferred-width + 20px, 280px); height: 26px; y: (parent.height - self.height) / 2;
                 border-radius: 7px; background: #FFFFFF0A; border-width: 1px; border-color: #FFFFFF14;
-                mmeta := Text { text: root.macro-header-meta; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label; }
+                mmeta := Text { width: parent.width - 16px; x: 8px; text: root.macro-header-meta; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label; horizontal-alignment: center; overflow: elide; }
             }
         }
 
@@ -240,7 +240,7 @@ export component MacroTab inherits VerticalLayout {
                                         border-width: 1px;
                                         border-color: row.enabled ? #FFFFFF : #FFFFFF28;
                                         TouchArea { mouse-cursor: pointer; clicked => { root.toggle-step-enabled(i); } }
-                                        if row.enabled : Text { text: "✓"; font-family: "Segoe UI"; font-size: 12px; font-weight: 600; color: #09090B; horizontal-alignment: center; vertical-alignment: center; }
+                                        if row.enabled : Text { text: "✓"; font-size: 12px; font-weight: 600; color: #09090B; horizontal-alignment: center; vertical-alignment: center; }
                                     }
 
                                     Text { width: 28px; text: row.index-label; font-family: "Cascadia Mono"; font-size: 13px; font-weight: 600; color: Mac.label-ter; vertical-alignment: center; }
@@ -339,7 +339,7 @@ export component MacroTab inherits VerticalLayout {
                                 spacing: 6px;
                                 Text { text: Tr.macro-insp-wait; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
                                 MacInput { width: 64px; text <=> root.insp-delay-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
-                                Text { text: "-"; font-family: "Segoe UI"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
+                                Text { text: "-"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                                 MacInput { width: 64px; text <=> root.insp-max-delay-text; placeholder: Tr.macro-insp-max; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
                                 Text { text: Tr.ms; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
                             }
@@ -375,9 +375,9 @@ export component MacroTab inherits VerticalLayout {
                         if root.insp-type == 1 : HorizontalLayout {
                             spacing: 6px;
                             MacInput { horizontal-stretch: 1; text <=> root.insp-name-text; placeholder: Tr.macro-insp-name-placeholder; edited => { root.rename-step(root.insp-name-text); } accepted => { root.normalize-inputs(); } }
-                            Text { text: "X"; font-family: "Segoe UI"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
+                            Text { text: "X"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                             MacInput { width: 60px; text <=> root.insp-x-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
-                            Text { text: "Y"; font-family: "Segoe UI"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
+                            Text { text: "Y"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
                             MacInput { width: 60px; text <=> root.insp-y-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
                         }
 
@@ -447,7 +447,7 @@ export component MacroTab inherits VerticalLayout {
                                 if root.macro-rep-mode == 1 : HorizontalLayout {
                                     spacing: 4px;
                                     MacInput { width: 52px; y: (parent.height - self.height) / 2; text <=> root.macro-loop-count; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
-                                    Text { text: "×"; font-family: "Segoe UI"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
+                                    Text { text: "×"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                 }
                                 if root.macro-rep-mode == 2 : HorizontalLayout {
                                     spacing: 4px;
@@ -466,7 +466,7 @@ export component MacroTab inherits VerticalLayout {
                             HorizontalLayout {
                                 spacing: 6px;
                                 MacInput { width: 58px; y: (parent.height - self.height) / 2; text <=> root.macro-speed; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
-                                Text { text: "×"; font-family: "Segoe UI"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
+                                Text { text: "×"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                             }
                         }
                         MacDivider {}
@@ -579,11 +579,13 @@ export component MacroTab inherits VerticalLayout {
                             }
                         }
                         if root.macro-freeze-warn : Text {
+                            horizontal-stretch: 1;
                             text: Tr.macro-freeze-warn;
                             font-size: Tr.fs-13;
                             font-weight: Tr.weight-ui;
                             color: Mac.amber;
                             vertical-alignment: center;
+                            overflow: elide;
                         }
                     }
                 }
@@ -619,7 +621,7 @@ export component MacroTab inherits VerticalLayout {
                         MacInput { width: 100%; height: 28px; mono: false; text <=> root.macro-save-name; placeholder: Tr.macro-name-copy-placeholder; accepted(v) => { root.save-macro-as-new(v); } }
                         HorizontalLayout {
                             spacing: 8px;
-                            MacBtn { width: parent.width - 196px; height: 28px; primary: root.macro-edited; font-sz: 12px; text: root.macro-update-btn-label; disabled: !root.macro-edited; clicked => { root.update-saved-macro(); } }
+                            MacBtn { horizontal-stretch: 1; height: 28px; primary: root.macro-edited; font-sz: 12px; text: root.macro-update-btn-label; disabled: !root.macro-edited; clicked => { root.update-saved-macro(); } }
                             MacBtn { width: 112px; height: 28px; font-sz: 12px; text: Tr.macro-save-as-new; clicked => { root.save-macro-as-new(root.macro-save-name); } }
                             MacBtn { width: 68px; height: 28px; font-sz: 12px; text: Tr.export; disabled: root.macro-steps.length == 0; clicked => { root.export-current-macro(); } }
                         }
@@ -688,7 +690,7 @@ export component MacroTab inherits VerticalLayout {
                                             HorizontalLayout {
                                                 spacing: 8px;
                                                 Text { horizontal-stretch: 1; text: m.name; font-size: Tr.fs-13; font-weight: m.active ? 700 : Tr.weight-ui; color: m.active ? #09090B : Mac.label; vertical-alignment: center; overflow: elide; }
-                                                Text { text: m.meta; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: m.active ? #3F3F46 : Mac.label-sec; vertical-alignment: center; }
+                                                Text { max-width: 140px; text: m.meta; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: m.active ? #3F3F46 : Mac.label-sec; vertical-alignment: center; overflow: elide; }
                                             }
                                         }
                                         MacBtn {
@@ -711,7 +713,7 @@ export component MacroTab inherits VerticalLayout {
                                             background: pdta.pressed ? Mac.red.with-alpha(0.35) : pdta.has-hover ? Mac.red.with-alpha(0.22) : transparent;
                                             animate background { duration: Fx.on ? 120ms : 0ms; }
                                             pdta := TouchArea { mouse-cursor: pointer; clicked => { root.delete-saved-macro(idx); } }
-                                            Text { text: "×"; font-family: "Segoe UI"; font-size: 13px; font-weight: 600; color: pdta.has-hover ? Mac.red : (m.active ? #3F3F46 : Mac.label-sec); horizontal-alignment: center; vertical-alignment: center; }
+                                            Text { text: "×"; font-size: 13px; font-weight: 600; color: pdta.has-hover ? Mac.red : (m.active ? #3F3F46 : Mac.label-sec); horizontal-alignment: center; vertical-alignment: center; }
                                         }
                                     }
                                 }
