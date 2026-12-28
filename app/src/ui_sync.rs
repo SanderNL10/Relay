@@ -2,8 +2,11 @@ use crate::types::{format_cps_value, format_interval_ms};
 use crate::*;
 
 pub(crate) fn show_toast(ui: &MainWindow, st: &mut UiState, msg: impl Into<String>) {
-    ui.set_toast_text(SharedString::from(msg.into()));
-    st.toast_until = Some(Instant::now() + Duration::from_millis(2600));
+    let msg = msg.into();
+    // Longer messages stay up long enough to read.
+    let read_ms = (msg.chars().count() as u64 * 65).max(2600);
+    ui.set_toast_text(SharedString::from(msg));
+    st.toast_until = Some(Instant::now() + Duration::from_millis(read_ms));
 }
 
 /// Content used to tell whether the loaded macro differs from its saved copy.
@@ -21,6 +24,7 @@ pub(crate) fn macro_signature(doc: &crate::types::MacroDoc) -> String {
         s.button.hash(&mut h);
         s.x.hash(&mut h);
         s.y.hash(&mut h);
+        s.drag_to.hash(&mut h);
         s.scroll_delta.hash(&mut h);
         s.vk_code.hash(&mut h);
         s.modifiers.hash(&mut h);
@@ -89,6 +93,11 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     let cfg = eng.config.lock().unwrap().clone();
     let doc = eng.macro_doc.lock().unwrap().clone();
     let live = eng.live_stats();
+    if live.state != STATE_RECORDING {
+        let mut undo = st.undo.borrow_mut();
+        undo.observe(&doc, Instant::now());
+        ui.set_macro_can_undo(undo.can_undo());
+    }
 
     ui.set_hud_enabled(cfg.safety.hud_enabled);
     ui.set_update_notify_enabled(cfg.safety.update_notifications);
@@ -375,6 +384,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         s.vk_code.hash(&mut ms_hasher);
         s.modifiers.hash(&mut ms_hasher);
         s.text.hash(&mut ms_hasher);
+        s.drag_to.hash(&mut ms_hasher);
         s.scroll_delta.hash(&mut ms_hasher);
         s.repeat_count.hash(&mut ms_hasher);
     }
@@ -392,15 +402,21 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
                     0 => i18n::tf("macro_step_wait", &[&s.delay_ms.to_string()]),
                     1 if !s.name.is_empty() => i18n::tf("macro_step_click_named", &[&s.name]),
                     1 => {
-                        let btn_key = match s.button.min(2) {
+                        let btn_key = match s.button {
                             1 => "macro_step_right_click",
                             2 => "macro_step_middle_click",
+                            3 => "macro_step_back_click",
+                            4 => "macro_step_forward_click",
                             _ => "macro_step_left_click",
                         };
-                        i18n::tf(
-                            "macro_step_click_at",
-                            &[i18n::t(btn_key), &s.x.to_string(), &s.y.to_string()],
-                        )
+                        let (btn, x, y) = (i18n::t(btn_key), s.x.to_string(), s.y.to_string());
+                        match s.drag_to {
+                            Some((tx, ty)) => i18n::tf(
+                                "macro_step_drag",
+                                &[btn, &x, &y, &tx.to_string(), &ty.to_string()],
+                            ),
+                            None => i18n::tf("macro_step_click_at", &[btn, &x, &y]),
+                        }
                     }
                     2 => i18n::tf("macro_step_press", &[&format_hotkey(s.vk_code, s.modifiers)]),
                     3 => i18n::tf("macro_step_type", &[&s.text]),
@@ -423,7 +439,9 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
                     desc: desc.into(),
                     meta: meta.into(),
                     selected: st.selected_step == Some(i),
-                    playing: is_playing_now && live.current_macro_step == i as i32,
+                    playing: is_playing_now
+                        && live.unopened_macro_steps == 0
+                        && live.current_macro_step == i as i32,
                 }
             })
             .collect();
@@ -647,68 +665,18 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         ui.set_hud_show_open_btn(cfg.hud.show_open_btn);
     }
 
-    let p_count = cfg.plugins.enabled_count();
-    ui.set_plugins_enabled_count(p_count as i32);
-    ui.set_plugins_status_text(crate::plugins::plugin_status_text(p_count).into());
-    // Skip building plugin cards & scanning plugin cache dirs unless Plugins tab is active.
-    if ui.get_active_tab() == crate::plugins::TAB_PLUGINS {
-        let p_query = ui.get_plugin_search_text().to_string();
-        let p_filter = ui.get_plugin_filter();
-        let plugin_items: Vec<PluginItem> = crate::plugins::build_plugin_items(&cfg.plugins, &p_query)
-            .into_iter()
-            .filter(|it| match p_filter {
-                1 => it.enabled,
-                2 => !it.enabled,
-                _ => true,
-            })
-            .collect();
-    let mut pl_hasher = std::collections::hash_map::DefaultHasher::new();
-    use slint::Model;
-    plugin_items.len().hash(&mut pl_hasher);
-    for item in &plugin_items {
-        item.id.as_str().hash(&mut pl_hasher);
-        item.name.as_str().hash(&mut pl_hasher);
-        item.desc.as_str().hash(&mut pl_hasher);
-        item.icon_kind.hash(&mut pl_hasher);
-        item.enabled.hash(&mut pl_hasher);
-        let sc = item.settings.row_count();
-        sc.hash(&mut pl_hasher);
-        for si in 0..sc {
-            if let Some(s) = item.settings.row_data(si) {
-                s.key.as_str().hash(&mut pl_hasher);
-                s.label.as_str().hash(&mut pl_hasher);
-                s.kind.hash(&mut pl_hasher);
-                s.value.as_str().hash(&mut pl_hasher);
-                s.placeholder.as_str().hash(&mut pl_hasher);
-                s.action_label.as_str().hash(&mut pl_hasher);
-            }
-        }
-    }
-    if model_changed(4, pl_hasher.finish()) {
-        ui.set_plugins(ModelRc::new(VecModel::from(plugin_items)));
-    }
-    }
+    crate::callbacks_plugins::refresh_plugins_ui(ui, eng, st);
 
     if let Some(hud) = st.hud.as_ref() {
-        hud.global::<Fx>().set_on(cfg.safety.effects);
-        apply_hud_layout(hud, &cfg.hud, false);
-        hud.set_hk_clicker(
-            format_hotkey(
-                cfg.hotkeys.clicker_toggle.vk,
-                cfg.hotkeys.clicker_toggle.modifiers,
-            )
-            .into(),
-        );
-        hud.set_hk_play(
-            format_hotkey(cfg.hotkeys.macro_play.vk, cfg.hotkeys.macro_play.modifiers).into(),
-        );
-        hud.set_hk_record(
-            format_hotkey(
-                cfg.hotkeys.macro_record.vk,
-                cfg.hotkeys.macro_record.modifiers,
-            )
-            .into(),
-        );
+        let key = |b: types::HotkeyBind| format_hotkey(b.vk, b.modifiers);
+        hud.edit(|s| {
+            s.effects = cfg.safety.effects;
+            s.palette = crate::themes::active_palette(&cfg);
+            s.layout = cfg.hud;
+            s.hk_clicker = key(cfg.hotkeys.clicker_toggle);
+            s.hk_play = key(cfg.hotkeys.macro_play);
+            s.hk_record = key(cfg.hotkeys.macro_record);
+        });
     }
 
     let (bench_running, bench_rem) = eng
@@ -957,11 +925,8 @@ impl PickCleanup {
         }
         drop(self.overlay);
         if self.restore_hud {
-            let hud_clone = st.borrow().hud.as_ref().map(|h| h.as_weak());
-            if let Some(hw) = hud_clone {
-                if let Some(h) = hw.upgrade() {
-                    let _ = h.show();
-                }
+            if let Some(h) = st.borrow().hud.as_ref() {
+                h.show();
             }
         }
         if self.show_main {
@@ -1008,7 +973,7 @@ pub(crate) fn end_pick(u: &MainWindow, s: &mut UiState) {
     drop(c.overlay);
     if c.restore_hud {
         if let Some(h) = s.hud.as_ref() {
-            let _ = h.show();
+            h.show();
         }
     }
     if c.show_main {
@@ -1116,7 +1081,9 @@ pub(crate) fn sync_live(
     };
 
     let color_hits = eng.color_hits.load(Ordering::Relaxed);
-    let macro_steps_len = if matches!(live.state, STATE_RECORDING | STATE_PLAYING) {
+    let macro_steps_len = if live.unopened_macro_steps > 0 && live.state == STATE_PLAYING {
+        live.unopened_macro_steps
+    } else if matches!(live.state, STATE_RECORDING | STATE_PLAYING) {
         eng.macro_doc.lock().map(|d| d.steps.len()).unwrap_or(0)
     } else {
         0
@@ -1326,7 +1293,6 @@ pub(crate) fn sync_live(
             STATE_COUNTDOWN => 3,
             _ => 0,
         };
-        hud.set_status_kind(kind);
         let metrics = if live.state == STATE_COUNTDOWN {
             i18n::tf("clicker_footer_countdown", &[&live.countdown_sec.to_string()])
         } else if live.state == STATE_RECORDING {
@@ -1356,145 +1322,75 @@ pub(crate) fn sync_live(
                 (false, false) => String::new(),
             }
         };
-        hud.set_metrics_text(metrics.into());
-        hud.set_is_running(click_active);
-        hud.set_is_playing(play);
-        hud.set_is_recording(rec);
+        hud.edit(|s| {
+            s.status_kind = kind;
+            s.metrics = metrics;
+            s.is_running = click_active;
+            s.is_playing = play;
+            s.is_recording = rec;
+        });
     }
 }
 
-pub(crate) fn apply_hud_layout(hud: &FloatingBarWindow, cfg: &types::HudConfig, force: bool) {
-    let w = cfg.bar_width();
-    let show_metrics = cfg.show_clicks || cfg.show_cps;
-    // Re-applying size + DWM rounding on every sync_all is expensive and the
-    // layout only changes when a HUD widget toggles or on first creation.
-    let changed = force
-        || (hud.get_bar_width() - w).abs() > 0.01
-        || hud.get_show_status() != cfg.show_status
-        || hud.get_show_metrics() != show_metrics
-        || hud.get_show_clicker_btn() != cfg.show_clicker_btn
-        || hud.get_show_play_btn() != cfg.show_play_btn
-        || hud.get_show_rec_btn() != cfg.show_rec_btn
-        || hud.get_show_open_btn() != cfg.show_open_btn;
-    if !changed {
+/// Opens or closes the floating bar. Does nothing when its plugin is not installed.
+pub(crate) fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st: &mut UiState, show: bool) {
+    if !show {
+        st.hud = None;
         return;
     }
-    hud.set_show_status(cfg.show_status);
-    hud.set_show_metrics(show_metrics);
-    hud.set_show_clicker_btn(cfg.show_clicker_btn);
-    hud.set_show_play_btn(cfg.show_play_btn);
-    hud.set_show_rec_btn(cfg.show_rec_btn);
-    hud.set_show_open_btn(cfg.show_open_btn);
-    hud.set_bar_width(w);
-    hud.window().set_size(LogicalSize::new(w, 44.0));
-    apply_rounded_corners_to_own_windows();
+    let (layout, effects, palette) = {
+        let c = crate::engine::lock_or_recover(&eng.config);
+        (c.hud, c.safety.effects, crate::themes::active_palette(&c))
+    };
+    if st.hud.is_none() {
+        let at = |v: i32, default: i32| if v >= 0 { v } else { default };
+        st.hud = hud::FloatingBar::open(at(layout.pos_x, 320), at(layout.pos_y, 24), move |ev| {
+            let (uw, e) = (ui_weak.clone(), eng.clone());
+            // Deferred: the bar may be closed by this event while its window is still handling it.
+            let _ = slint::invoke_from_event_loop(move || on_hud_event(&uw, &e, ev));
+        });
+    }
+    if let Some(h) = st.hud.as_ref() {
+        h.edit(|s| {
+            s.layout = layout;
+            s.effects = effects;
+            s.palette = palette;
+            s.text = i18n::hud_text();
+        });
+        h.show();
+    }
 }
 
-pub(crate) fn ensure_hud(ui_weak: slint::Weak<MainWindow>, eng: Arc<Engine>, st: &mut UiState, show: bool) {
-    if show {
-        if st.hud.is_none() {
-            if let Ok(hud) = FloatingBarWindow::new() {
-                let uw_clk = ui_weak.clone();
-                hud.on_toggle_clicker(move || {
-                    if let Some(m) = uw_clk.upgrade() {
-                        m.invoke_toggle_clicker();
-                    }
-                });
-                let uw_play = ui_weak.clone();
-                hud.on_toggle_play(move || {
-                    if let Some(m) = uw_play.upgrade() {
-                        m.invoke_toggle_macro_play();
-                    }
-                });
-                let uw_rec = ui_weak.clone();
-                hud.on_toggle_record(move || {
-                    if let Some(m) = uw_rec.upgrade() {
-                        m.invoke_toggle_macro_record();
-                    }
-                });
-                let uw = ui_weak.clone();
-                hud.on_open_main(move || {
-                    sfx::play(sfx::Sound::Tap);
+fn on_hud_event(ui: &slint::Weak<MainWindow>, eng: &Engine, ev: hud::HudEvent) {
+    let Some(m) = ui.upgrade() else { return };
+    match ev.kind {
+        plugin_abi::BAR_TOGGLE_CLICKER => m.invoke_toggle_clicker(),
+        plugin_abi::BAR_TOGGLE_PLAY => m.invoke_toggle_macro_play(),
+        plugin_abi::BAR_TOGGLE_RECORD => m.invoke_toggle_macro_record(),
+        plugin_abi::BAR_CLOSE => m.invoke_toggle_hud(),
+        plugin_abi::BAR_MOVED => {
+            let mut c = crate::engine::lock_or_recover(&eng.config);
+            c.hud.pos_x = ev.x;
+            c.hud.pos_y = ev.y;
+            storage::save_config(&c);
+        }
+        plugin_abi::BAR_OPEN_MAIN => {
+            sfx::play(sfx::Sound::Tap);
+            m.window().set_minimized(false);
+            if m.global::<Fx>().get_on() {
+                m.set_win_reveal(0.0);
+                let uw = ui.clone();
+                Timer::single_shot(Duration::from_millis(20), move || {
                     if let Some(m) = uw.upgrade() {
-                        m.window().set_minimized(false);
-                        if m.global::<Fx>().get_on() {
-                            m.set_win_reveal(0.0);
-                            let uw2 = uw.clone();
-                            Timer::single_shot(Duration::from_millis(20), move || {
-                                if let Some(m2) = uw2.upgrade() {
-                                    m2.set_win_reveal(1.0);
-                                }
-                            });
-                        } else {
-                            m.set_win_reveal(1.0);
-                        }
-                        let _ = m.show();
+                        m.set_win_reveal(1.0);
                     }
                 });
-                let uw_close = ui_weak.clone();
-                hud.on_close_hud(move || {
-                    if let Some(m) = uw_close.upgrade() {
-                        m.invoke_toggle_hud();
-                    }
-                });
-                let hw = hud.as_weak();
-                hud.on_drag_delta(move |dx, dy| {
-                    if let Some(h) = hw.upgrade() {
-                        let pos = h.window().position();
-                        let sf = h.window().scale_factor();
-                        h.window().set_position(PhysicalPosition::new(
-                            pos.x + (dx * sf) as i32,
-                            pos.y + (dy * sf) as i32,
-                        ));
-                    }
-                });
-                let hw_end = hud.as_weak();
-                let e_pos = eng.clone();
-                hud.on_drag_end(move || {
-                    if let Some(h) = hw_end.upgrade() {
-                        let pos = h.window().position();
-                        let mut c = e_pos.config.lock().unwrap();
-                        c.hud.pos_x = pos.x;
-                        c.hud.pos_y = pos.y;
-                        storage::save_config(&c);
-                    }
-                });
-                let (hud_cfg, fx_on) = {
-                    let c = eng.config.lock().unwrap();
-                    (c.hud, c.safety.effects)
-                };
-                i18n::apply_to_hud(&hud);
-                hud.global::<Fx>().set_on(fx_on);
-                apply_hud_layout(&hud, &hud_cfg, true);
-                let init_x = if hud_cfg.pos_x >= 0 {
-                    hud_cfg.pos_x
-                } else {
-                    320
-                };
-                let init_y = if hud_cfg.pos_y >= 0 {
-                    hud_cfg.pos_y
-                } else {
-                    24
-                };
-                hud.window()
-                    .set_position(PhysicalPosition::new(init_x, init_y));
-                st.hud = Some(hud);
+            } else {
+                m.set_win_reveal(1.0);
             }
+            let _ = m.show();
         }
-        if let Some(h) = st.hud.as_ref() {
-            let (hud_cfg, fx_on) = {
-                let c = eng.config.lock().unwrap();
-                (c.hud, c.safety.effects)
-            };
-            h.global::<Fx>().set_on(fx_on);
-            i18n::apply_to_hud(h);
-            apply_hud_layout(h, &hud_cfg, true);
-            let _ = h.show();
-            apply_rounded_corners_to_own_windows();
-        }
-    } else if let Some(h) = st.hud.take() {
-        let _ = h.hide();
-        drop(h);
+        _ => {}
     }
 }
 

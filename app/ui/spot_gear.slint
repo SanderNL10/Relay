@@ -1,6 +1,6 @@
 import { Mac } from "theme.slint";
 import { Tr } from "i18n.slint";
-import { MacBtn, MacGroup, MacDivider, MacInput, MacSegmented } from "widgets.slint";
+import { MacBtn, MacGroup, MacDivider, MacInput, MacSegmented, Press } from "widgets.slint";
 import { IconCloseTitle } from "icons.slint";
 
 export component SpotGearWindow inherits Window {
@@ -68,7 +68,7 @@ export component SpotGearWindow inherits Window {
                         y: (parent.height - self.height) / 2;
                         border-radius: 6px;
                         background: close-ta.has-hover ? Mac.danger-soft : transparent;
-                        close-ta := TouchArea {
+                        close-ta := Press { label: Tr.common-close;
                             mouse-cursor: pointer;
                             clicked => { root.close-window(); }
                         }
@@ -135,7 +135,7 @@ export component SpotGearWindow inherits Window {
                             spacing: 8px;
                             alignment: space-between;
                             Text { text: Tr.spot-delay-ms; font-size: 13px; color: Mac.label; vertical-alignment: center; }
-                            MacInput {
+                            MacInput { label: Tr.spot-delay-ms;
                                 width: 84px;
                                 height: 28px;
                                 y: (parent.height - self.height) / 2;
@@ -153,7 +153,7 @@ export component SpotGearWindow inherits Window {
                             spacing: 8px;
                             alignment: space-between;
                             Text { text: Tr.spot-order + " (1-" + root.spot-max-order + ")"; font-size: 13px; color: Mac.label; vertical-alignment: center; }
-                            MacInput {
+                            MacInput { label: Tr.spot-order;
                                 width: 64px;
                                 height: 28px;
                                 y: (parent.height - self.height) / 2;

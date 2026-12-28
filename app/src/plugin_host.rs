@@ -1,8 +1,9 @@
 //! Dynamic Win32 `.dll` host for Relay v3 cloud plugins.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::c_void;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 
 use windows_sys::Win32::Foundation::HMODULE;
 use windows_sys::Win32::Foundation::FreeLibrary;
@@ -14,16 +15,118 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 
 use crate::plugin_abi::{
-    PluginManifest, RelayHostApi, RelayPluginEntryFn, RelayPluginVTable, RELAY_PLUGIN_ABI_VERSION,
-    RELAY_PLUGIN_ENTRY_SYMBOL,
+    FloatingBarService, HumanizeService, MultiSpotService, PluginManifest, RelayHostApi,
+    RelayPluginEntryFn, RelayPluginVTable, RelaySlice, SchedulerService, ScreenTriggerService,
+    ThemesService, RELAY_PLUGIN_ABI_VERSION, RELAY_PLUGIN_ENTRY_SYMBOL,
 };
 use crate::plugin_cloud::validate_plugin_id;
+use crate::plugins;
 
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 const MAX_LOG_BYTES: usize = 4 * 1024;
 
-// shortcut: RelayHostApi v1 get_setting lacks plugin_id; store per-(id, key) and match key on callback.
-// Upgrade to a per-plugin context pointer or plugin_id parameter in ABI v2.
+/// The service table of one official plugin, while its DLL is loaded.
+pub struct ServiceSlot(RwLock<LoadedService>);
+
+struct LoadedService {
+    /// Goes up on every load, so handles made by an earlier load are recognised as stale.
+    generation: u64,
+    table: *const c_void,
+}
+
+// SAFETY: the tables are immutable statics inside the DLL; the lock keeps the DLL loaded while in use.
+unsafe impl Send for LoadedService {}
+unsafe impl Sync for LoadedService {}
+
+impl ServiceSlot {
+    const fn new() -> Self {
+        Self(RwLock::new(LoadedService { generation: 0, table: std::ptr::null() }))
+    }
+
+    /// Waits until no call into the plugin is running, then swaps the table.
+    fn set(&self, table: *const c_void) {
+        let mut slot = self.0.write().unwrap_or_else(|e| e.into_inner());
+        slot.table = table;
+        if !table.is_null() {
+            slot.generation += 1;
+        }
+    }
+}
+
+/// Links a service table type to the plugin that provides it.
+pub trait Service: Sized + 'static {
+    const PLUGIN: &'static str;
+    fn slot() -> &'static ServiceSlot;
+
+    /// Runs `f` while the plugin is guaranteed to stay loaded; `None` when it is not installed.
+    fn call<R>(f: impl FnOnce(&Self) -> R) -> Option<R> {
+        let slot = Self::slot().0.read().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: `load_and_enable` only stores the table that belongs to `PLUGIN`.
+        unsafe { (slot.table as *const Self).as_ref() }.map(f)
+    }
+}
+
+macro_rules! services {
+    ($($ty:ident => $id:path),* $(,)?) => {
+        $(impl Service for $ty {
+            const PLUGIN: &'static str = $id;
+            fn slot() -> &'static ServiceSlot {
+                static SLOT: ServiceSlot = ServiceSlot::new();
+                &SLOT
+            }
+        })*
+
+        fn service_slot(id: &str) -> Option<&'static ServiceSlot> {
+            $(if id == <$ty as Service>::PLUGIN {
+                return Some(<$ty as Service>::slot());
+            })*
+            None
+        }
+    };
+}
+
+services! {
+    ScreenTriggerService => plugins::PLUGIN_SCREEN_TRIGGER,
+    FloatingBarService => plugins::PLUGIN_FLOATING_BAR,
+    MultiSpotService => plugins::PLUGIN_MULTI_SPOT,
+    HumanizeService => plugins::PLUGIN_HUMANIZE,
+    ThemesService => plugins::PLUGIN_THEMES,
+    SchedulerService => plugins::PLUGIN_SCHEDULER,
+}
+
+/// An object created inside a plugin. Calls do nothing once that plugin has been unloaded.
+pub struct Handle<S: Service> {
+    ptr: *mut c_void,
+    generation: u64,
+    free: fn(&S, *mut c_void),
+}
+
+// SAFETY: a handle has one owner, and plugins only tie objects to a thread where documented.
+unsafe impl<S: Service> Send for Handle<S> {}
+
+impl<S: Service> Handle<S> {
+    pub fn new(create: impl FnOnce(&S) -> *mut c_void, free: fn(&S, *mut c_void)) -> Option<Self> {
+        let slot = S::slot().0.read().unwrap_or_else(|e| e.into_inner());
+        let service = unsafe { (slot.table as *const S).as_ref() }?;
+        let ptr = create(service);
+        (!ptr.is_null()).then_some(Self { ptr, generation: slot.generation, free })
+    }
+
+    pub fn call<R>(&self, f: impl FnOnce(&S, *mut c_void) -> R) -> Option<R> {
+        let slot = S::slot().0.read().unwrap_or_else(|e| e.into_inner());
+        if slot.generation != self.generation {
+            return None;
+        }
+        unsafe { (slot.table as *const S).as_ref() }.map(|service| f(service, self.ptr))
+    }
+}
+
+impl<S: Service> Drop for Handle<S> {
+    fn drop(&mut self) {
+        self.call(self.free);
+    }
+}
+
 fn settings_store() -> &'static Mutex<HashMap<(String, String), String>> {
     static STORE: OnceLock<Mutex<HashMap<(String, String), String>>> = OnceLock::new();
     STORE.get_or_init(|| Mutex::new(HashMap::new()))
@@ -33,13 +136,12 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-unsafe extern "C" fn host_log(level: u32, msg_ptr: *const u8, msg_len: usize) {
-    if msg_ptr.is_null() || msg_len == 0 {
+unsafe extern "C" fn host_log(level: u32, msg: RelaySlice) {
+    if msg.is_empty() {
         return;
     }
-    let len = msg_len.min(MAX_LOG_BYTES);
-    let bytes = unsafe { std::slice::from_raw_parts(msg_ptr, len) };
-    let msg = String::from_utf8_lossy(bytes);
+    let bytes = unsafe { msg.as_bytes() };
+    let msg = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_LOG_BYTES)]);
     eprintln!("[plugin:{level}] {msg}");
 }
 
@@ -114,26 +216,16 @@ unsafe extern "C" fn host_get_idle_ms() -> u64 {
 }
 
 unsafe extern "C" fn host_get_setting(
-    key_ptr: *const u8,
-    key_len: usize,
+    plugin_id: RelaySlice,
+    key: RelaySlice,
     out_ptr: *mut u8,
     out_cap: usize,
 ) -> usize {
-    if key_ptr.is_null() || key_len == 0 {
-        return 0;
-    }
-    let key_bytes = unsafe { std::slice::from_raw_parts(key_ptr, key_len.min(256)) };
-    let Ok(key) = std::str::from_utf8(key_bytes) else {
-        return 0;
-    };
+    let name = unsafe { (plugin_id.to_text(), key.to_text()) };
     let Ok(guard) = settings_store().lock() else {
         return 0;
     };
-    let Some(val) = guard
-        .iter()
-        .find(|((_, k), _)| k == key)
-        .map(|(_, v)| v.as_bytes())
-    else {
+    let Some(val) = guard.get(&name).map(|v| v.as_bytes()) else {
         return 0;
     };
     if out_ptr.is_null() || out_cap == 0 {
@@ -158,7 +250,6 @@ static HOST_API: RelayHostApi = RelayHostApi {
 struct LoadedPlugin {
     module: HMODULE,
     vtable: *const RelayPluginVTable,
-    manifest: PluginManifest,
 }
 
 // HMODULE and static plugin vtable pointers are only accessed through `&mut PluginHost`.
@@ -237,6 +328,14 @@ impl PluginHost {
             if rc != 0 {
                 return Err(format!("Plugin '{}' init failed with code {rc}", id));
             }
+            if let Some(slot) = service_slot(id) {
+                let table = unsafe { (vt.service)() };
+                if table.is_null() {
+                    unsafe { (vt.shutdown)() };
+                    return Err(format!("Plugin '{}' has no service table", id));
+                }
+                slot.set(table);
+            }
             Ok((vtable, manifest))
         })();
 
@@ -247,7 +346,6 @@ impl PluginHost {
                     LoadedPlugin {
                         module,
                         vtable,
-                        manifest: manifest.clone(),
                     },
                 );
                 Ok(manifest)
@@ -265,6 +363,9 @@ impl PluginHost {
         let Some(plugin) = self.loaded.remove(id) else {
             return false;
         };
+        if let Some(slot) = service_slot(id) {
+            slot.set(std::ptr::null());
+        }
         unsafe {
             let vt = &*plugin.vtable;
             (vt.shutdown)();
@@ -291,49 +392,44 @@ impl PluginHost {
             }
         }
     }
-
-    pub fn set_setting(&mut self, id: &str, key: &str, val: &str) -> Result<(), String> {
-        if let Ok(mut store) = settings_store().lock() {
-            store.insert((id.to_string(), key.to_string()), val.to_string());
-        }
-        let Some(plugin) = self.loaded.get(id) else {
-            return Ok(());
-        };
-        let rc = unsafe {
-            let vt = &*plugin.vtable;
-            (vt.on_setting_changed)(key.as_ptr(), key.len(), val.as_ptr(), val.len())
-        };
-        if rc != 0 {
-            return Err(format!("Plugin '{}' rejected setting '{key}' (code {rc})", id));
-        }
-        Ok(())
-    }
-
-    pub fn trigger_action(&mut self, id: &str, key: &str) -> Result<(), String> {
-        let Some(plugin) = self.loaded.get(id) else {
-            return Err(format!("Plugin '{}' is not loaded", id));
-        };
-        let rc = unsafe {
-            let vt = &*plugin.vtable;
-            (vt.on_action)(key.as_ptr(), key.len())
-        };
-        if rc != 0 {
-            return Err(format!("Plugin '{}' action '{key}' failed (code {rc})", id));
-        }
-        Ok(())
-    }
-
-    pub fn list_manifests(&self) -> Vec<PluginManifest> {
-        let mut out: Vec<PluginManifest> =
-            self.loaded.values().map(|p| p.manifest.clone()).collect();
-        out.sort_by(|a, b| a.id.cmp(&b.id));
-        out
-    }
 }
 
 impl Drop for PluginHost {
     fn drop(&mut self) {
         self.unload_all();
+    }
+}
+
+/// Every plugin built from `plugins/`, loaded for one test. Tests that use plugins run one at a
+/// time, because a process can only have one copy of a plugin active.
+#[cfg(test)]
+pub(crate) struct DevPlugins {
+    pub host: PluginHost,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl DevPlugins {
+    /// Takes the lock without loading anything.
+    pub fn none() -> Self {
+        static LOCK: Mutex<()> = Mutex::new(());
+        let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        Self { host: PluginHost::new(), _lock }
+    }
+
+    pub fn all() -> Self {
+        let mut dev = Self::none();
+        for meta in plugins::REGISTRY {
+            dev.host.load_and_enable(meta.id, &Self::dll(meta.id)).unwrap();
+        }
+        dev
+    }
+
+    pub fn dll(id: &str) -> std::path::PathBuf {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../plugins/target/release/relay_{id}.dll"));
+        assert!(path.is_file(), "build the plugins first: cargo build --release in plugins/");
+        path
     }
 }
 
@@ -344,9 +440,51 @@ mod tests {
     #[test]
     fn host_starts_empty_and_rejects_missing_dll() {
         let mut host = PluginHost::new();
-        assert!(host.list_manifests().is_empty());
         let missing = Path::new("nonexistent_plugin_12345.dll");
         assert!(host.load_and_enable("test_plugin", missing).is_err());
         assert!(!host.unload("test_plugin"));
+    }
+
+    #[test]
+    fn services_exist_only_while_loaded_and_old_handles_go_stale() {
+        let new_renderer = || {
+            Handle::<ThemesService>::new(
+                |s| unsafe { (s.renderer_new)(32, 32) },
+                |s, p| unsafe { (s.renderer_free)(p) },
+            )
+        };
+        let step = |h: &Handle<ThemesService>| {
+            h.call(|s, p| unsafe { (s.renderer_step)(p, 1, 0.05, 0).len })
+        };
+        let mut dev = DevPlugins::none();
+        assert!(new_renderer().is_none());
+
+        let dll = DevPlugins::dll("themes");
+        dev.host.load_and_enable("themes", &dll).unwrap();
+        let old = new_renderer().unwrap();
+        assert_eq!(step(&old), Some(32 * 32 * 4));
+
+        dev.host.unload("themes");
+        assert_eq!(step(&old), None);
+        dev.host.load_and_enable("themes", &dll).unwrap();
+        assert_eq!(step(&old), None, "a handle from an earlier load must never be used");
+        assert_eq!(step(&new_renderer().unwrap()), Some(32 * 32 * 4));
+    }
+
+    #[test]
+    fn every_plugin_reloads_and_its_thread_can_exit() {
+        let _ = std::thread::spawn(|| {
+            for _ in 0..3 {
+                let dev = DevPlugins::all();
+                let bar = crate::hud::FloatingBar::open(-4000, -4000, |_| {}).unwrap();
+                bar.edit(|s| s.metrics = "1 click".into());
+                bar.show();
+                assert!(bar.is_visible());
+                drop(bar);
+                drop(dev);
+            }
+        })
+        .join()
+        .unwrap();
     }
 }

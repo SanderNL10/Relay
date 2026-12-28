@@ -1,6 +1,6 @@
 import { Mac, Fx } from "theme.slint";
 import { Tr } from "i18n.slint";
-import { MacBtn, MacGroup, MacDivider } from "widgets.slint";
+import { MacBtn, MacGroup, MacDivider, Press } from "widgets.slint";
 
 component ResetCheckRow inherits Rectangle {
     in property <string> label;
@@ -12,7 +12,7 @@ component ResetCheckRow inherits Rectangle {
     background: ta.has-hover ? #FFFFFF08 : transparent;
     animate background { duration: Fx.on ? 100ms : 0ms; }
 
-    ta := TouchArea {
+    ta := Press { label: root.label; checkable: true; checked: root.checked;
         mouse-cursor: pointer;
         clicked => {
             root.checked = !root.checked;
@@ -33,9 +33,9 @@ component ResetCheckRow inherits Rectangle {
             height: 18px;
             y: (parent.height - self.height) / 2;
             border-radius: 5px;
-            background: root.checked ? #FFFFFF : #FFFFFF0A;
+            background: root.checked ? Mac.accent : #FFFFFF0A;
             border-width: 1px;
-            border-color: root.checked ? #FFFFFF : #FFFFFF38;
+            border-color: root.checked ? Mac.accent : #FFFFFF38;
             animate background, border-color { duration: Fx.on ? 110ms : 0ms; }
 
             if root.checked : Path {
@@ -45,7 +45,7 @@ component ResetCheckRow inherits Rectangle {
                 height: 10px;
                 viewbox-width: 12;
                 viewbox-height: 10;
-                stroke: #141416;
+                stroke: Mac.on-accent;
                 stroke-width: 2px;
                 MoveTo { x: 1.5; y: 5.2; }
                 LineTo { x: 4.5; y: 8.2; }
@@ -113,7 +113,7 @@ export component ResetDataModal inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         border-radius: 16px;
-        background: #1B1B1D;
+        background: Mac.surface-overlay;
         border-width: 1px;
         border-color: #FFFFFF22;
         drop-shadow-blur: 28px;

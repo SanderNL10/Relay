@@ -104,45 +104,105 @@ pub fn current_version_changelog() -> ChangelogNotes {
         simple: vec![
             entry(
                 ChangeKind::New,
-                "Relay v3 — Biggest update yet",
-                "Modular plugins (all off by default), animated themes, Windows OCR triggers, Scheduler, .relay backups, first-run welcome guide, and a redesigned Settings UI.",
+                "Cozier themes",
+                "Redrawn scenes with more detail: a snow cabin, a lighthouse, a campfire, a sleeping cat and more.",
             ),
             entry(
                 ChangeKind::New,
-                "More Plugins & DLL loader",
-                "Screen Trigger, Floating Mini Bar, Multi-Spot, Humanize, Themes, and Scheduler start OFF to keep idle RAM low. Added a SHA-256 verified .dll plugin loader ready for downloadable plugins.",
+                "Frosted glass",
+                "The background is blurred behind panels, so text is easy to read.",
             ),
             entry(
                 ChangeKind::New,
-                "Themes, Scheduler & Kite Software Discord",
-                "Added live weather/pixel/media backgrounds, countdown and clock scheduling, and a Join Discord button for Kite Software in Settings → Updates.",
+                "Drag to reorder",
+                "Drag macro steps into a new order, with a springy wobble when animations are on.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Mouse, Macro & SourceForge updates",
-                "Renamed Auto Clicker to Mouse with Auto-Scroll, added .relay backup/import conflict handling, and verified in-app updates directly from SourceForge.",
+                "Lighter live themes",
+                "They use about half the CPU at the same frame rate, with a sharper picture.",
+            ),
+            entry(
+                ChangeKind::Improved,
+                "Themes everywhere",
+                "Themes also color the mini bar, pop-ups, dialogs and the spot editor, and fade softly when you switch.",
+            ),
+            entry(
+                ChangeKind::Improved,
+                "Always live",
+                "The Static choice is gone. Turn animations off in Settings to keep themes still.",
+            ),
+            entry(
+                ChangeKind::Improved,
+                "Themes page and welcome screen",
+                "Bigger pictures, less clutter, and a preview that looks like the real app.",
+            ),
+            entry(
+                ChangeKind::New,
+                "Plugins are real downloads",
+                "Relay no longer has plugins inside. Install only what you want; it needs internet once and then works offline.",
+            ),
+            entry(
+                ChangeKind::New,
+                "Undo in the macro editor",
+                "Press Undo or Ctrl+Z to bring back a step you deleted or changed.",
+            ),
+            entry(
+                ChangeKind::New,
+                "Better recording",
+                "Macros now record drags, scrolling, and the back and forward mouse buttons.",
+            ),
+            entry(
+                ChangeKind::New,
+                "Admin app warning",
+                "Relay tells you when Windows blocks clicks in an app that runs as administrator.",
+            ),
+            entry(
+                ChangeKind::Improved,
+                "Plugin pages and updates",
+                "Each plugin has its own page with version, size and a GitHub link. Updating keeps your settings.",
+            ),
+            entry(
+                ChangeKind::Improved,
+                "Keyboard and screen readers",
+                "Most buttons work with Tab, Enter and Space, and more text is translated in all 29 languages.",
+            ),
+            entry(
+                ChangeKind::Fixed,
+                "Safer Scheduler",
+                "It no longer replaces your open macro, skips deleted macros with a message, and starts together with Relay.",
             ),
         ],
         advanced: vec![
             entry(
-                ChangeKind::New,
-                "Modular DLL plugin host (plugin_abi.rs, plugin_cloud.rs, plugin_host.rs)",
-                "Versioned C ABI v1, WinHttp HTTPS catalog fetch with strict GitHub/SourceForge allowlist, mandatory BCrypt SHA-256 verification, atomic install into %APPDATA%\\Relay\\plugins\\<id>\\, and LoadLibraryW/FreeLibrary lifecycle.",
+                ChangeKind::Improved,
+                "Theme CPU use",
+                "Window drawing is built for speed, not small size. Aurora, one core: 26.6% before, 13.6% now.",
             ),
             entry(
                 ChangeKind::New,
-                "Official plugin registry (plugins.rs, callbacks_plugins.rs)",
-                "6 official plugins default OFF (0 extra threads when disabled). Disabling stops threads, drops media buffers, and trims working set.",
+                "Plugin ABI v2",
+                "All six plugins moved out of Relay.exe into DLLs with C service tables. Source and ready-made DLLs are in plugins/ on GitHub.",
             ),
             entry(
                 ChangeKind::New,
-                "Secure .relay v3 envelope (relay_file.rs)",
-                "Canonical sorted-key JSON SHA-256 verification, 4 MB cap, strict deny_unknown_fields parsing, legacy version warning, Win32 OFN_ALLOWMULTISELECT dialog, and Replace/Keep both/Skip conflict modal.",
+                "Drag, wheel and X-button steps",
+                "Click steps have a drag_to target, and playback supports drags for normal and background clicking.",
             ),
             entry(
-                ChangeKind::New,
-                "OCR, Themes & Scheduler",
-                "Added Windows.Media.Ocr (ocr.rs), 6 presets + JSON + monitor-Hz live weather/media backgrounds (themes*.rs), and condvar scheduler (scheduler.rs).",
+                ChangeKind::Improved,
+                "Plugin install",
+                "SHA-256 is checked before the old version is unloaded, then swapped with one rename. Settings and on/off state carry over.",
+            ),
+            entry(
+                ChangeKind::Improved,
+                "Accessibility",
+                "Slint accessibility is on, with roles, labels, actions and a visible focus ring on shared controls.",
+            ),
+            entry(
+                ChangeKind::Fixed,
+                "Scheduler runs",
+                "Saved macros and mouse slots run without touching the open document or config; missing, empty and busy cases are skipped.",
             ),
         ],
     }

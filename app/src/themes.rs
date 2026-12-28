@@ -2,46 +2,29 @@
 //!
 //! Provides 22 procedural backdrops across 4 categories (Classic, Weather, Pixel Art,
 //! Ambient) plus custom Image/GIF/Video media under neutral frosted dark graphite glass.
+//!
+//! Scenes and media are drawn by the `themes` plugin; Relay keeps the preset list and chrome colors.
 
-#[path = "themes_pixel.rs"]
-mod themes_pixel;
-#[path = "themes_scenic.rs"]
-mod themes_scenic;
-#[path = "themes_weather.rs"]
-mod themes_weather;
-
+use crate::plugin_abi::{Backdrop, MediaOptions, RelaySlice, ThemesService};
+use crate::plugin_host::{Handle, Service};
 use crate::types::ThemeColors;
-use image::codecs::gif::GifDecoder;
-use image::imageops::FilterType;
-use image::{AnimationDecoder, RgbaImage};
 use slint::{Color, ComponentHandle};
-use std::fs::File;
-use std::io::BufReader;
+use std::ffi::c_void;
 use std::path::Path;
-use windows::core::{HSTRING, PCWSTR};
-use windows::Win32::Media::MediaFoundation::{
-    IMFAttributes, IMFSample, MFCreateAttributes, MFCreateMediaType, MFCreateSourceReaderFromURL,
-    MFMediaType_Video, MFShutdown, MFStartup, MFVideoFormat_RGB32, MFSTARTUP_NOSOCKET,
-    MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-    MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,
-    MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_VERSION,
-};
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
 const MAX_THEME_JSON_BYTES: u64 = 64 * 1024;
-const MAX_MEDIA_FILE_BYTES: u64 = 64 * 1024 * 1024;
-const MAX_MEDIA_TOTAL_BYTES: usize = 32 * 1024 * 1024;
-const MAX_GIF_FRAMES: usize = 64;
-const MAX_VIDEO_FRAMES: usize = 60;
-const LIVE_W: u32 = 200;
-const LIVE_H: u32 = 168;
+// Half the window at 100% scaling: sharp enough for soft scenery.
+const LIVE_W: u32 = 440;
+const LIVE_H: u32 = 370;
 pub const PIXEL_LIVE_W: u32 = 160;
 pub const PIXEL_LIVE_H: u32 = 135;
-pub const THUMB_W: u32 = 160;
-pub const THUMB_H: u32 = 96;
+pub const THUMB_W: u32 = 320;
+pub const THUMB_H: u32 = 270;
 pub const PIXEL_THUMB_W: u32 = 80;
-pub const PIXEL_THUMB_H: u32 = 48;
-const RPC_E_CHANGED_MODE_CODE: i32 = 0x80010106_u32 as i32;
+pub const PIXEL_THUMB_H: u32 = 68;
+
+/// Scene time shown in stills.
+const STILL_AT_SEC: f32 = 1.45;
 
 pub const CAT_CLASSIC: i32 = 0;
 pub const CAT_WEATHER: i32 = 1;
@@ -476,13 +459,139 @@ fn theme_shadow_rgb(preset: &ThemePreset) -> (u8, u8, u8) {
     (ch(t.0, m.0, b.0), ch(t.1, m.1, b.1), ch(t.2, m.2, b.2))
 }
 
+/// Theme accent blended with 30% white for calm chrome, plus whether dark text reads on it.
+fn accent_rgb(preset: &ThemePreset) -> (u8, u8, u8, bool) {
+    let (r0, g0, b0, _) = parse_hex_color(preset.accent_hex).unwrap_or((0xFF, 0xFF, 0xFF, 0xFF));
+    let mix = |c: u8| (c as f32 * 0.70 + 255.0 * 0.30).round().clamp(0.0, 255.0) as u8;
+    let (r, g, b) = (mix(r0), mix(g0), mix(b0));
+    let lum = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32) / 255.0;
+    (r, g, b, lum > 0.52)
+}
+
+/// Solid `0xRRGGBB` colors for windows with no scene behind them (spot editor, Floating Mini Bar).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Palette {
+    pub window: u32,
+    pub surface: u32,
+    pub group: u32,
+    pub well: u32,
+    pub btn: u32,
+    pub btn_hover: u32,
+    pub btn_press: u32,
+    pub accent: u32,
+    pub accent_hover: u32,
+    pub on_accent: u32,
+}
+
+const STOCK_PALETTE: Palette = Palette {
+    window: 0x171717,
+    surface: 0x202020,
+    group: 0x1E1E1E,
+    well: 0x131313,
+    btn: 0x282828,
+    btn_hover: 0x323232,
+    btn_press: 0x202020,
+    accent: 0xFFFFFF,
+    accent_hover: 0xF0F0F0,
+    on_accent: 0x09090B,
+};
+
+impl Default for Palette {
+    fn default() -> Self {
+        STOCK_PALETTE
+    }
+}
+
+pub fn opaque_palette(preset_id: &str) -> Palette {
+    let preset = find_preset(preset_id);
+    if preset.effect_id == 0 {
+        return STOCK_PALETTE;
+    }
+    let rgb = |r: u8, g: u8, b: u8| u32::from_be_bytes([0, r, g, b]);
+    let (sr, sg, sb) = theme_shadow_rgb(preset);
+    let lift = |n: u8| rgb(sr + n, sg + n, sb + n + n / 4);
+    let (r, g, b, dark_text) = accent_rgb(preset);
+    Palette {
+        window: lift(8),
+        surface: lift(14),
+        group: lift(12),
+        well: lift(3),
+        btn: lift(24),
+        btn_hover: lift(34),
+        btn_press: lift(16),
+        accent: rgb(r, g, b),
+        accent_hover: rgb(r.saturating_add(14), g.saturating_add(14), b.saturating_add(14)),
+        on_accent: if dark_text { 0x09090B } else { 0xFFFFFF },
+    }
+}
+
+/// The palette in force: stock while the Themes plugin is off or your own picture is shown.
+pub fn active_palette(cfg: &crate::types::AppConfig) -> Palette {
+    if cfg.plugins.is_enabled(crate::plugins::PLUGIN_THEMES) && cfg.theme.bg_media_path.trim().is_empty() {
+        opaque_palette(&cfg.theme.active_id)
+    } else {
+        STOCK_PALETTE
+    }
+}
+
+pub fn apply_palette(mac: crate::Mac<'_>, p: &Palette) {
+    let c = |v: u32| Color::from_argb_encoded(0xFF00_0000 | v);
+    let soft_alpha = if *p == STOCK_PALETTE { 0x1A00_0000 } else { 0x2600_0000 };
+    let soft = Color::from_argb_encoded(soft_alpha | p.accent);
+    mac.set_window(c(p.window));
+    mac.set_surface_overlay(c(p.surface));
+    mac.set_group(c(p.group));
+    mac.set_well(c(p.well));
+    mac.set_btn_top(c(p.btn));
+    mac.set_btn_hover_top(c(p.btn_hover));
+    mac.set_btn_press(c(p.btn_press));
+    mac.set_accent(c(p.accent));
+    mac.set_accent_blue(c(p.accent));
+    mac.set_blue(c(p.accent));
+    mac.set_accent_hover(c(p.accent_hover));
+    mac.set_accent_soft(soft);
+    mac.set_chip_active_bg(soft);
+    mac.set_on_accent(c(p.on_accent));
+}
+
+#[cfg(test)]
+mod palette_tests {
+    use super::*;
+
+    fn luminance(v: u32) -> f32 {
+        let [_, r, g, b] = v.to_be_bytes();
+        let lin = |c: u8| {
+            let c = c as f32 / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    }
+
+    fn contrast(a: u32, b: u32) -> f32 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn stock_is_stock_and_every_theme_reads() {
+        assert_eq!(opaque_palette("stock"), STOCK_PALETTE);
+        for preset in PRESETS {
+            let p = opaque_palette(preset.id);
+            assert!(contrast(p.accent, p.on_accent) >= 4.5, "{}: accent text", preset.id);
+            assert!(contrast(p.window, 0xFFFFFF) >= 7.0, "{}: window text", preset.id);
+            if preset.effect_id != 0 {
+                assert_ne!(p, STOCK_PALETTE, "{}", preset.id);
+            }
+        }
+    }
+}
+
 /// Switches Relay's UI surfaces between opaque neutral graphite (`bg_active = false`)
 /// and hue-tinted translucent frosted glass (`bg_active = true`) with a restrained
 /// per-theme accent (pure monochrome white when `stock` or inactive).
 pub fn apply_chrome_for_background(
     ui: &crate::MainWindow,
     bg_active: bool,
-    dim_pct: u32,
     preset_id: &str,
 ) {
     let mac = ui.global::<crate::Mac>();
@@ -490,13 +599,8 @@ pub fn apply_chrome_for_background(
     let themed = bg_active && preset.effect_id != 0;
 
     let (accent, accent_hover, accent_soft, on_accent) = if themed {
-        let (r0, g0, b0, _) = parse_hex_color(preset.accent_hex).unwrap_or((0xFF, 0xFF, 0xFF, 0xFF));
-        // Blend 70% theme accent + 30% white for calm, cohesive desktop chrome.
-        let r = (r0 as f32 * 0.70 + 255.0 * 0.30).round().clamp(0.0, 255.0) as u8;
-        let g = (g0 as f32 * 0.70 + 255.0 * 0.30).round().clamp(0.0, 255.0) as u8;
-        let b = (b0 as f32 * 0.70 + 255.0 * 0.30).round().clamp(0.0, 255.0) as u8;
-        let lum = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32) / 255.0;
-        let on = if lum > 0.52 {
+        let (r, g, b, dark_text) = accent_rgb(preset);
+        let on = if dark_text {
             Color::from_rgb_u8(0x09, 0x09, 0x0B)
         } else {
             Color::from_rgb_u8(0xFF, 0xFF, 0xFF)
@@ -530,28 +634,14 @@ pub fn apply_chrome_for_background(
         } else {
             (0x0C, 0x0C, 0x10)
         };
-        // Pixel-art scenes get +12% glass opacity floor so crisp 1px details never break text legibility.
-        let (sidebar_a, group_a, well_a, chip_a, chip_act_a) = if preset.is_pixel {
-            (0x90, 0x88, 0x70, 0x52, 0x6E)
-        } else {
-            (0x78, 0x68, 0x52, 0x36, 0x54)
-        };
-        ui.set_bg_dim_opacity((dim_pct.min(80) as f32) / 100.0);
-        mac.set_window(Color::from_argb_u8(0x00, 0x00, 0x00, 0x00));
-        mac.set_sidebar(Color::from_argb_u8(sidebar_a, sr, sg, sb));
-        mac.set_footer(Color::from_argb_u8(sidebar_a, sr, sg, sb));
-        mac.set_group(Color::from_argb_u8(
-            group_a,
-            sr.saturating_add(4),
-            sg.saturating_add(4),
-            sb.saturating_add(6),
-        ));
-        mac.set_well(Color::from_argb_u8(
-            well_a,
-            sr.saturating_sub(2),
-            sg.saturating_sub(2),
-            sb.saturating_sub(2),
-        ));
+        let (chip_a, chip_act_a) = if preset.is_pixel { (0x52, 0x6E) } else { (0x36, 0x54) };
+        // The frosted glass picture already holds the panel color, so panels add nothing on top.
+        let clear = Color::from_argb_u8(0, 0, 0, 0);
+        mac.set_window(clear);
+        mac.set_sidebar(clear);
+        mac.set_footer(clear);
+        mac.set_group(clear);
+        mac.set_well(Color::from_argb_u8(0x48, 0x00, 0x00, 0x00));
         mac.set_surface_overlay(Color::from_argb_u8(
             0xEE,
             sr.saturating_add(8),
@@ -584,7 +674,6 @@ pub fn apply_chrome_for_background(
         mac.set_label_sec(Color::from_argb_u8(0xFF, 0xE6, 0xE6, 0xEA));
         mac.set_label_ter(Color::from_argb_u8(0xFF, 0xC0, 0xC0, 0xCA));
     } else {
-        ui.set_bg_dim_opacity(0.0);
         mac.set_chip_active_bg(accent_soft);
         mac.set_window(Color::from_argb_u8(0xFF, 0x17, 0x17, 0x17));
         mac.set_sidebar(Color::from_argb_u8(0xFF, 0x11, 0x11, 0x11));
@@ -609,968 +698,255 @@ pub fn apply_chrome_for_background(
     }
 }
 
-/// Darkens an RGBA buffer in place by `dim_pct` (0..=80) using integer math.
-fn apply_dim_inplace(rgba: &mut [u8], dim_pct: u32) {
-    let dim = dim_pct.min(80);
-    if dim == 0 {
-        return;
+/// A background ready to show: the picture, and the frosted glass version for inside the panels.
+pub struct Shown {
+    pub sharp: slint::Image,
+    pub glass: slint::Image,
+}
+
+pub fn show_background(ui: &crate::MainWindow, shown: Shown) {
+    let mac = ui.global::<crate::Mac>();
+    mac.set_glass_scale(ui.window().scale_factor());
+    mac.set_glass(shown.glass);
+    ui.set_bg_image(shown.sharp);
+}
+
+pub fn clear_background(ui: &crate::MainWindow) {
+    show_background(ui, Shown { sharp: Default::default(), glass: Default::default() });
+}
+
+/// Color of the frosted glass, `0xAARRGGBB`. Pixel art has hard, bright details, so it gets more.
+fn glass_tint(effect: u8) -> u32 {
+    let preset = find_preset_by_effect(effect);
+    let ((r, g, b), a) = match (preset.effect_id, preset.is_pixel) {
+        (0, _) => ((0x0C, 0x0C, 0x10), 0x8Cu32),
+        (_, true) => (theme_shadow_rgb(preset), 0x9C),
+        (_, false) => (theme_shadow_rgb(preset), 0x84),
+    };
+    a << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32
+}
+
+type Pixels = slint::SharedPixelBuffer<slint::Rgb8Pixel>;
+
+const FADE_FRAMES: u32 = 9;
+
+/// Draws scenes and custom pictures with the plugin. Returns `None` when the plugin is missing.
+pub struct LiveBgRenderer {
+    handle: Handle<ThemesService>,
+    w: u32,
+    h: u32,
+    /// Sharp and glass, used in turns: one pair is on screen while the other is drawn.
+    frames: [[Pixels; 2]; 2],
+    effect: u8,
+    /// The last frame of the previous theme and how many frames of the fade are done.
+    fade: Option<([Pixels; 2], u32)>,
+}
+
+impl LiveBgRenderer {
+    pub fn with_size(w: u32, h: u32) -> Option<Self> {
+        let (w, h) = (w.max(16), h.max(16));
+        let handle = Self::open(w, h)?;
+        let frames = std::array::from_fn(|_| std::array::from_fn(|_| Pixels::new(0, 0)));
+        Some(Self { handle, w, h, frames, effect: 0, fade: None })
     }
-    let keep = 100 - dim;
-    let mut lut = [0u8; 256];
-    for (i, slot) in lut.iter_mut().enumerate() {
-        *slot = ((i as u32 * keep + 50) / 100) as u8;
+
+    fn open(w: u32, h: u32) -> Option<Handle<ThemesService>> {
+        Handle::new(
+            |s: &ThemesService| unsafe { (s.renderer_new)(w, h) },
+            |s, p| unsafe { (s.renderer_free)(p) },
+        )
     }
-    for px in rgba.chunks_exact_mut(4) {
-        px[0] = lut[px[0] as usize];
-        px[1] = lut[px[1] as usize];
-        px[2] = lut[px[2] as usize];
+
+    pub fn for_effect(effect: u8) -> Option<Self> {
+        let (w, h) = live_dimensions_for_effect(effect);
+        Self::with_size(w, h)
+    }
+
+    /// Pixel art and scenery are drawn at different sizes.
+    fn fit(&mut self, effect: u8) -> Option<()> {
+        let size = live_dimensions_for_effect(effect);
+        if size != (self.w, self.h) {
+            self.handle = Self::open(size.0, size.1)?;
+            (self.w, self.h) = size;
+        }
+        Some(())
+    }
+
+    /// Advances the scene by `dt_sec` and returns it as an image.
+    pub fn step(&mut self, effect: u8, dt_sec: f32, dim_pct: u32) -> Option<slint::Image> {
+        self.fit(effect)?;
+        self.handle
+            .call(|s, p| unsafe {
+                let frame = (s.renderer_step)(p, effect, dt_sec, dim_pct);
+                rgba_image(frame.as_bytes(), self.w, self.h)
+            })
+            .flatten()
+    }
+
+    /// Advances the scene by `dt_sec` and draws it as large as `size`, so showing it is a plain
+    /// copy. With `fade` on, a different scene than last time fades in over the next frames.
+    pub fn draw(&mut self, effect: u8, dt_sec: f32, dim_pct: u32, size: slint::PhysicalSize, fade: bool) -> Option<Shown> {
+        self.fit(effect)?;
+        let on_screen = &self.frames[0];
+        if effect != self.effect {
+            let can_fade = fade && self.effect != 0 && on_screen[0].width() == size.width && on_screen[0].height() == size.height;
+            self.fade = can_fade.then(|| (on_screen.clone(), 0));
+            self.effect = effect;
+        }
+        // Headings sit right on the picture, and pixel art is full of small bright blocks.
+        let dim_pct = if preset_is_pixel(effect) { 100 - (100 - dim_pct.min(100)) * 66 / 100 } else { dim_pct };
+        self.present(size, glass_tint(effect), |s, p, out| unsafe {
+            (s.renderer_draw)(p, effect, dt_sec, dim_pct, out)
+        })
+    }
+
+    pub fn draw_picture(&mut self, (rgba, w, h, _): &MediaFrame, dim_pct: u32, size: slint::PhysicalSize) -> Option<Shown> {
+        self.present(size, glass_tint(0), |s, p, out| unsafe {
+            (s.renderer_draw_picture)(p, RelaySlice { ptr: rgba.as_ptr(), len: rgba.len() }, *w, *h, dim_pct, out)
+        })
+    }
+
+    fn present(
+        &mut self,
+        size: slint::PhysicalSize,
+        tint: u32,
+        draw: impl FnOnce(&ThemesService, *mut c_void, *const Backdrop) -> bool,
+    ) -> Option<Shown> {
+        let (width, height) = (size.width, size.height);
+        if width == 0 || height == 0 {
+            return None;
+        }
+        self.frames.swap(0, 1);
+        for frame in &mut self.frames[0] {
+            if (frame.width(), frame.height()) != (width, height) {
+                *frame = Pixels::new(width, height);
+            }
+        }
+        let [sharp, glass] = &mut self.frames[0];
+        let out = Backdrop {
+            width,
+            height,
+            sharp: sharp.make_mut_bytes().as_mut_ptr(),
+            glass: glass.make_mut_bytes().as_mut_ptr(),
+            tint,
+        };
+        if !self.handle.call(|s, p| draw(s, p, &out))? {
+            return None;
+        }
+        if let Some((old, done)) = &mut self.fade {
+            *done += 1;
+            let keep = 256 - *done * 256 / FADE_FRAMES;
+            for (new, old) in self.frames[0].iter_mut().zip(old.iter()) {
+                if new.as_bytes().len() == old.as_bytes().len() {
+                    for (n, o) in new.make_mut_bytes().iter_mut().zip(old.as_bytes()) {
+                        *n = ((*n as u32 * (256 - keep) + *o as u32 * keep) >> 8) as u8;
+                    }
+                }
+            }
+            if *done >= FADE_FRAMES {
+                self.fade = None;
+            }
+        }
+        let [sharp, glass] = &self.frames[0];
+        Some(Shown { sharp: slint::Image::from_rgb8(sharp.clone()), glass: slint::Image::from_rgb8(glass.clone()) })
+    }
+
+    fn rgba(&mut self, effect: u8, dt_sec: f32) -> Option<Vec<u8>> {
+        self.handle
+            .call(|s, p| unsafe { (s.renderer_step)(p, effect, dt_sec, 0).as_bytes().to_vec() })
     }
 }
 
-/// Renders a single static RGBA frame for any built-in preset (`0` = graphite, `1..=21` = scenes).
-pub fn render_static_scene(effect: u8, w: u32, h: u32) -> Vec<u8> {
-    let tw = w.max(16);
-    let th = h.max(16);
-    let mut r = LiveBgRenderer::with_size(tw, th);
-    let _ = r.step(effect, 1.45);
-    r.buf
+pub fn rgba_image(rgba: &[u8], w: u32, h: u32) -> Option<slint::Image> {
+    if rgba.len() != w as usize * h as usize * 4 {
+        return None;
+    }
+    let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba, w, h);
+    Some(slint::Image::from_rgba8(buf))
 }
 
-/// Renders a thumbnail sized naturally for the theme (`80x48` crisp integer-grid for pixel art,
-/// `160x96` smooth for scenic/weather/ambient).
-pub fn render_theme_thumb(effect: u8) -> (Vec<u8>, u32, u32) {
-    let (tw, th) = if preset_is_pixel(effect) {
+/// A still of the scene as large as `size`, for when animations are off.
+pub fn still_image(effect: u8, dim_pct: u32, size: slint::PhysicalSize) -> Option<Shown> {
+    LiveBgRenderer::for_effect(effect)?.draw(effect, STILL_AT_SEC, dim_pct, size, false)
+}
+
+/// A still of the scene, taken at a moment that shows it well.
+pub fn render_static_scene(effect: u8, w: u32, h: u32) -> Option<Vec<u8>> {
+    LiveBgRenderer::with_size(w, h)?.rgba(effect, STILL_AT_SEC)
+}
+
+pub fn render_theme_thumb(effect: u8) -> Option<(Vec<u8>, u32, u32)> {
+    let (w, h) = if preset_is_pixel(effect) {
         (PIXEL_THUMB_W, PIXEL_THUMB_H)
     } else {
         (THUMB_W, THUMB_H)
     };
-    (render_static_scene(effect, tw, th), tw, th)
+    render_static_scene(effect, w, h).map(|rgba| (rgba, w, h))
 }
 
-/// Procedural backdrop renderer with cached static base layer, IGN dithering,
-/// and crisp integer-grid pixel-art support (reused buffers for low CPU/RAM).
-pub struct LiveBgRenderer {
-    base: Vec<u8>,
-    base_effect: u8,
-    buf: Vec<u8>,
-    px_buf: Vec<u8>,
-    w: u32,
-    h: u32,
-    time: f32,
-    flash: f32,
-    next_flash: f32,
-    bolt_x: f32,
-    bolt_segments: Vec<(f32, f32, f32, f32, f32)>,
-}
+/// `(RGBA pixels, width, height, delay in ms)`
+pub type MediaFrame = (Vec<u8>, u32, u32, u32);
 
-impl Default for LiveBgRenderer {
-    fn default() -> Self {
-        Self::new()
+/// Decodes the custom background; animations return more than one frame.
+pub fn load_media(cfg: &crate::types::ThemeConfig, max_w: u32, max_h: u32) -> Result<Vec<MediaFrame>, String> {
+    #[derive(Default)]
+    struct Loaded {
+        frames: Vec<MediaFrame>,
+        error: String,
     }
-}
-
-impl LiveBgRenderer {
-    pub fn new() -> Self {
-        Self::with_size(LIVE_W, LIVE_H)
+    unsafe extern "C" fn on_frame(ctx: *mut c_void, rgba: RelaySlice, w: u32, h: u32, delay_ms: u32) {
+        (*(ctx as *mut Loaded)).frames.push((rgba.as_bytes().to_vec(), w, h, delay_ms));
     }
-
-    pub fn for_effect(effect_id: u8) -> Self {
-        let (w, h) = live_dimensions_for_effect(effect_id);
-        Self::with_size(w, h)
+    unsafe extern "C" fn on_error(ctx: *mut c_void, text: RelaySlice) {
+        (*(ctx as *mut Loaded)).error = text.to_text();
     }
-
-    pub fn with_size(w: u32, h: u32) -> Self {
-        let tw = w.max(16);
-        let th = h.max(16);
-        Self {
-            base: Vec::new(),
-            base_effect: u8::MAX,
-            buf: Vec::new(),
-            px_buf: Vec::new(),
-            w: tw,
-            h: th,
-            time: 0.0,
-            flash: 0.0,
-            next_flash: 2.2,
-            bolt_x: (tw / 2) as f32,
-            bolt_segments: Vec::new(),
-        }
-    }
-
-    pub fn dimensions(&self) -> (u32, u32) {
-        (self.w, self.h)
-    }
-
-    pub fn drop_buffers(&mut self) {
-        self.base.clear();
-        self.base.shrink_to_fit();
-        self.base_effect = u8::MAX;
-        self.buf.clear();
-        self.buf.shrink_to_fit();
-        self.px_buf.clear();
-        self.px_buf.shrink_to_fit();
-        self.bolt_segments.clear();
-        self.bolt_segments.shrink_to_fit();
-    }
-
-    fn ensure_base(&mut self, effect: u8) {
-        let needed = (self.w as usize) * (self.h as usize) * 4;
-        if self.base_effect == effect && self.base.len() == needed {
-            return;
-        }
-        self.base.resize(needed, 0);
-        self.base_effect = effect;
-        match effect {
-            1..=5 => themes_scenic::bake_base(effect, &mut self.base, self.w, self.h),
-            6..=12 | 19..=21 => themes_weather::bake_base(effect, &mut self.base, self.w, self.h),
-            _ => {
-                for px in self.base.chunks_exact_mut(4) {
-                    px[0] = 0x17;
-                    px[1] = 0x17;
-                    px[2] = 0x17;
-                    px[3] = 0xFF;
-                }
-            }
-        }
-    }
-
-    /// Advances the procedural effect (`0..=21`) and bakes dim darkening into the low-res buffer
-    /// so Slint skips a full-window software alpha-blend scrim every frame.
-    pub fn step_dimmed(&mut self, effect: u8, dt_sec: f32, dim_pct: u32) -> &[u8] {
-        let _ = self.step(effect, dt_sec);
-        apply_dim_inplace(&mut self.buf, dim_pct);
-        &self.buf
-    }
-
-    /// Advances the procedural effect (`0..=21`) and returns a borrowed RGBA slice of `w * h * 4`.
-    pub fn step(&mut self, effect: u8, dt_sec: f32) -> &[u8] {
-        let needed = (self.w as usize) * (self.h as usize) * 4;
-        if self.buf.len() != needed {
-            self.buf.resize(needed, 0);
-        }
-        let dt = if dt_sec.is_finite() {
-            dt_sec.clamp(0.0, 0.25)
-        } else {
-            0.055
-        };
-        self.time = (self.time + dt) % 10_000.0;
-
-        // Pixel-art themes render directly on an integer grid (native or nearest-upscaled).
-        if (13..=18).contains(&effect) {
-            if self.w <= PIXEL_LIVE_W && self.h <= PIXEL_LIVE_H {
-                themes_pixel::render_pixel_frame(effect, &mut self.buf, self.w, self.h, self.time);
-            } else {
-                let px_needed = (PIXEL_LIVE_W as usize) * (PIXEL_LIVE_H as usize) * 4;
-                if self.px_buf.len() != px_needed {
-                    self.px_buf.resize(px_needed, 0);
-                }
-                themes_pixel::render_pixel_frame(
-                    effect,
-                    &mut self.px_buf,
-                    PIXEL_LIVE_W,
-                    PIXEL_LIVE_H,
-                    self.time,
-                );
-                themes_pixel::upscale_nearest(
-                    &self.px_buf,
-                    PIXEL_LIVE_W,
-                    PIXEL_LIVE_H,
-                    &mut self.buf,
-                    self.w,
-                    self.h,
-                );
-            }
-            return &self.buf;
-        }
-
-        self.ensure_base(effect);
-        self.buf.copy_from_slice(&self.base);
-        match effect {
-            1 => themes_scenic::overlay_rain(&mut self.buf, self.w, self.h, self.time, 0.0),
-            2 => themes_scenic::overlay_snow(&mut self.buf, self.w, self.h, self.time),
-            3 => {
-                self.next_flash -= dt;
-                if self.next_flash <= 0.0 {
-                    self.flash = 1.0;
-                    let h = hash_u32((self.time * 100.0) as u32 ^ 0x9E37_79B9);
-                    self.next_flash = 2.0 + ((h & 0xFF) as f32 / 255.0) * 3.8;
-                    self.bolt_x = self.w as f32 * 0.18
-                        + (((h >> 8) & 0xFF) as f32 / 255.0) * self.w as f32 * 0.64;
-                    self.bolt_segments.clear();
-                    build_forked_bolt(
-                        self.bolt_x,
-                        self.h as f32 * 0.12,
-                        self.bolt_x
-                            + (((h >> 16) & 0xFF) as f32 / 255.0 - 0.5) * self.w as f32 * 0.14,
-                        self.h as f32 * 0.72,
-                        self.w as f32 * 0.075,
-                        1.0,
-                        4,
-                        h,
-                        &mut self.bolt_segments,
-                    );
-                } else {
-                    self.flash = (self.flash - dt * 3.4).max(0.0);
-                }
-                if self.flash > 0.04 {
-                    themes_scenic::overlay_cloud_flash(
-                        &mut self.buf,
-                        self.w,
-                        self.h,
-                        self.bolt_x,
-                        self.flash,
-                    );
-                }
-                themes_scenic::overlay_rain(
-                    &mut self.buf,
-                    self.w,
-                    self.h,
-                    self.time,
-                    self.flash * 0.65,
-                );
-                if self.flash > 0.25 {
-                    themes_scenic::overlay_forked_bolt(
-                        &mut self.buf,
-                        self.w,
-                        self.h,
-                        &self.bolt_segments,
-                        self.flash,
-                    );
-                }
-            }
-            4 => themes_scenic::overlay_sunset(&mut self.buf, self.w, self.h, self.time),
-            5 => themes_scenic::overlay_aurora_curtains(&mut self.buf, self.w, self.h, self.time),
-            6..=12 | 19..=21 => {
-                themes_weather::overlay(effect, &mut self.buf, self.w, self.h, self.time)
-            }
-            _ => {}
-        }
-        &self.buf
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Shared procedural raster & noise helpers (`pub(super)` for scene submodules)
-// ---------------------------------------------------------------------------
-
-#[inline]
-pub(super) fn put_dithered(base: &mut [u8], w: u32, x: u32, y: u32, r: f32, g: f32, b: f32) {
-    let d = (ign(x, y) - 0.5) * 1.1;
-    let idx = ((y * w + x) * 4) as usize;
-    base[idx] = (r + d).round().clamp(0.0, 255.0) as u8;
-    base[idx + 1] = (g + d).round().clamp(0.0, 255.0) as u8;
-    base[idx + 2] = (b + d).round().clamp(0.0, 255.0) as u8;
-    base[idx + 3] = 255;
-}
-
-#[inline]
-pub(super) fn blend_px(
-    buf: &mut [u8],
-    w: u32,
-    h: u32,
-    x: i32,
-    y: i32,
-    r: f32,
-    g: f32,
-    b: f32,
-    alpha: f32,
-) {
-    if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 || alpha <= 0.002 {
-        return;
-    }
-    let a = alpha.clamp(0.0, 1.0);
-    let inv = 1.0 - a;
-    let idx = ((y as u32 * w + x as u32) * 4) as usize;
-    buf[idx] = (buf[idx] as f32 * inv + r * a).clamp(0.0, 255.0) as u8;
-    buf[idx + 1] = (buf[idx + 1] as f32 * inv + g * a).clamp(0.0, 255.0) as u8;
-    buf[idx + 2] = (buf[idx + 2] as f32 * inv + b * a).clamp(0.0, 255.0) as u8;
-    buf[idx + 3] = 255;
-}
-
-#[inline]
-pub(super) fn add_px(
-    buf: &mut [u8],
-    w: u32,
-    h: u32,
-    x: i32,
-    y: i32,
-    r: f32,
-    g: f32,
-    b: f32,
-    strength: f32,
-) {
-    if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 || strength <= 0.002 {
-        return;
-    }
-    let s = strength.clamp(0.0, 1.5);
-    let idx = ((y as u32 * w + x as u32) * 4) as usize;
-    buf[idx] = (buf[idx] as f32 + r * s).clamp(0.0, 255.0) as u8;
-    buf[idx + 1] = (buf[idx + 1] as f32 + g * s).clamp(0.0, 255.0) as u8;
-    buf[idx + 2] = (buf[idx + 2] as f32 + b * s).clamp(0.0, 255.0) as u8;
-}
-
-pub(super) fn bake_stars_buf(
-    base: &mut [u8],
-    w: u32,
-    h: u32,
-    seed: u32,
-    max_y_frac: f32,
-    density_div: u32,
-    brightness: f32,
-) {
-    let count = ((w * h) / density_div).clamp(32, 260);
-    let max_y = (h as f32 * max_y_frac) as i32;
-    for i in 0..count {
-        let hh = hash_u32(i.wrapping_mul(0x85EB_CA6B) ^ seed);
-        let x = (hh & 0xFFFF) as f32 / 65535.0 * (w as f32 - 2.0) + 1.0;
-        let y = ((hh >> 16) & 0xFFFF) as f32 / 65535.0 * (max_y.max(4) as f32);
-        let fade = (1.0 - y / (max_y.max(1) as f32)).clamp(0.0, 1.0);
-        let tw = (((hh >> 24) & 0xFF) as f32 / 255.0) * 0.65 + 0.35;
-        let a = tw * fade * brightness;
-        let warm = (hh & 3) == 0;
-        let (sr, sg, sb) = if warm {
-            (255.0, 232.0, 200.0)
-        } else {
-            (215.0, 232.0, 255.0)
-        };
-        let xi = x as i32;
-        let yi = y as i32;
-        for dy in -1..=1 {
-            for dx in -1..=1 {
-                let px = xi + dx;
-                let py = yi + dy;
-                if px >= 0 && py >= 0 && px < w as i32 && py < h as i32 {
-                    let dist2 = (px as f32 - x).powi(2) + (py as f32 - y).powi(2);
-                    let fall = (-dist2 * 2.2).exp() * a;
-                    if fall > 0.01 {
-                        let idx = ((py as u32 * w + px as u32) * 4) as usize;
-                        base[idx] = (base[idx] as f32 + sr * fall).clamp(0.0, 255.0) as u8;
-                        base[idx + 1] =
-                            (base[idx + 1] as f32 + sg * fall).clamp(0.0, 255.0) as u8;
-                        base[idx + 2] =
-                            (base[idx + 2] as f32 + sb * fall).clamp(0.0, 255.0) as u8;
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn bake_ridge_buf(
-    base: &mut [u8],
-    w: u32,
-    h: u32,
-    y_frac: f32,
-    amp: f32,
-    seed: u32,
-    freq: f32,
-    col: (f32, f32, f32),
-    mist: f32,
-) {
-    let w_f = w.max(1) as f32;
-    let h_f = h.max(1) as f32;
-    for x in 0..w {
-        let xf = x as f32 / w_f;
-        let n = fbm1(xf * freq, seed, 4) * 0.65 + (xf * freq * 0.45 + seed as f32).sin().abs() * 0.35;
-        let ridge_y = (y_frac - n * amp) * h_f;
-        let start_y = ridge_y.floor().max(0.0) as u32;
-        for y in start_y..h {
-            let fy = y as f32;
-            let edge_cov = (fy - ridge_y + 0.5).clamp(0.0, 1.0);
-            let depth_t = ((fy - ridge_y) / (h_f * 0.22)).clamp(0.0, 1.0);
-            let a = edge_cov * (1.0 - mist * (1.0 - depth_t));
-            let idx = ((y * w + x) * 4) as usize;
-            let inv = 1.0 - a;
-            base[idx] = (base[idx] as f32 * inv + col.0 * a).clamp(0.0, 255.0) as u8;
-            base[idx + 1] = (base[idx + 1] as f32 * inv + col.1 * a).clamp(0.0, 255.0) as u8;
-            base[idx + 2] = (base[idx + 2] as f32 * inv + col.2 * a).clamp(0.0, 255.0) as u8;
-        }
-    }
-}
-
-pub(super) fn draw_pine_line_buf(
-    base: &mut [u8],
-    w: u32,
-    h: u32,
-    y_frac: f32,
-    seed: u32,
-    col: (f32, f32, f32),
-) {
-    let base_y = (h as f32 * y_frac) as i32;
-    let mut tx = 0i32;
-    let mut i = 0u32;
-    while tx < w as i32 + 12 {
-        let hh = hash_u32(i.wrapping_mul(0x9E37_79B9) ^ seed);
-        let th = ((h as f32) * (0.045 + (hh & 0xFF) as f32 / 255.0 * 0.085)) as i32;
-        let hw_max = (th / 2).max(2);
-        for row in 0..th {
-            let hw = (row * hw_max) / th.max(1);
-            let y = base_y - th + row;
-            for dx in -hw..=hw {
-                blend_px(base, w, h, tx + dx, y, col.0, col.1, col.2, 0.90);
-            }
-        }
-        tx += (hw_max * 3 / 4).max(4) + ((hh >> 12) % 4) as i32;
-        i += 1;
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_aa_streak_buf(
-    buf: &mut [u8],
-    w: u32,
-    h: u32,
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
-    r: f32,
-    g: f32,
-    b: f32,
-    alpha: f32,
-) {
-    let dy = y1 - y0;
-    let dx = x1 - x0;
-    let steps = dy.abs().max(dx.abs()).ceil().max(1.0) as i32;
-    for s in 0..=steps {
-        let t = s as f32 / steps as f32;
-        let px = x0 + dx * t;
-        let py = y0 + dy * t;
-        let ix = px.floor() as i32;
-        let fx = px - ix as f32;
-        let a = alpha * t;
-        blend_px(buf, w, h, ix, py as i32, r, g, b, a * (1.0 - fx));
-        blend_px(buf, w, h, ix + 1, py as i32, r, g, b, a * fx);
-    }
-}
-
-#[inline]
-pub(super) fn ign(x: u32, y: u32) -> f32 {
-    let v = 52.982_918 * ((0.067_110_56 * x as f32 + 0.005_837_15 * y as f32).fract());
-    v.fract()
-}
-
-#[inline]
-pub(super) fn lerp3(
-    t: f32,
-    a: (f32, f32, f32),
-    b: (f32, f32, f32),
-    c: (f32, f32, f32),
-) -> (f32, f32, f32) {
-    let t = t.clamp(0.0, 1.0);
-    if t < 0.5 {
-        let k = t * 2.0;
-        (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k, a.2 + (b.2 - a.2) * k)
-    } else {
-        let k = (t - 0.5) * 2.0;
-        (b.0 + (c.0 - b.0) * k, b.1 + (c.1 - b.1) * k, b.2 + (c.2 - b.2) * k)
-    }
-}
-
-#[inline]
-pub(super) fn lerp4(
-    t: f32,
-    a: (f32, f32, f32),
-    b: (f32, f32, f32),
-    c: (f32, f32, f32),
-    d: (f32, f32, f32),
-) -> (f32, f32, f32) {
-    let t = t.clamp(0.0, 1.0);
-    if t < 0.34 {
-        let k = t / 0.34;
-        (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k, a.2 + (b.2 - a.2) * k)
-    } else if t < 0.68 {
-        let k = (t - 0.34) / 0.34;
-        (b.0 + (c.0 - b.0) * k, b.1 + (c.1 - b.1) * k, b.2 + (c.2 - b.2) * k)
-    } else {
-        let k = (t - 0.68) / 0.32;
-        (c.0 + (d.0 - c.0) * k, c.1 + (d.1 - c.1) * k, c.2 + (d.2 - c.2) * k)
-    }
-}
-
-#[inline]
-fn value_noise1(x: f32, seed: u32) -> f32 {
-    let xi = x.floor() as i32;
-    let xf = x - xi as f32;
-    let u = xf * xf * (3.0 - 2.0 * xf);
-    let a = (hash_u32((xi as u32) ^ seed) & 0xFFFF) as f32 / 65535.0;
-    let b = (hash_u32((xi.wrapping_add(1) as u32) ^ seed) & 0xFFFF) as f32 / 65535.0;
-    a + (b - a) * u
-}
-
-pub(super) fn fbm1(x: f32, seed: u32, octaves: u32) -> f32 {
-    let mut sum = 0.0;
-    let mut amp = 0.5;
-    let mut freq = 1.0;
-    let mut norm = 0.0;
-    for o in 0..octaves {
-        sum += value_noise1(x * freq, seed.wrapping_add(o * 97)) * amp;
-        norm += amp;
-        amp *= 0.5;
-        freq *= 2.03;
-    }
-    if norm > 0.0 { sum / norm } else { 0.0 }
-}
-
-#[inline]
-fn value_noise2(x: f32, y: f32, seed: u32) -> f32 {
-    let xi = x.floor() as i32;
-    let yi = y.floor() as i32;
-    let xf = x - xi as f32;
-    let yf = y - yi as f32;
-    let u = xf * xf * (3.0 - 2.0 * xf);
-    let v = yf * yf * (3.0 - 2.0 * yf);
-    let h = |ix: i32, iy: i32| -> f32 {
-        let k = (ix as u32).wrapping_mul(374_761_393)
-            ^ (iy as u32).wrapping_mul(668_265_263)
-            ^ seed;
-        (hash_u32(k) & 0xFFFF) as f32 / 65535.0
+    let ext = Path::new(&cfg.bg_media_path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let options = MediaOptions {
+        is_video: matches!(ext.as_str(), "mp4" | "webm" | "mov" | "avi"),
+        max_w,
+        max_h,
+        fit_mode: cfg.bg_fit_mode,
+        zoom: cfg.bg_zoom,
+        pan_x: cfg.bg_pan_x,
+        pan_y: cfg.bg_pan_y,
+        dim_pct: 0,
     };
-    let n00 = h(xi, yi);
-    let n10 = h(xi + 1, yi);
-    let n01 = h(xi, yi + 1);
-    let n11 = h(xi + 1, yi + 1);
-    let nx0 = n00 + (n10 - n00) * u;
-    let nx1 = n01 + (n11 - n01) * u;
-    nx0 + (nx1 - nx0) * v
-}
-
-pub(super) fn fbm2(x: f32, y: f32, seed: u32, octaves: u32) -> f32 {
-    let mut sum = 0.0;
-    let mut amp = 0.5;
-    let mut freq = 1.0;
-    let mut norm = 0.0;
-    for o in 0..octaves {
-        sum += value_noise2(x * freq, y * freq, seed.wrapping_add(o * 131)) * amp;
-        norm += amp;
-        amp *= 0.5;
-        freq *= 2.02;
+    let mut loaded = Loaded::default();
+    let ok = ThemesService::call(|s| unsafe {
+        let ctx = &mut loaded as *mut Loaded as *mut c_void;
+        (s.load_media)(RelaySlice::new(&cfg.bg_media_path), options, ctx, on_frame, on_error)
+    });
+    match ok {
+        Some(false) => Err(loaded.error),
+        _ => Ok(loaded.frames),
     }
-    if norm > 0.0 { sum / norm } else { 0.0 }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn build_forked_bolt(
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
-    disp: f32,
-    width: f32,
-    depth: u32,
-    seed: u32,
-    out: &mut Vec<(f32, f32, f32, f32, f32)>,
-) {
-    if depth == 0 {
-        out.push((x0, y0, x1, y1, width));
-        return;
-    }
-    let h = hash_u32(seed);
-    let off = ((h & 0xFFFF) as f32 / 65535.0 - 0.5) * disp;
-    let mx = (x0 + x1) * 0.5 + off;
-    let my = (y0 + y1) * 0.5;
-    build_forked_bolt(
-        x0,
-        y0,
-        mx,
-        my,
-        disp * 0.52,
-        width,
-        depth - 1,
-        seed.wrapping_mul(31) ^ 0x17,
-        out,
-    );
-    build_forked_bolt(
-        mx,
-        my,
-        x1,
-        y1,
-        disp * 0.52,
-        width,
-        depth - 1,
-        seed.wrapping_mul(37) ^ 0x53,
-        out,
-    );
-    if depth >= 2 && ((h >> 20) & 3) == 0 {
-        let dir = if (h & 1) == 0 { 1.0 } else { -1.0 };
-        let bx = mx + dir * (disp * 0.9 + 18.0);
-        let by = my + (y1 - y0) * 0.48;
-        build_forked_bolt(
-            mx,
-            my,
-            bx,
-            by,
-            disp * 0.45,
-            width * 0.55,
-            depth - 2,
-            seed.wrapping_mul(17) ^ 0x99,
-            out,
-        );
-    }
-}
-
-#[inline]
-pub(super) fn hash_u32(mut x: u32) -> u32 {
-    x ^= x >> 16;
-    x = x.wrapping_mul(0x7FEB_352D);
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x846C_A68B);
-    x ^ (x >> 16)
-}
-
-// ---------------------------------------------------------------------------
-// Custom Media Loader (PNG/JPEG/BMP/WebP/GIF/MP4)
-// ---------------------------------------------------------------------------
-
-fn process_rgba_frame(
-    img: &RgbaImage,
-    max_w: u32,
-    max_h: u32,
-    fit_mode: u8,
-    zoom: u32,
-    pan_x: i32,
-    pan_y: i32,
-    dim_pct: u32,
-) -> (Vec<u8>, u32, u32) {
-    let src_w = img.width().max(1);
-    let src_h = img.height().max(1);
-    let zoom_f = (zoom.clamp(50, 300) as f32) / 100.0;
-    let pan_xf = (pan_x.clamp(-100, 100) as f32) / 100.0;
-    let pan_yf = (pan_y.clamp(-100, 100) as f32) / 100.0;
-    let dim_scale = 1.0 - (dim_pct.min(80) as f32 / 100.0);
-
-    let (out_w, out_h, base_scale) = if fit_mode == 0 {
-        let sx = max_w as f32 / src_w as f32;
-        let sy = max_h as f32 / src_h as f32;
-        (max_w, max_h, sx.max(sy))
-    } else {
-        let sx = max_w as f32 / src_w as f32;
-        let sy = max_h as f32 / src_h as f32;
-        let s = sx.min(sy).min(1.0);
-        let ow = ((src_w as f32 * s).round() as u32).clamp(1, max_w);
-        let oh = ((src_h as f32 * s).round() as u32).clamp(1, max_h);
-        (ow, oh, s)
-    };
-
-    let scale = (base_scale * zoom_f).max(0.05);
-    let scaled_w = ((src_w as f32 * scale).round() as u32).max(1);
-    let scaled_h = ((src_h as f32 * scale).round() as u32).max(1);
-    let resized = image::imageops::resize(img, scaled_w, scaled_h, FilterType::Triangle);
-
-    let mut out = vec![0u8; (out_w * out_h * 4) as usize];
-    for px in out.chunks_exact_mut(4) {
-        px[0] = 0x17;
-        px[1] = 0x17;
-        px[2] = 0x17;
-        px[3] = 0xFF;
-    }
-
-    let extra_x = scaled_w as f32 - out_w as f32;
-    let extra_y = scaled_h as f32 - out_h as f32;
-    let offset_x = (extra_x * 0.5 + pan_xf * (extra_x.abs() * 0.5)).round() as i32;
-    let offset_y = (extra_y * 0.5 + pan_yf * (extra_y.abs() * 0.5)).round() as i32;
-
-    let raw_src = resized.as_raw();
-    for y in 0..out_h {
-        let sy = y as i32 + offset_y;
-        if sy < 0 || sy >= scaled_h as i32 {
-            continue;
-        }
-        let src_row = (sy as u32 * scaled_w * 4) as usize;
-        let dst_row = (y * out_w * 4) as usize;
-        for x in 0..out_w {
-            let sx = x as i32 + offset_x;
-            if sx < 0 || sx >= scaled_w as i32 {
-                continue;
-            }
-            let si = src_row + (sx as u32 * 4) as usize;
-            let di = dst_row + (x * 4) as usize;
-            out[di] = (raw_src[si] as f32 * dim_scale) as u8;
-            out[di + 1] = (raw_src[si + 1] as f32 * dim_scale) as u8;
-            out[di + 2] = (raw_src[si + 2] as f32 * dim_scale) as u8;
-            out[di + 3] = 255;
-        }
-    }
-
-    (out, out_w, out_h)
-}
-
-/// Decodes background images, animated GIFs, and short video loops.
-pub struct MediaBgLoader;
-
-impl MediaBgLoader {
-    /// Loads a static image (PNG/JPEG/BMP/WebP) or animated GIF (capped at 64 frames).
-    /// Returns `Vec<(rgba_bytes, width, height, delay_ms)>`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn load_image_or_gif(
-        path: &Path,
-        max_w: u32,
-        max_h: u32,
-        fit_mode: u8,
-        zoom: u32,
-        pan_x: i32,
-        pan_y: i32,
-        dim_pct: u32,
-    ) -> Result<Vec<(Vec<u8>, u32, u32, u32)>, String> {
-        if max_w == 0 || max_h == 0 {
-            return Err("Target dimensions must be positive".to_string());
-        }
-        let meta = std::fs::metadata(path).map_err(|e| format!("Cannot read media file: {}", e))?;
-        if meta.len() > MAX_MEDIA_FILE_BYTES {
-            return Err("Media file exceeds 64 MB limit".to_string());
-        }
-
-        let is_gif = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("gif"))
-            .unwrap_or(false);
-
-        if is_gif {
-            let file = File::open(path).map_err(|e| format!("Failed to open GIF: {}", e))?;
-            let decoder = GifDecoder::new(BufReader::new(file))
-                .map_err(|e| format!("Failed to decode GIF: {}", e))?;
-            let mut frames_out = Vec::new();
-            let mut total_bytes = 0usize;
-            for frame_res in decoder.into_frames().take(MAX_GIF_FRAMES) {
-                let frame = frame_res.map_err(|e| format!("Failed to read GIF frame: {}", e))?;
-                let (num, den) = frame.delay().numer_denom_ms();
-                let delay_ms = if den > 0 && num > 0 {
-                    (num / den).clamp(50, 2000)
-                } else {
-                    80
-                };
-                let (rgba, w, h) = process_rgba_frame(
-                    frame.buffer(),
-                    max_w,
-                    max_h,
-                    fit_mode,
-                    zoom,
-                    pan_x,
-                    pan_y,
-                    dim_pct,
-                );
-                total_bytes = total_bytes.saturating_add(rgba.len());
-                frames_out.push((rgba, w, h, delay_ms));
-                if total_bytes >= MAX_MEDIA_TOTAL_BYTES {
-                    break;
-                }
-            }
-            if frames_out.is_empty() {
-                return Err("GIF contains no frames".to_string());
-            }
-            return Ok(frames_out);
-        }
-
-        let img = image::open(path)
-            .map_err(|e| format!("Unsupported or invalid image: {}", e))?
-            .to_rgba8();
-        let (rgba, w, h) =
-            process_rgba_frame(&img, max_w, max_h, fit_mode, zoom, pan_x, pan_y, dim_pct);
-        Ok(vec![(rgba, w, h, 0)])
-    }
-
-    /// Samples up to 60 scaled video frames using Windows Media Foundation.
-    /// Returns `Vec<(rgba_bytes, width, height, delay_ms)>`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn load_video_frames(
-        path: &Path,
-        max_w: u32,
-        max_h: u32,
-        fit_mode: u8,
-        zoom: u32,
-        pan_x: i32,
-        pan_y: i32,
-        dim_pct: u32,
-    ) -> Result<Vec<(Vec<u8>, u32, u32, u32)>, String> {
-        if max_w == 0 || max_h == 0 {
-            return Err("Target dimensions must be positive".to_string());
-        }
-        if !path.exists() {
-            return Err("Video file does not exist".to_string());
-        }
-        let meta = std::fs::metadata(path)
-            .map_err(|e| format!("Cannot read video metadata: {e}"))?;
-        if meta.len() > MAX_MEDIA_FILE_BYTES {
-            return Err(format!(
-                "Video exceeds {} MB limit",
-                MAX_MEDIA_FILE_BYTES / (1024 * 1024)
-            ));
-        }
-
-        let com_hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        if !com_hr.is_ok() && com_hr.0 != RPC_E_CHANGED_MODE_CODE {
-            return Err(format!("COM initialization failed: 0x{:08X}", com_hr.0 as u32));
-        }
-        struct ComGuard(bool);
-        impl Drop for ComGuard {
-            fn drop(&mut self) {
-                if self.0 {
-                    unsafe {
-                        CoUninitialize();
-                    }
-                }
-            }
-        }
-        let _com_guard = ComGuard(com_hr.is_ok());
-
-        unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) }
-            .map_err(|e| format!("Media Foundation startup failed: {}", e))?;
-
-        struct MfShutdownGuard;
-        impl Drop for MfShutdownGuard {
-            fn drop(&mut self) {
-                unsafe {
-                    let _ = MFShutdown();
-                }
-            }
-        }
-        let _guard = MfShutdownGuard;
-
-        let mut attrs_opt: Option<IMFAttributes> = None;
-        unsafe { MFCreateAttributes(&mut attrs_opt, 1) }
-            .map_err(|e| format!("MFCreateAttributes failed: {}", e))?;
-        let attrs = attrs_opt.ok_or_else(|| "Failed to allocate MF attributes".to_string())?;
-        unsafe { attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1) }
-            .map_err(|e| format!("Failed to enable MF video processing: {}", e))?;
-
-        let url = HSTRING::from(path.as_os_str());
-        let reader = unsafe { MFCreateSourceReaderFromURL(PCWSTR::from_raw(url.as_ptr()), &attrs) }
-            .map_err(|e| format!("Unsupported video file or codec: {}", e))?;
-
-        let stream_idx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
-        let out_type = unsafe { MFCreateMediaType() }
-            .map_err(|e| format!("MFCreateMediaType failed: {}", e))?;
-        unsafe {
-            out_type
-                .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
-                .map_err(|e| format!("Failed to set video major type: {}", e))?;
-            out_type
-                .SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)
-                .map_err(|e| format!("Failed to set RGB32 subtype: {}", e))?;
-            reader
-                .SetCurrentMediaType(stream_idx, None, &out_type)
-                .map_err(|e| format!("Video codec not supported by Media Foundation: {}", e))?;
-        }
-
-        let cur_type = unsafe { reader.GetCurrentMediaType(stream_idx) }
-            .map_err(|e| format!("Failed to query video media type: {}", e))?;
-        let frame_size = unsafe { cur_type.GetUINT64(&MF_MT_FRAME_SIZE) }
-            .map_err(|e| format!("Failed to query video frame size: {}", e))?;
-        let src_w = (frame_size >> 32) as u32;
-        let src_h = (frame_size & 0xFFFF_FFFF) as u32;
-        if src_w == 0 || src_h == 0 {
-            return Err("Video reported zero frame dimensions".to_string());
-        }
-
-        let default_stride = unsafe { cur_type.GetUINT32(&MF_MT_DEFAULT_STRIDE) }
-            .map(|v| v as i32)
-            .unwrap_or((src_w * 4) as i32);
-
-        let delay_ms = unsafe { cur_type.GetUINT64(&MF_MT_FRAME_RATE) }
-            .ok()
-            .and_then(|packed| {
-                let num = (packed >> 32) as u32;
-                let den = (packed & 0xFFFF_FFFF) as u32;
-                if num > 0 && den > 0 {
-                    Some(((den as u64 * 1000) / num as u64).clamp(20, 200) as u32)
-                } else {
-                    None
-                }
-            })
-            .unwrap_or(33);
-
-        let mut frames = Vec::new();
-        let mut empty_reads = 0usize;
-        while frames.len() < MAX_VIDEO_FRAMES && empty_reads < 120 {
-            let mut flags = 0u32;
-            let mut sample_opt: Option<IMFSample> = None;
-            unsafe {
-                reader
-                    .ReadSample(
-                        stream_idx,
-                        0,
-                        None,
-                        Some(&mut flags),
-                        None,
-                        Some(&mut sample_opt),
-                    )
-                    .map_err(|e| format!("Failed to read video frame: {}", e))?;
-            }
-            if (flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
-                break;
-            }
-            let Some(sample) = sample_opt else {
-                empty_reads += 1;
-                continue;
-            };
-            let buffer = unsafe { sample.ConvertToContiguousBuffer() }
-                .map_err(|e| format!("Failed to get video frame buffer: {}", e))?;
-
-            let mut ptr: *mut u8 = std::ptr::null_mut();
-            let mut cur_len: u32 = 0;
-            unsafe { buffer.Lock(&mut ptr, None, Some(&mut cur_len)) }
-                .map_err(|e| format!("Failed to lock video buffer: {}", e))?;
-
-            let rgba_img = if !ptr.is_null() && cur_len > 0 {
-                let raw = unsafe { std::slice::from_raw_parts(ptr, cur_len as usize) };
-                bgrx_to_rgba_image(raw, src_w, src_h, default_stride)
-            } else {
-                None
-            };
-
-            unsafe {
-                let _ = buffer.Unlock();
-            }
-
-            if let Some(img) = rgba_img {
-                let (rgba, w, h) = process_rgba_frame(
-                    &img, max_w, max_h, fit_mode, zoom, pan_x, pan_y, dim_pct,
-                );
-                let total_bytes: usize = frames
-                    .iter()
-                    .map(|f: &(Vec<u8>, u32, u32, u32)| f.0.len())
-                    .sum();
-                if total_bytes.saturating_add(rgba.len()) > MAX_MEDIA_TOTAL_BYTES {
-                    break;
-                }
-                frames.push((rgba, w, h, delay_ms));
-            }
-        }
-
-        if frames.is_empty() {
-            return Err("No decodable video frames found".to_string());
-        }
-        Ok(frames)
-    }
-}
-
-fn bgrx_to_rgba_image(raw: &[u8], w: u32, h: u32, stride: i32) -> Option<RgbaImage> {
-    let row_bytes = stride.unsigned_abs() as usize;
-    let min_row = (w as usize).checked_mul(4)?;
-    if row_bytes < min_row || raw.len() < row_bytes.checked_mul(h as usize)? {
-        return None;
-    }
-    let bottom_up = stride < 0;
-    let mut out = vec![0u8; (w as usize) * (h as usize) * 4];
-    for y in 0..h as usize {
-        let src_y = if bottom_up { (h as usize - 1) - y } else { y };
-        let src_row = &raw[src_y * row_bytes..src_y * row_bytes + min_row];
-        let dst_row = &mut out[y * min_row..(y + 1) * min_row];
-        for (s, d) in src_row.chunks_exact(4).zip(dst_row.chunks_exact_mut(4)) {
-            d[0] = s[2];
-            d[1] = s[1];
-            d[2] = s[0];
-            d[3] = 255;
-        }
-    }
-    RgbaImage::from_raw(w, h, out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picking_another_theme_fades_and_ends_on_the_new_one() {
+        let _dev = crate::plugin_host::DevPlugins::all();
+        let size = slint::PhysicalSize::new(60, 50);
+        let mean = |live: &LiveBgRenderer| live.frames[0][0].as_bytes().iter().map(|b| *b as u32).sum::<u32>() / 9000;
+        let mut live = LiveBgRenderer::for_effect(4).unwrap();
+        live.draw(4, 0.05, 0, size, true).unwrap();
+        let bright = mean(&live);
+        live.draw(11, 0.05, 0, size, true).unwrap();
+        let first = mean(&live);
+        for _ in 0..FADE_FRAMES {
+            live.draw(11, 0.05, 0, size, true).unwrap();
+        }
+        let dark = mean(&live);
+        assert!(live.fade.is_none());
+        assert!(dark < first && first < bright, "{bright} {first} {dark}");
+    }
 
     #[test]
     fn parse_hex_color_valid_and_invalid() {
@@ -1627,7 +1003,6 @@ mod tests {
 
         let cfg = crate::types::ThemeConfig {
             active_id: "px_campfire".to_string(),
-            live_enabled: true,
             live_effect: 14,
             bg_dim: 35,
             bg_zoom: 120,
@@ -1637,7 +1012,6 @@ mod tests {
         let loaded = import_theme_json(&ok_path).expect("import valid background");
         assert_eq!(loaded.active_id, "px_campfire");
         assert_eq!(loaded.live_effect, 14);
-        assert!(loaded.live_enabled);
         assert_eq!(loaded.bg_dim, 35);
         assert_eq!(loaded.bg_zoom, 120);
 
@@ -1649,58 +1023,33 @@ mod tests {
     }
 
     #[test]
-    fn static_scene_and_thumbs_render_all_effects() {
+    fn every_scene_renders_through_the_plugin() {
+        let _dev = crate::plugin_host::DevPlugins::all();
         for effect in 1u8..=21 {
-            let rgba = render_static_scene(effect, 64, 48);
-            assert_eq!(rgba.len(), 64 * 48 * 4, "effect {effect}");
-            assert_eq!(rgba[3], 255, "effect {effect}");
-            let (thumb, tw, th) = render_theme_thumb(effect);
-            if preset_is_pixel(effect) {
-                assert_eq!((tw, th), (PIXEL_THUMB_W, PIXEL_THUMB_H));
-            } else {
-                assert_eq!((tw, th), (THUMB_W, THUMB_H));
+            let (rgba, w, h) = render_theme_thumb(effect).unwrap();
+            assert_eq!((w, h) == (PIXEL_THUMB_W, PIXEL_THUMB_H), preset_is_pixel(effect));
+            assert_eq!(rgba.len(), (w * h * 4) as usize, "effect {effect}");
+            let mut live = LiveBgRenderer::for_effect(effect).unwrap();
+            assert!(live.step(effect, 0.055, 10).is_some(), "effect {effect}");
+            for size in [(330, 210), (330, 210), (500, 420)] {
+                let size = slint::PhysicalSize::new(size.0, size.1);
+                let shown = live.draw(effect, 0.055, 10, size, true).unwrap();
+                assert_eq!((shown.sharp.size().width, shown.glass.size().height), (size.width, size.height), "effect {effect}");
             }
-            assert_eq!(thumb.len(), (tw * th * 4) as usize);
         }
     }
 
     #[test]
-    fn live_bg_renderer_frame_size_and_buffer_reuse() {
-        let mut r = LiveBgRenderer::new();
-        assert_eq!(r.dimensions(), (LIVE_W, LIVE_H));
-        let expected_len = (LIVE_W * LIVE_H * 4) as usize;
-
-        let first_ptr = {
-            let f = r.step(1, 0.055);
-            assert_eq!(f.len(), expected_len);
-            f.as_ptr()
+    fn media_loads_through_the_plugin_or_explains_why_not() {
+        let _dev = crate::plugin_host::DevPlugins::all();
+        let mut cfg = crate::types::ThemeConfig {
+            bg_media_path: concat!(env!("CARGO_MANIFEST_DIR"), "/assets/demo-floating-bar.gif").into(),
+            ..Default::default()
         };
-
-        for effect in 1u8..=21 {
-            let f = r.step(effect, 0.055);
-            assert_eq!(f.len(), expected_len, "effect {effect}");
-            assert_eq!(
-                f.as_ptr(),
-                first_ptr,
-                "buffer must be reused across frames (effect {effect})"
-            );
-        }
-
-        r.drop_buffers();
-        assert_eq!(r.buf.capacity(), 0);
-        assert_eq!(r.base.capacity(), 0);
-        assert_eq!(r.px_buf.capacity(), 0);
-        assert_eq!(r.bolt_segments.capacity(), 0);
-
-        let mut pr = LiveBgRenderer::for_effect(13);
-        assert_eq!(pr.dimensions(), (PIXEL_LIVE_W, PIXEL_LIVE_H));
-        assert_eq!(
-            pr.step(13, 0.055).len(),
-            (PIXEL_LIVE_W * PIXEL_LIVE_H * 4) as usize
-        );
-
-        let mut px = [200u8, 100, 50, 255];
-        apply_dim_inplace(&mut px, 50);
-        assert_eq!(px, [100, 50, 25, 255]);
+        let frames = load_media(&cfg, 390, 340).unwrap();
+        assert!(frames.len() > 1);
+        assert!(rgba_image(&frames[0].0, frames[0].1, frames[0].2).is_some());
+        cfg.bg_media_path = "missing.png".into();
+        assert!(!load_media(&cfg, 390, 340).unwrap_err().is_empty());
     }
 }

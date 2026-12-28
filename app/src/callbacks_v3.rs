@@ -1,7 +1,9 @@
 //! Slint callbacks for Relay v3 features: Open Relay Folder, .relay backup/import modal,
 //! colorful Welcome screen, Themes & Backgrounds, and Scheduler.
 
-use crate::callbacks_plugins::refresh_plugins_ui;
+use crate::callbacks_plugins::{
+    cancel_all_installs, deactivate_plugin, refresh_plugins_ui, reload_installed_plugins, want_plugin,
+};
 use crate::engine::lock_or_recover;
 use crate::plugins::PLUGIN_THEMES;
 use crate::relay_file::{
@@ -37,7 +39,7 @@ pub(crate) fn refresh_relay_import_ui(ui: &MainWindow, st: &UiState) {
             let warning = match p.version_status {
                 VersionStatus::TooOld { found_version } => {
                     has_warning = true;
-                    format!("Old format (v{found_version}). Update & Import or Close.")
+                    i18n::tf("relay_old_format", &[&found_version.to_string()])
                 }
                 VersionStatus::Ok => String::new(),
             };
@@ -71,21 +73,27 @@ pub(crate) fn refresh_scheduler_ui(ui: &MainWindow, cfg: &types::SchedulerConfig
         .iter()
         .map(|item| {
             let when = if item.kind == 0 {
-                format!("Every {}s countdown", item.countdown_sec)
+                i18n::tf("scheduler_every_sec", &[&item.countdown_sec.to_string()])
             } else {
                 format!("{:02}:{:02}", item.clock_hour, item.clock_min)
             };
-            let act = match item.action {
-                0 => "Start Mouse",
-                1 => "Stop All",
-                2 => "Start Macro",
-                _ => "Start Trigger",
-            };
-            let rep = if item.repeat { " (repeat)" } else { "" };
+            let act = i18n::t(match item.action {
+                0 => "scheduler_start_mouse",
+                1 => "scheduler_stop_all",
+                2 => "scheduler_start_macro",
+                _ => "scheduler_start_trigger",
+            });
+            let mut parts = vec![when, act.to_string()];
+            if !item.slot_name.is_empty() {
+                parts.push(item.slot_name.clone());
+            }
+            if item.repeat {
+                parts.push(i18n::t("scheduler_repeat").to_string());
+            }
             ScheduleRowItem {
                 id: item.id as i32,
                 label: item.label.as_str().into(),
-                summary: format!("{when} -> {act}{rep}").into(),
+                summary: parts.join(" · ").into(),
                 enabled: item.enabled,
             }
         })
@@ -96,8 +104,6 @@ pub(crate) fn refresh_scheduler_ui(ui: &MainWindow, cfg: &types::SchedulerConfig
 pub(crate) fn refresh_themes_ui(ui: &MainWindow, cfg: &types::ThemeConfig) {
     let preset = themes::find_preset(&cfg.active_id);
     ui.set_theme_selected_preset(preset.effect_id as i32);
-    ui.set_theme_live_mode(cfg.live_enabled);
-    ui.set_bg_is_pixel(themes::preset_is_pixel(preset.effect_id) && cfg.bg_media_path.trim().is_empty());
     let bg_display = std::path::Path::new(&cfg.bg_media_path)
         .file_name()
         .and_then(|n| n.to_str())
@@ -122,81 +128,56 @@ fn preset_label(preset: &themes::ThemePreset) -> String {
 /// Applies the active scenic or custom media background with high-contrast dark graphite glass chrome,
 /// or resets cleanly back to opaque Stock Graphite when Stock is active or Themes is OFF.
 pub(crate) fn apply_active_background(ui: &MainWindow, st: &mut UiState, cfg: &types::AppConfig) {
-    if !cfg.plugins.is_enabled(PLUGIN_THEMES) {
-        if let Some(mut live) = st.live_bg.take() {
-            live.drop_buffers();
-        }
-        st.media_frames.clear();
-        st.media_frames.shrink_to_fit();
-        st.media_next_at = None;
-        ui.set_bg_image(slint::Image::default());
-        ui.set_bg_is_pixel(false);
-        themes::apply_chrome_for_background(ui, false, 0, "stock");
-        return;
+    if let Some(h) = st.hud.as_ref() {
+        h.edit(|s| s.palette = themes::active_palette(cfg));
     }
-
-    if !cfg.theme.bg_media_path.trim().is_empty() {
-        if let Some(mut live) = st.live_bg.take() {
-            live.drop_buffers();
-        }
-        ui.set_bg_is_pixel(false);
-        reload_media_bg(ui, st, &cfg.theme);
-        themes::apply_chrome_for_background(ui, true, cfg.theme.bg_dim, &cfg.theme.active_id);
-        return;
-    }
-
-    st.media_frames.clear();
-    st.media_frames.shrink_to_fit();
+    let themes_on = cfg.plugins.is_enabled(PLUGIN_THEMES);
+    st.media_frames = Vec::new();
     st.media_next_at = None;
 
-    let preset = themes::find_preset(&cfg.theme.active_id);
+    if themes_on && !cfg.theme.bg_media_path.trim().is_empty() {
+        st.live_bg = None;
+        themes::apply_chrome_for_background(ui, true, "stock");
+        reload_media_bg(ui, st, &cfg.theme);
+        return;
+    }
+    let preset = themes::find_preset(if themes_on { &cfg.theme.active_id } else { "stock" });
     if preset.effect_id == 0 {
-        if let Some(mut live) = st.live_bg.take() {
-            live.drop_buffers();
+        if st.live_bg.take().is_some() {
             win32_input::trim_working_set();
         }
-        ui.set_bg_image(slint::Image::default());
-        ui.set_bg_is_pixel(false);
-        themes::apply_chrome_for_background(ui, false, 0, "stock");
+        themes::clear_background(ui);
+        themes::apply_chrome_for_background(ui, false, "stock");
         ui.set_theme_status_text(preset_label(preset).into());
         return;
     }
 
-    let is_px = themes::preset_is_pixel(preset.effect_id);
-    ui.set_bg_is_pixel(is_px);
-    if cfg.theme.live_enabled {
-        // Bake dim into the low-res live buffer so software rendering skips a full-window dim pass.
-        themes::apply_chrome_for_background(ui, true, 0, preset.id);
-        let want_dims = themes::live_dimensions_for_effect(preset.effect_id);
-        let recreate = st
-            .live_bg
-            .as_ref()
-            .map(|l| l.dimensions() != want_dims)
-            .unwrap_or(true);
-        if recreate {
-            st.live_bg = Some(themes::LiveBgRenderer::for_effect(preset.effect_id));
+    themes::apply_chrome_for_background(ui, true, preset.id);
+    ui.set_theme_status_text(preset_label(preset).into());
+    let (size, dim) = (ui.window().size(), cfg.theme.bg_dim);
+    let shown = if cfg.safety.effects {
+        if st.live_bg.is_none() {
+            st.live_bg = themes::LiveBgRenderer::for_effect(preset.effect_id);
         }
-        let live = st.live_bg.as_mut().unwrap();
-        let (w, h) = live.dimensions();
-        let rgba = live.step_dimmed(preset.effect_id, 0.055, cfg.theme.bg_dim);
-        let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba, w, h);
-        ui.set_bg_image(slint::Image::from_rgba8(buf));
-        ui.set_theme_status_text(
-            format!("{} · {}", preset_label(preset), i18n::t("welcome_mode_live")).into(),
-        );
+        st.live_bg.as_mut().and_then(|l| l.draw(preset.effect_id, 0.055, dim, size, true))
     } else {
-        themes::apply_chrome_for_background(ui, true, cfg.theme.bg_dim, preset.id);
-        if let Some(mut live) = st.live_bg.take() {
-            live.drop_buffers();
-            win32_input::trim_working_set();
-        }
-        let (w, h) = themes::live_dimensions_for_effect(preset.effect_id);
-        let rgba = themes::render_static_scene(preset.effect_id, w, h);
-        let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, w, h);
-        ui.set_bg_image(slint::Image::from_rgba8(buf));
-        ui.set_theme_status_text(
-            format!("{} · {}", preset_label(preset), i18n::t("welcome_mode_static")).into(),
-        );
+        st.live_bg = None;
+        themes::still_image(preset.effect_id, dim, size)
+    };
+    if let Some(shown) = shown {
+        themes::show_background(ui, shown);
+    }
+}
+
+/// Draws the current frame of the custom background.
+pub(crate) fn show_media_frame(ui: &MainWindow, st: &mut UiState, dim: u32) {
+    if st.live_bg.is_none() {
+        st.live_bg = themes::LiveBgRenderer::for_effect(0);
+    }
+    let frame = st.media_frames.get(st.media_frame_idx);
+    let shown = frame.and_then(|f| st.live_bg.as_mut()?.draw_picture(f, dim, ui.window().size()));
+    if let Some(shown) = shown {
+        themes::show_background(ui, shown);
     }
 }
 
@@ -224,55 +205,17 @@ fn parse_hex_rgb(hex: &str) -> slint::Color {
 }
 
 fn reload_media_bg(ui: &MainWindow, st: &mut UiState, cfg: &types::ThemeConfig) {
-    st.media_frames.clear();
-    st.media_frames.shrink_to_fit();
     st.media_frame_idx = 0;
-    st.media_next_at = None;
-    if cfg.bg_media_path.trim().is_empty() {
-        ui.set_bg_image(slint::Image::default());
-        return;
-    }
-    let path = std::path::Path::new(&cfg.bg_media_path);
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    // Decode animated media at half resolution (390x340) to cut RAM 4x (~32 MB cap vs ~135 MB).
-    let res = if matches!(ext.as_str(), "mp4" | "webm" | "mov" | "avi") {
-        themes::MediaBgLoader::load_video_frames(
-            path,
-            390,
-            340,
-            cfg.bg_fit_mode,
-            cfg.bg_zoom,
-            cfg.bg_pan_x,
-            cfg.bg_pan_y,
-            0,
-        )
-    } else {
-        themes::MediaBgLoader::load_image_or_gif(
-            path,
-            390,
-            340,
-            cfg.bg_fit_mode,
-            cfg.bg_zoom,
-            cfg.bg_pan_x,
-            cfg.bg_pan_y,
-            0,
-        )
-    };
-    match res {
+    // Half of the window's resolution keeps long animations small in memory.
+    match themes::load_media(cfg, 390, 340) {
         Ok(frames) if !frames.is_empty() => {
-            let (rgba, w, h, delay) = &frames[0];
-            let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba, *w, *h);
-            ui.set_bg_image(slint::Image::from_rgba8(buf));
             if frames.len() > 1 {
-                st.media_next_at = Some(Instant::now() + Duration::from_millis((*delay).max(50) as u64));
-                st.media_frames = frames;
+                st.media_next_at = Some(Instant::now() + Duration::from_millis(frames[0].3.max(50) as u64));
             }
+            st.media_frames = frames;
+            show_media_frame(ui, st, cfg.bg_dim);
             ui.set_theme_status_text(
-                i18n::tf("themes_status_loaded", &[&st.media_frames.len().max(1).to_string()]).into(),
+                i18n::tf("themes_status_loaded", &[&st.media_frames.len().to_string()]).into(),
             );
         }
         Ok(_) => ui.set_theme_status_text(i18n::t("themes_status_no_frames").into()),
@@ -282,19 +225,16 @@ fn reload_media_bg(ui: &MainWindow, st: &mut UiState, cfg: &types::ThemeConfig) 
 
 pub(crate) fn shutdown_plugins(state: &Rc<RefCell<UiState>>) {
     let mut s = state.borrow_mut();
-    if let Some(mut sc) = s.scheduler.take() {
-        sc.stop();
-    }
+    s.scheduler = None;
+    s.hud = None;
     if let Some(sg) = s.spot_gear.take() {
         let _ = sg.hide();
-    }
-    if let Some(live) = s.live_bg.as_mut() {
-        live.drop_buffers();
     }
     s.live_bg = None;
     s.live_bg_next_at = None;
     s.media_frames.clear();
     s.media_frames.shrink_to_fit();
+    s.plugin_host.unload_all();
 }
 
 static THUMB_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -317,9 +257,8 @@ fn cached_theme_thumb(effect_id: u8, render_missing: bool) -> Option<slint::Imag
         if !render_missing {
             return None;
         }
-        let (rgba, w, h) = themes::render_theme_thumb(effect_id);
-        let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, w, h);
-        let img = slint::Image::from_rgba8(buf);
+        let (rgba, w, h) = themes::render_theme_thumb(effect_id)?;
+        let img = themes::rgba_image(&rgba, w, h)?;
         map.insert(effect_id, img.clone());
         Some(img)
     })
@@ -437,7 +376,7 @@ pub(crate) fn ensure_theme_thumbs_loaded_async(ui: &MainWindow, welcome_only: bo
                     if THUMB_GEN.load(Ordering::Acquire) != gen {
                         return None;
                     }
-                    let (rgba, w, h) = themes::render_theme_thumb(id);
+                    let (rgba, w, h) = themes::render_theme_thumb(id)?;
                     Some((id, rgba, w, h))
                 })
                 .collect();
@@ -457,10 +396,7 @@ pub(crate) fn ensure_theme_thumbs_loaded_async(ui: &MainWindow, welcome_only: bo
                 THEME_THUMB_CACHE.with(|cache| {
                     let mut map = cache.borrow_mut();
                     for (id, rgba, w, h) in rendered {
-                        let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-                            &rgba, w, h,
-                        );
-                        map.insert(id, slint::Image::from_rgba8(buf));
+                        map.extend(themes::rgba_image(&rgba, w, h).map(|img| (id, img)));
                     }
                 });
                 if let Some(u) = uw.upgrade() {
@@ -513,11 +449,13 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
                 // 1. Stop all active workers, overlays, and hooks before deleting files.
                 e.stop_all_and_wait(Duration::from_millis(800));
                 end_pick(&u, &mut st.borrow_mut());
-                if wipe_plugins || wipe_settings {
-                    shutdown_plugins(&st);
-                    ensure_hud(uw.clone(), e.clone(), &mut st.borrow_mut(), false);
-                    *lock_or_recover(&e.color_template) = None;
-                    *st.borrow().preview_tmpl.borrow_mut() = None;
+                // Their DLLs must be unloaded before the files can go; the ones that stay come back below.
+                let unload = wipe_plugins || wipe_settings;
+                if unload {
+                    cancel_all_installs(&mut st.borrow_mut());
+                    for meta in plugins::REGISTRY {
+                        deactivate_plugin(meta.id, &u, &e, &st);
+                    }
                 }
                 if wipe_windows_app {
                     let _ = win_app::unregister_windows_app();
@@ -531,6 +469,9 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
                     wipe_plugins,
                     wipe_themes,
                 ) {
+                    if unload {
+                        reload_installed_plugins(&u, &e, &st);
+                    }
                     show_toast(&u, &mut st.borrow_mut(), &format!("{err}"));
                     return;
                 }
@@ -542,6 +483,7 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
                     s.saved_macros.clear();
                     s.selected_step = None;
                     s.macro_baseline = None;
+                    s.undo.borrow_mut().reset();
                 }
                 if wipe_mouse {
                     let mut s = st.borrow_mut();
@@ -577,14 +519,13 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
                     u.set_color_macro_menu_open(false);
                     u.set_welcome_step(0);
                     u.set_welcome_theme(0);
-                    u.set_welcome_live_mode(false);
                     u.set_welcome_bg_preview(slint::Image::default());
                     u.set_welcome_anim_t(0.0);
                     u.set_welcome_lang(lang_meta.native_name.into());
                     u.set_welcome_lang_flag(i18n::flags::flag_image(lang_meta.code));
                     sync_welcome_hotkeys(&u, &fresh);
                     apply_active_background(&u, &mut st.borrow_mut(), &fresh);
-                    callbacks_plugins::refresh_plugin_flags_and_nav(&u, &e);
+                    reload_installed_plugins(&u, &e, &st);
                     sync_all(&u, &e, &st.borrow(), true);
                     u.set_welcome_open(true);
                 } else {
@@ -603,18 +544,14 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
                         storage::save_config(&c);
                         c.clone()
                     };
-                    if wipe_plugins {
-                        if !u.get_welcome_open() {
-                            clear_theme_thumbs(&u);
-                        }
-                    }
                     if wipe_plugins || wipe_themes {
                         apply_active_background(&u, &mut st.borrow_mut(), &snap);
                         refresh_themes_ui(&u, &snap.theme);
                     }
-                    callbacks_plugins::refresh_plugin_flags_and_nav(&u, &e);
-                    if u.get_active_tab() == plugins::TAB_PLUGINS {
-                        refresh_plugins_ui(&u, &e);
+                    if unload {
+                        reload_installed_plugins(&u, &e, &st);
+                    } else {
+                        refresh_plugins_ui(&u, &e, &st.borrow());
                     }
                     sync_all(&u, &e, &st.borrow(), true);
                     show_toast(&u, &mut st.borrow_mut(), i18n::t("reset_toast_done"));
@@ -638,7 +575,7 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
                 match export_full_backup(&path, &cfg) {
                     Ok(()) => {
                         sfx::play(sfx::Sound::Success);
-                        show_toast(&u, &mut st.borrow_mut(), "Exported full .relay backup");
+                        show_toast(&u, &mut st.borrow_mut(), i18n::t("toast_backup_exported"));
                     }
                     Err(err) => show_toast(&u, &mut st.borrow_mut(), err),
                 }
@@ -728,27 +665,16 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
                             if act == ConflictAction::Skip {
                                 continue;
                             }
-                            let (theme_snap, sched_snap, newly_enabled) = {
+                            let (theme_snap, sched_snap) = {
                                 let mut c = lock_or_recover(&e.config);
                                 c.theme = b.theme.clone();
                                 c.theme.bg_media_path.clear();
                                 c.scheduler = b.scheduler.clone();
-                                let mut added = Vec::new();
-                                for pid in &b.config_plugins_enabled {
-                                    if plugins::REGISTRY.iter().any(|m| m.id == pid)
-                                        && !c.plugins.is_enabled(pid)
-                                    {
-                                        c.plugins.set_enabled(pid, true);
-                                        added.push(pid.clone());
-                                    }
-                                }
                                 storage::save_config(&c);
-                                (c.clone(), c.scheduler.clone(), added)
+                                (c.clone(), c.scheduler.clone())
                             };
-                            for pid in &newly_enabled {
-                                callbacks_plugins::apply_plugin_toggle_side_effects(
-                                    pid, true, &u, &e, &st,
-                                );
+                            for pid in &b.config_plugins_enabled {
+                                want_plugin(pid, &u, &e, &st);
                             }
                             let mut s = st.borrow_mut();
                             apply_active_background(&u, &mut s, &theme_snap);
@@ -758,7 +684,6 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
                             drop(s);
                             refresh_themes_ui(&u, &theme_snap.theme);
                             refresh_scheduler_ui(&u, &sched_snap);
-                            refresh_plugins_ui(&u, &e);
                         }
                     }
                     Err(err) => last_err = Some(format!("{}: {err}", prev.path.display())),
@@ -789,61 +714,41 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
     }
 
     // Welcome Screen (4-step unslopped walkthrough; live animated backdrops on Step 2)
-    let render_welcome_preview = |u: &MainWindow, st: &Rc<RefCell<UiState>>, effect_id: u8, live_on: bool| {
+    let render_welcome_preview = |u: &MainWindow, st: &Rc<RefCell<UiState>>, effect_id: u8| {
         if effect_id == 0 {
-            if let Some(mut live) = st.borrow_mut().live_bg.take() {
-                live.drop_buffers();
-            }
+            st.borrow_mut().live_bg = None;
             u.set_welcome_bg_preview(slint::Image::default());
             return;
         }
         let want_dims = themes::live_dimensions_for_effect(effect_id);
-        if live_on {
+        if u.global::<Fx>().get_on() {
             let mut s = st.borrow_mut();
-            let recreate = s
-                .live_bg
-                .as_ref()
-                .map(|l| l.dimensions() != want_dims)
-                .unwrap_or(true);
-            if recreate {
-                s.live_bg = Some(themes::LiveBgRenderer::for_effect(effect_id));
+            if s.live_bg.is_none() {
+                s.live_bg = themes::LiveBgRenderer::for_effect(effect_id);
             }
-            let live = s.live_bg.as_mut().unwrap();
-            let (w, h) = live.dimensions();
-            let rgba = live.step(effect_id, 0.055);
-            let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba, w, h);
-            u.set_welcome_bg_preview(slint::Image::from_rgba8(buf));
+            let frame = s.live_bg.as_mut().and_then(|l| l.step(effect_id, 0.055, 0));
+            u.set_welcome_bg_preview(frame.unwrap_or_default());
         } else {
-            if let Some(mut live) = st.borrow_mut().live_bg.take() {
-                live.drop_buffers();
-            }
+            st.borrow_mut().live_bg = None;
             let (w, h) = want_dims;
-            let rgba = themes::render_static_scene(effect_id, w, h);
-            let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, w, h);
-            u.set_welcome_bg_preview(slint::Image::from_rgba8(buf));
+            let still = themes::render_static_scene(effect_id, w, h)
+                .and_then(|rgba| themes::rgba_image(&rgba, w, h));
+            u.set_welcome_bg_preview(still.unwrap_or_default());
         }
     };
     {
         let uw = ui.as_weak();
+        let e = eng.clone();
         let st = state.clone();
         ui.on_welcome_select_theme(move |effect_id| {
             let Some(u) = uw.upgrade() else { return };
-            let prev = u.get_welcome_theme();
             let preset = themes::find_preset_by_effect(effect_id.max(0) as u8);
             u.set_welcome_theme(preset.effect_id as i32);
-            if preset.effect_id == 0 {
-                u.set_welcome_live_mode(false);
-                render_welcome_preview(&u, &st, 0, false);
-            } else {
-                // Default to live preview when picking a backdrop from Stock so motion starts immediately.
-                let live_on = if prev == 0 {
-                    u.set_welcome_live_mode(true);
-                    true
-                } else {
-                    u.get_welcome_live_mode()
-                };
-                render_welcome_preview(&u, &st, preset.effect_id, live_on);
+            if preset.effect_id != 0 {
+                // The previews are drawn by the plugin, and picking a background needs it anyway.
+                want_plugin(PLUGIN_THEMES, &u, &e, &st);
             }
+            render_welcome_preview(&u, &st, preset.effect_id);
         });
     }
     {
@@ -856,27 +761,13 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
     }
     {
         let uw = ui.as_weak();
-        let st = state.clone();
-        ui.on_welcome_set_live(move |on| {
-            let Some(u) = uw.upgrade() else { return };
-            u.set_welcome_live_mode(on);
-            let preset = themes::find_preset_by_effect(u.get_welcome_theme().max(0) as u8);
-            if preset.effect_id == 0 {
-                return;
-            }
-            render_welcome_preview(&u, &st, preset.effect_id, on);
-        });
-    }
-    {
-        let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
         ui.on_welcome_skip(move || {
             sfx::play(sfx::Sound::Tap);
-            shutdown_plugins(&st);
+            cancel_all_installs(&mut st.borrow_mut());
             let snap = {
                 let mut c = lock_or_recover(&e.config);
-                c.plugins.enabled_ids.clear();
                 c.theme = types::ThemeConfig::default();
                 c.safety.welcome_completed = true;
                 storage::save_config(&c);
@@ -885,10 +776,9 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
             if let Some(u) = uw.upgrade() {
                 u.set_welcome_bg_preview(slint::Image::default());
                 u.set_welcome_anim_t(0.0);
-                clear_theme_thumbs(&u);
                 apply_active_background(&u, &mut st.borrow_mut(), &snap);
                 u.set_welcome_open(false);
-                callbacks_plugins::refresh_plugin_flags_and_nav(&u, &e);
+                refresh_plugins_ui(&u, &e, &st.borrow());
                 sync_all(&u, &e, &st.borrow(), true);
             }
         });
@@ -901,20 +791,16 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
             sfx::play(sfx::Sound::Success);
             let Some(u) = uw.upgrade() else { return };
             let fx = u.get_welcome_theme().max(0) as u8;
-            let live_on = u.get_welcome_live_mode();
             let snap = {
                 let mut c = lock_or_recover(&e.config);
                 if fx > 0 {
                     let preset = themes::find_preset_by_effect(fx);
                     c.theme.active_id = preset.id.to_string();
                     c.theme.live_effect = preset.effect_id;
-                    c.theme.live_enabled = live_on;
                     c.theme.bg_media_path.clear();
-                    c.plugins.set_enabled(PLUGIN_THEMES, true);
                 } else {
                     c.theme.active_id = "stock".to_string();
                     c.theme.live_effect = 0;
-                    c.theme.live_enabled = false;
                 }
                 c.safety.welcome_completed = true;
                 storage::save_config(&c);
@@ -923,14 +809,14 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
             u.set_welcome_bg_preview(slint::Image::default());
             u.set_welcome_anim_t(0.0);
             u.set_welcome_open(false);
-            if !snap.plugins.is_enabled(PLUGIN_THEMES) {
-                clear_theme_thumbs(&u);
+            if fx > 0 {
+                want_plugin(PLUGIN_THEMES, &u, &e, &st);
             }
             apply_active_background(&u, &mut st.borrow_mut(), &snap);
             if snap.plugins.is_enabled(PLUGIN_THEMES) {
                 refresh_themes_ui(&u, &snap.theme);
             }
-            refresh_plugins_ui(&u, &e);
+            refresh_plugins_ui(&u, &e, &st.borrow());
             sync_all(&u, &e, &st.borrow(), true);
         });
     }
@@ -963,9 +849,6 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
                 }
                 c.theme.active_id = preset.id.to_string();
                 c.theme.live_effect = preset.effect_id;
-                if preset.effect_id == 0 {
-                    c.theme.live_enabled = false;
-                }
                 c.theme.bg_media_path.clear();
                 storage::save_config(&c);
                 c.clone()
@@ -1038,26 +921,6 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
                     }
                     Err(err) => u.set_theme_status_text(err.into()),
                 }
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
-        ui.on_theme_set_live(move |on| {
-            let snap = {
-                let mut c = lock_or_recover(&e.config);
-                if !c.plugins.is_enabled(PLUGIN_THEMES) {
-                    return;
-                }
-                c.theme.live_enabled = on;
-                storage::save_config(&c);
-                c.clone()
-            };
-            if let Some(u) = uw.upgrade() {
-                apply_active_background(&u, &mut st.borrow_mut(), &snap);
-                refresh_themes_ui(&u, &snap.theme);
             }
         });
     }
@@ -1198,35 +1061,27 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
         let st = state.clone();
         ui.on_theme_set_dim(move |d| {
             let dim = (d.round() as u32).clamp(0, 80);
-            let (bg_active, live_fx) = {
+            let effects = {
                 let mut c = lock_or_recover(&e.config);
                 if !c.plugins.is_enabled(PLUGIN_THEMES) {
                     return;
                 }
                 c.theme.bg_dim = dim;
                 storage::save_config(&c);
-                let preset = themes::find_preset(&c.theme.active_id);
-                let is_live_proc =
-                    c.theme.bg_media_path.trim().is_empty() && c.theme.live_enabled && preset.effect_id != 0;
-                (
-                    !c.theme.bg_media_path.trim().is_empty() || preset.effect_id != 0,
-                    if is_live_proc { preset.effect_id } else { 0 },
-                )
+                c.safety.effects
             };
-            if let Some(u) = uw.upgrade() {
-                if live_fx != 0 {
-                    u.set_bg_dim_opacity(0.0);
-                    let mut s = st.borrow_mut();
-                    if let Some(live) = s.live_bg.as_mut() {
-                        let (w, h) = live.dimensions();
-                        let rgba = live.step_dimmed(live_fx, 0.0, dim);
-                        let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-                            rgba, w, h,
-                        );
-                        u.set_bg_image(slint::Image::from_rgba8(buf));
-                    }
-                } else {
-                    u.set_bg_dim_opacity(if bg_active { dim as f32 / 100.0 } else { 0.0 });
+            let Some(u) = uw.upgrade() else { return };
+            let mut s = st.borrow_mut();
+            let (fx, size) = (u.get_theme_selected_preset().max(0) as u8, u.window().size());
+            if !s.media_frames.is_empty() {
+                show_media_frame(&u, &mut s, dim);
+            } else if fx != 0 {
+                let shown = match s.live_bg.as_mut() {
+                    Some(live) if effects => live.draw(fx, 0.0, dim, size, true),
+                    _ => themes::still_image(fx, dim, size),
+                };
+                if let Some(shown) = shown {
+                    themes::show_background(&u, shown);
                 }
             }
         });
@@ -1269,12 +1124,12 @@ pub(crate) fn wire_v3(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiS
             };
             if item.kind == 0 {
                 item.countdown_sec = time_txt.trim().parse::<u32>().unwrap_or(60).max(1);
-                item.label = format!("Countdown {}s", item.countdown_sec);
+                item.label = i18n::tf("scheduler_every_sec", &[&item.countdown_sec.to_string()]);
             } else {
                 let mut parts = time_txt.trim().split(':');
                 item.clock_hour = parts.next().and_then(|s| s.parse().ok()).unwrap_or(9).min(23);
                 item.clock_min = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0).min(59);
-                item.label = format!("At {:02}:{:02}", item.clock_hour, item.clock_min);
+                item.label = format!("{:02}:{:02}", item.clock_hour, item.clock_min);
             }
             let sc = {
                 let mut c = lock_or_recover(&e.config);

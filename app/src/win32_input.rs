@@ -1,8 +1,12 @@
 use crate::types::WindowInfo;
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Once;
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{BOOL, FILETIME, HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GetLastError, BOOL, ERROR_ACCESS_DENIED, FILETIME, HWND, LPARAM, LRESULT, POINT,
+    RECT, WPARAM,
+};
 use windows_sys::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
@@ -10,9 +14,12 @@ use windows_sys::Win32::Graphics::Gdi::{
     CreateRoundRectRgn, DeleteObject, ScreenToClient, SetWindowRgn,
 };
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
+use windows_sys::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::SetProcessWorkingSetSizeEx;
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetCurrentThread, GetSystemTimes,
+    OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
     ProcessPowerThrottling,
     SetProcessInformation, SetThreadPriority,
     PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
@@ -30,11 +37,14 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
+    CallNextHookEx, EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, PostMessageW, WindowFromPoint, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    IsWindowVisible, MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW, SetWindowsHookExW,
+    UnhookWindowsHookEx, WindowFromPoint, HHOOK, MSG, MSLLHOOKSTRUCT, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
     SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WH_MOUSE_LL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
 
 pub struct HighResTimerGuard;
@@ -394,6 +404,158 @@ pub fn mouse_click_checked(button: u8, hold_ms: u32, stop: &AtomicBool, corner_f
     let guard = MouseButtonGuard::down(button);
     let _ = sleep_interruptible_checked(hold_ms as u64, stop, corner_failsafe);
     guard.release();
+}
+
+const DRAG_STEP_MS: u32 = 10;
+/// Shorter drags are often missed by apps that wait for a small move before starting one.
+const MIN_DRAG_MS: u32 = 80;
+
+/// Points from `from` to `to`, one per `DRAG_STEP_MS`, always ending exactly on `to`.
+fn drag_path(from: (i32, i32), to: (i32, i32), hold_ms: u32) -> Vec<(i32, i32)> {
+    let count = (hold_ms.max(MIN_DRAG_MS) / DRAG_STEP_MS) as i64;
+    let at = |a: i32, b: i32, i: i64| (a as i64 + (b as i64 - a as i64) * i / count) as i32;
+    (1..=count).map(|i| (at(from.0, to.0, i), at(from.1, to.1, i))).collect()
+}
+
+/// Holds `button` while moving from one screen point to another.
+pub fn mouse_drag_checked(
+    button: u8,
+    from: (i32, i32),
+    to: (i32, i32),
+    hold_ms: u32,
+    stop: &AtomicBool,
+    corner_failsafe: bool,
+) {
+    move_mouse_abs(from.0, from.1);
+    let guard = MouseButtonGuard::down(button);
+    for (x, y) in drag_path(from, to, hold_ms) {
+        if !sleep_interruptible_checked(DRAG_STEP_MS as u64, stop, corner_failsafe) {
+            break;
+        }
+        move_mouse_abs(x, y);
+    }
+    guard.release();
+}
+
+/// Same as [`mouse_drag_checked`], for a background window.
+pub fn post_bg_drag(hwnd: isize, button: u8, from: (i32, i32), to: (i32, i32), hold_ms: u32, stop: &AtomicBool) {
+    let Some(mut guard) = BgMouseButtonGuard::down(hwnd, button, from.0, from.1) else {
+        return;
+    };
+    let held = bg_button_messages(button).map_or(0, |(_, _, down, _)| down & 0xFFFF);
+    for (x, y) in drag_path(from, to, hold_ms) {
+        if !sleep_interruptible(DRAG_STEP_MS as u64, stop) {
+            break;
+        }
+        let mut pt = POINT { x, y };
+        if unsafe { ScreenToClient(hwnd as HWND, &mut pt) } == 0 {
+            break;
+        }
+        let Some(lparam) = pack_client_lparam(pt.x, pt.y) else { break };
+        guard.lparam = lparam;
+        unsafe { PostMessageW(hwnd as HWND, WM_MOUSEMOVE, held, lparam) };
+    }
+    guard.release();
+}
+
+/// One turn of the mouse wheel.
+#[derive(Clone, Copy, Debug)]
+pub struct WheelTurn {
+    pub delta: i32,
+    pub x: i32,
+    pub y: i32,
+}
+
+thread_local! {
+    static WHEEL_TURNS: RefCell<Vec<WheelTurn>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Listens to the mouse wheel, which unlike buttons cannot be polled. Belongs to one thread.
+pub struct WheelListener(HHOOK);
+
+impl WheelListener {
+    pub fn new() -> Self {
+        unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+            if code >= 0 && wparam as u32 == WM_MOUSEWHEEL {
+                let info = &*(lparam as *const MSLLHOOKSTRUCT);
+                let turn = WheelTurn {
+                    delta: (info.mouseData >> 16) as i16 as i32,
+                    x: info.pt.x,
+                    y: info.pt.y,
+                };
+                WHEEL_TURNS.with_borrow_mut(|turns| turns.push(turn));
+            }
+            CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+        }
+        WHEEL_TURNS.with_borrow_mut(Vec::clear);
+        Self(unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(hook), GetModuleHandleW(std::ptr::null()), 0) })
+    }
+
+    /// Waits up to `ms` and returns the wheel turns since the last call. Must be called often:
+    /// Windows holds back mouse events until this thread has seen them.
+    pub fn wait(&self, ms: u32) -> Vec<WheelTurn> {
+        let deadline = Instant::now() + Duration::from_millis(ms as u64);
+        unsafe {
+            loop {
+                let left = deadline.saturating_duration_since(Instant::now()).as_millis() as u32;
+                MsgWaitForMultipleObjectsEx(0, std::ptr::null(), left, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                let mut msg: MSG = std::mem::zeroed();
+                while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {}
+                if left == 0 {
+                    break;
+                }
+            }
+        }
+        WHEEL_TURNS.take()
+    }
+}
+
+impl Drop for WheelListener {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { UnhookWindowsHookEx(self.0) };
+        }
+    }
+}
+
+/// `None` when the process no longer exists.
+fn is_process_elevated(pid: u32) -> Option<bool> {
+    unsafe {
+        // Being refused access means the process has more rights than Relay.
+        let refused = || (GetLastError() == ERROR_ACCESS_DENIED).then_some(true);
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return refused();
+        }
+        let mut token = std::ptr::null_mut();
+        let opened = OpenProcessToken(process, TOKEN_QUERY, &mut token);
+        let result = if opened == 0 {
+            refused()
+        } else {
+            let mut info = TOKEN_ELEVATION { TokenIsElevated: 0 };
+            let mut len = 0;
+            let size = std::mem::size_of::<TOKEN_ELEVATION>() as u32;
+            let ok = GetTokenInformation(token, TokenElevation, &mut info as *mut _ as _, size, &mut len);
+            CloseHandle(token);
+            (ok != 0).then_some(info.TokenIsElevated != 0)
+        };
+        CloseHandle(process);
+        result
+    }
+}
+
+/// Whether Windows will ignore Relay's input for this window (or the active one when `None`),
+/// because that app runs as administrator and Relay does not.
+pub fn is_input_blocked_by_admin(target: Option<isize>) -> bool {
+    unsafe {
+        let hwnd = target.map_or_else(|| GetForegroundWindow(), |h| h as HWND);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        pid != 0
+            && pid != GetCurrentProcessId()
+            && is_process_elevated(pid) == Some(true)
+            && is_process_elevated(GetCurrentProcessId()) == Some(false)
+    }
 }
 
 static POWER_THROTTLING_INIT: Once = Once::new();
@@ -978,6 +1140,16 @@ pub fn set_own_windows_transitions_disabled(disabled: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drag_path_moves_steadily_and_ends_on_target() {
+        let path = drag_path((100, 200), (-300, 40), 200);
+        assert_eq!(path.last(), Some(&(-300, 40)));
+        assert!(path.windows(2).all(|w| w[1].0 < w[0].0 && w[1].1 <= w[0].1));
+        // A zero hold still takes long enough for apps to notice the drag.
+        assert!(drag_path((0, 0), (10, 10), 0).len() > 1);
+    }
+
 
     #[test]
     fn extended_keys_get_extended_flag() {

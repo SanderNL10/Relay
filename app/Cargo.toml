@@ -1,6 +1,6 @@
 [package]
 name = "relay"
-version = "3.0.0"
+version = "3.0.1"
 edition = "2021"
 
 [[bin]]
@@ -11,22 +11,13 @@ path = "src/main.rs"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp", "gif"] }
+relay-plugin-sdk = { path = "../plugins/relay-plugin-sdk" }
 slint = { version = "1.9", default-features = false, features = [
     "compat-1-18",
     "std",
+    "accessibility",
     "backend-winit",
     "renderer-software",
-] }
-windows = { version = "0.62", default-features = false, features = [
-    "Foundation",
-    "Foundation_Collections",
-    "Globalization",
-    "Graphics_Imaging",
-    "Media_Ocr",
-    "Storage_Streams",
-    "Win32_Media_MediaFoundation",
-    "Win32_System_Com",
 ] }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
@@ -36,6 +27,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_Media",
     "Win32_Media_Audio",
     "Win32_Networking_WinHttp",
+    "Win32_Security",
     "Win32_Security_Cryptography",
     "Win32_System_Com",
     "Win32_System_JobObjects",
@@ -77,6 +69,9 @@ debug = false
 
 # Keep software rendering pixel-blending vectorized at opt-level 3 for monitor-Hz smoothness.
 [profile.dist.package.i-slint-renderer-software]
+opt-level = 3
+# The drawing loops are generic code that gets compiled in here, not in the renderer crate.
+[profile.dist.package.i-slint-backend-winit]
 opt-level = 3
 [profile.dist.package.softbuffer]
 opt-level = 3

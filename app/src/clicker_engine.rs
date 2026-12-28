@@ -1,6 +1,8 @@
 //! Dedicated autoclicker engine: paced Win32 `SendInput`, Win10/Win11 hybrid
 //! high-resolution scheduler, power-throttling opt-out, and RAII handle safety.
 
+use crate::plugin_abi::{HumanizeService, MultiSpotService};
+use crate::plugin_host::Service;
 use crate::types::{
     ClickerConfig, SafetyConfig, STATE_BURST, STATE_CLICKING, STATE_COUNTDOWN, STATE_IDLE,
 };
@@ -42,7 +44,6 @@ pub struct ClickerSettings {
     pub interval_ns_f64: f64,
     pub humanize: bool,
     pub use_abs: bool,
-    pub multi_points: Vec<(i32, i32)>,
     pub multi_spots: Vec<crate::types::MultiSpot>,
     pub target_mode: u8,
     pub fixed_x: i32,
@@ -114,7 +115,10 @@ impl ClickerSettings {
         } else {
             Vec::new()
         };
-        multi_spots.sort_by_key(|s| s.order);
+        let orders: Vec<u32> = multi_spots.iter().map(|s| s.order).collect();
+        let mut plan: Vec<usize> = (0..orders.len()).collect();
+        MultiSpotService::call(|s| unsafe { (s.plan)(orders.as_ptr(), orders.len(), plan.as_mut_ptr()) });
+        multi_spots = plan.iter().filter_map(|&i| multi_spots.get(i).cloned()).collect();
         let use_abs = target_mode == 1 || (target_mode == 2 && !multi_spots.is_empty());
         let bg_hwnd = if safety.background_window_mode && safety.target_hwnd != 0 {
             Some(safety.target_hwnd)
@@ -132,11 +136,6 @@ impl ClickerSettings {
             interval_ns_f64,
             humanize: clicker.humanize && humanize_on,
             use_abs,
-            multi_points: if multi_on {
-                clicker.multi_points.clone()
-            } else {
-                Vec::new()
-            },
             multi_spots,
             target_mode,
             fixed_x: clicker.fixed_x,
@@ -464,38 +463,30 @@ impl HybridWaiter {
     }
 }
 
+/// Index of the Multi-Spot target to click now; moves `cursor` to the following one.
 #[inline]
-fn xorshift64(mut x: u64) -> u64 {
-    if x == 0 {
-        x = 0x5EED_CAFE_BABE_1234;
-    }
-    x ^= x << 13;
-    x ^= x >> 7;
-    x ^= x << 17;
-    x
+fn next_spot(len: usize, cursor: &mut usize) -> usize {
+    MultiSpotService::call(|s| unsafe { (s.next)(len, cursor) }).unwrap_or(0).min(len - 1)
 }
 
-/// Picks the target for one click cycle (multi-point cycling + humanize ±2 px).
+/// Small random aim offset from Humanize, or none without the plugin.
+#[inline]
+fn aim_offset(radius: i32, rng: &mut u64) -> (i32, i32) {
+    HumanizeService::call(|s| unsafe { (s.offset)(radius, rng) }).map_or((0, 0), |p| (p.x, p.y))
+}
+
+/// Picks the target for one click cycle (Multi-Spot order plus Humanize ±2 px).
 #[inline]
 fn next_target(settings: &ClickerSettings, multi_idx: &mut usize, rng: &mut u64) -> (i32, i32) {
-    let (mut tx, mut ty) = if settings.target_mode == 2 && !settings.multi_spots.is_empty() {
-        let len = settings.multi_spots.len();
-        let sp = &settings.multi_spots[*multi_idx % len];
-        *multi_idx = (*multi_idx).wrapping_add(1);
+    let (tx, ty) = if settings.target_mode == 2 && !settings.multi_spots.is_empty() {
+        let sp = &settings.multi_spots[next_spot(settings.multi_spots.len(), multi_idx)];
         (sp.x, sp.y)
-    } else if settings.target_mode == 2 && !settings.multi_points.is_empty() {
-        let len = settings.multi_points.len();
-        let pt = settings.multi_points[*multi_idx % len];
-        *multi_idx = (*multi_idx).wrapping_add(1);
-        pt
     } else {
         (settings.fixed_x, settings.fixed_y)
     };
     if settings.humanize && settings.use_abs {
-        *rng = xorshift64(*rng);
-        tx = tx.wrapping_add(((*rng % 5) as i32) - 2);
-        *rng = xorshift64(*rng);
-        ty = ty.wrapping_add(((*rng % 5) as i32) - 2);
+        let (dx, dy) = aim_offset(2, rng);
+        return (tx.wrapping_add(dx), ty.wrapping_add(dy));
     }
     (tx, ty)
 }
@@ -607,18 +598,12 @@ fn pace_next_click(
     waiter: &HybridWaiter,
     stop: &AtomicBool,
 ) -> bool {
-    let ns: u64 = if settings.humanize {
-        *rng = xorshift64(*rng);
-        let jitter = ((*rng % 25) as f64 - 12.0) / 100.0;
-        let wait = (settings.interval_ns_f64 * (1.0 + jitter)).max(1.0);
-        if wait.is_finite() && wait < u64::MAX as f64 {
-            wait.round().max(1.0) as u64
-        } else {
-            settings.interval_ns.max(1)
-        }
-    } else {
-        settings.interval_ns.max(1)
-    };
+    let ns = settings
+        .humanize
+        .then(|| HumanizeService::call(|s| unsafe { (s.interval_ns)(settings.interval_ns_f64, rng) }))
+        .flatten()
+        .unwrap_or(settings.interval_ns)
+        .max(1);
     let Some(wait_dur) = duration_from_nanos(ns as u128) else {
         return !stop.load(Ordering::Relaxed);
     };
@@ -971,15 +956,13 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
         // Ordered Multi-Spot execution (per-spot mouse button or keybind + per-spot delay_ms).
         if settings.target_mode == 2 && !settings.multi_spots.is_empty() {
             let cycle_start = Instant::now();
-            let spot = &settings.multi_spots[multi_idx % settings.multi_spots.len()];
-            multi_idx = multi_idx.wrapping_add(1);
+            let spot = &settings.multi_spots[next_spot(settings.multi_spots.len(), &mut multi_idx)];
             let mut sx = spot.x;
             let mut sy = spot.y;
             if settings.humanize {
-                rng = xorshift64(rng);
-                sx = sx.wrapping_add(((rng % 7) as i32) - 3);
-                rng = xorshift64(rng);
-                sy = sy.wrapping_add(((rng % 7) as i32) - 3);
+                let (dx, dy) = aim_offset(3, &mut rng);
+                sx = sx.wrapping_add(dx);
+                sy = sy.wrapping_add(dy);
             }
             if spot.input_kind == 1 && spot.vk_code != 0 {
                 let _ = crate::win32_input::press_key_combo_checked(
@@ -1030,10 +1013,7 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
                 let (nx, ny) = vs.normalize(tx, ty);
                 buf[0] = mouse_move_down_input(nx, ny, settings.button);
             } else {
-                rng = xorshift64(rng);
-                let dx = ((rng % 5) as i32) - 2;
-                rng = xorshift64(rng);
-                let dy = ((rng % 5) as i32) - 2;
+                let (dx, dy) = aim_offset(2, &mut rng);
                 if dx != 0 || dy != 0 {
                     let mv = crate::win32_input::mouse_input(
                         windows_sys::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_MOVE,
@@ -1047,9 +1027,9 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
             }
             let down_ok = send_inputs(&buf[..1]) >= 1;
             if down_ok {
-                rng = xorshift64(rng);
-                let max_hold_ns = ((settings.interval_ns as f64) * 0.40) as u64;
-                let hold_ns = ((8 + (rng % 19)) * 1_000_000).min(max_hold_ns.max(1_000_000));
+                let hold_ns =
+                    HumanizeService::call(|s| unsafe { (s.hold_ns)(settings.interval_ns, &mut rng) })
+                        .unwrap_or(8_000_000);
                 if let Some(hold_end) = Instant::now().checked_add(Duration::from_nanos(hold_ns)) {
                     let _ = waiter.wait_until(hold_end, &rt.stop_flag);
                 }

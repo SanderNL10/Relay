@@ -1,53 +1,47 @@
-﻿use relay_plugin_sdk::{
-    slice_from_static, RelayHostApi, RelayPluginVTable, RelaySlice, RELAY_PLUGIN_ABI_VERSION,
-};
-use std::sync::atomic::{AtomicBool, Ordering};
+//! Floating Mini Bar: a small always-on-top control window.
+//!
+//! Slint draws the bar in software into a plain Win32 window owned by this DLL. The window lives
+//! on Relay's UI thread, so Relay's own message loop delivers its events.
 
-static ACTIVE: AtomicBool = AtomicBool::new(false);
-static MANIFEST: &str = r#"{"id":"floating_bar","name":"Floating Mini Bar","version":"1.0.0","description":"Compact always-on-top controls overlay.","author":"Relay","settings":[]}"#;
+mod window;
 
-unsafe extern "C" fn manifest_json() -> RelaySlice {
-    slice_from_static(MANIFEST)
+use relay_plugin_sdk::{relay_plugin, BarEventFn, BarState, FloatingBarService};
+use std::ffi::c_void;
+use std::rc::Rc;
+use window::Bar;
+
+slint::include_modules!();
+
+unsafe fn bar<'a>(handle: *mut c_void) -> &'a Rc<Bar> {
+    &*(handle as *const Rc<Bar>)
 }
 
-unsafe extern "C" fn init(host: *const RelayHostApi) -> i32 {
-    if host.is_null() {
-        return -1;
+unsafe extern "C" fn open(x: i32, y: i32, ctx: *mut c_void, on_event: BarEventFn) -> *mut c_void {
+    match Bar::open(x, y, ctx, on_event) {
+        Some(bar) => Box::into_raw(Box::new(bar)) as *mut c_void,
+        None => std::ptr::null_mut(),
     }
-    if (*host).abi_version != RELAY_PLUGIN_ABI_VERSION {
-        return -2;
-    }
-    ACTIVE.store(true, Ordering::SeqCst);
-    0
 }
 
-unsafe extern "C" fn shutdown() {
-    ACTIVE.store(false, Ordering::SeqCst);
+unsafe extern "C" fn update(handle: *mut c_void, state: *const BarState) {
+    bar(handle).update(&*state);
 }
 
-unsafe extern "C" fn on_setting_changed(
-    _key_ptr: *const u8,
-    _key_len: usize,
-    _val_ptr: *const u8,
-    _val_len: usize,
-) -> i32 {
-    0
+unsafe extern "C" fn set_visible(handle: *mut c_void, visible: bool) {
+    bar(handle).set_visible(visible);
 }
 
-unsafe extern "C" fn on_action(_key_ptr: *const u8, _key_len: usize) -> i32 {
-    0
+unsafe extern "C" fn is_visible(handle: *mut c_void) -> bool {
+    bar(handle).is_visible()
 }
 
-static VTABLE: RelayPluginVTable = RelayPluginVTable {
-    abi_version: RELAY_PLUGIN_ABI_VERSION,
-    manifest_json,
-    init,
-    shutdown,
-    on_setting_changed,
-    on_action,
-};
+unsafe extern "C" fn close(handle: *mut c_void) {
+    Box::from_raw(handle as *mut Rc<Bar>).close();
+}
 
-#[no_mangle]
-pub extern "C" fn relay_plugin_entry() -> *const RelayPluginVTable {
-    &VTABLE
+relay_plugin! {
+    id: "floating_bar",
+    name: "Floating Mini Bar",
+    description: "Compact always-on-top controls overlay.",
+    service: FloatingBarService = FloatingBarService { open, update, set_visible, is_visible, close },
 }

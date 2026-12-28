@@ -63,6 +63,7 @@
         use slint::LogicalPosition;
         use std::sync::atomic::AtomicUsize;
 
+        let mut dev = crate::plugin_host::DevPlugins::all();
         let win = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
         // RELAY_HEADLESS_SCALE=2 renders crisp 2x screenshots (trailer/README); layout stays 760x672 logical.
         let hs: u32 = std::env::var("RELAY_HEADLESS_SCALE")
@@ -111,10 +112,9 @@
         }
         use slint::Model;
         let ui = MainWindow::new().unwrap();
-        // v3 invariants: all 6 plugins default OFF, 0 background plugin threads, 4 core tabs only.
+        // All 6 plugins start uninstalled, so only the 4 core tabs show.
         assert_eq!(plugins::REGISTRY.len(), 6);
-        assert_eq!(plugins::active_plugin_thread_count(), 0);
-        callbacks_plugins::refresh_plugins_ui(&ui, &eng);
+        callbacks_plugins::refresh_plugins_ui(&ui, &eng, &UiState::new());
         assert_eq!(ui.get_nav_tabs().row_count(), 4);
         assert!(!ui.get_plugin_humanize_on());
         assert!(!ui.get_plugin_multi_spot_on());
@@ -383,7 +383,7 @@
             let _ = std::fs::create_dir_all(p);
         }
         let sunset_preview = {
-            let rgba = themes::render_static_scene(4, 390, 224);
+            let rgba = themes::render_static_scene(4, 390, 224).unwrap();
             let pb = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, 390, 224);
             slint::Image::from_rgba8(pb)
         };
@@ -633,12 +633,20 @@
             set_tab(&ui, plugins::TAB_MACRO);
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("mac_02_macro.bmp"), hw, hh, &buf);
+            // The sidebar only lists a plugin's tab while that plugin is on.
+            let show_plugin_tabs = |on: bool| {
+                for id in [plugins::PLUGIN_SCREEN_TRIGGER, plugins::PLUGIN_THEMES, plugins::PLUGIN_SCHEDULER] {
+                    eng.config.lock().unwrap().plugins.set_enabled(id, on);
+                }
+                callbacks_plugins::refresh_nav_tabs(&ui, &eng);
+            };
+            show_plugin_tabs(true);
             set_tab(&ui, plugins::TAB_TRIGGER);
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("mac_02b_color.bmp"), hw, hh, &buf);
 
             // 3. Plugins grid (populated with real 6-plugin registry) + detail view
-            callbacks_plugins::refresh_plugins_ui(&ui, &eng);
+            callbacks_plugins::refresh_plugins_ui(&ui, &eng, &UiState::new());
             set_tab(&ui, plugins::TAB_PLUGINS);
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("mac_02c_plugins.bmp"), hw, hh, &buf);
@@ -660,15 +668,29 @@
             save_rgb_bmp(&p.join("themes_stock.bmp"), hw, hh, &buf);
 
             ui.set_theme_selected_preset(5);
-            ui.set_bg_is_pixel(false);
             ui.set_theme_bg_dim(10.0);
-            ui.set_theme_status_text("Aurora · Static".into());
-            let aurora_rgba = themes::render_static_scene(5, 780, 680);
-            let aurora_pb = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&aurora_rgba, 780, 680);
-            ui.set_bg_image(slint::Image::from_rgba8(aurora_pb));
-            themes::apply_chrome_for_background(&ui, true, 10, "aurora");
+            ui.set_theme_status_text("Aurora".into());
+            themes::show_background(&ui, themes::still_image(5, 10, PhysicalSize::new(hw, hh)).unwrap());
+            themes::apply_chrome_for_background(&ui, true, "aurora");
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("themes_aurora_glass.bmp"), hw, hh, &buf);
+
+            // What one live background frame costs to paint, per tab.
+            for (name, tab) in [("mouse", plugins::TAB_MOUSE), ("themes", plugins::TAB_THEMES)] {
+                set_tab(&ui, tab);
+                let mut live = themes::LiveBgRenderer::for_effect(5).unwrap();
+                draw_into(&mut buf, hw as usize);
+                let (mut step, mut paint) = (Duration::ZERO, Duration::ZERO);
+                for _ in 0..30 {
+                    let t0 = std::time::Instant::now();
+                    themes::show_background(&ui, live.draw(5, 0.055, 10, PhysicalSize::new(hw, hh), true).unwrap());
+                    let t1 = std::time::Instant::now();
+                    draw_into(&mut buf, hw as usize);
+                    step += t1 - t0;
+                    paint += t1.elapsed();
+                }
+                println!("live frame on {name}: scene {:?}, paint {:?}", step / 30, paint / 30);
+            }
 
             // Verify translucent theme + accent on Clicker tab too
             set_tab(&ui, plugins::TAB_MOUSE);
@@ -680,16 +702,31 @@
             ui.set_theme_category(3);
             callbacks_v3::ensure_theme_thumbs_loaded(&ui);
             ui.set_theme_selected_preset(13);
-            ui.set_bg_is_pixel(true);
             ui.set_theme_bg_dim(10.0);
-            ui.set_theme_status_text("Pixel City · Static".into());
-            let (pw, ph) = themes::live_dimensions_for_effect(13);
-            let px_rgba = themes::render_static_scene(13, pw, ph);
-            let px_pb = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&px_rgba, pw, ph);
-            ui.set_bg_image(slint::Image::from_rgba8(px_pb));
-            themes::apply_chrome_for_background(&ui, true, 10, "px_night_city");
+            ui.set_theme_status_text("Pixel City".into());
+            themes::show_background(&ui, themes::still_image(13, 10, PhysicalSize::new(hw, hh)).unwrap());
+            themes::apply_chrome_for_background(&ui, true, "px_night_city");
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("themes_pixel_city.bmp"), hw, hh, &buf);
+
+            // Dialogs and menus over each scene.
+            for (id, effect) in [("stock", 0u8), ("aurora", 5), ("sunset", 4), ("px_night_city", 13)] {
+                match themes::still_image(effect, 10, PhysicalSize::new(hw, hh)) {
+                    Some(shown) if effect != 0 => themes::show_background(&ui, shown),
+                    _ => themes::clear_background(&ui),
+                }
+                themes::apply_chrome_for_background(&ui, effect != 0, id);
+                ui.set_reset_modal_open(true);
+                draw_into(&mut buf, hw as usize);
+                save_rgb_bmp(&p.join(format!("reset_{id}.bmp")), hw, hh, &buf);
+                ui.set_reset_modal_open(false);
+                set_tab(&ui, plugins::TAB_SETTINGS);
+                ui.set_lang_menu_open(true);
+                draw_into(&mut buf, hw as usize);
+                save_rgb_bmp(&p.join(format!("lang_{id}.bmp")), hw, hh, &buf);
+                ui.set_lang_menu_open(false);
+                set_tab(&ui, plugins::TAB_THEMES);
+            }
 
             // Verify lazy async theme card loading shows instant swatch placeholders without blocking.
             callbacks_v3::clear_theme_thumbs(&ui);
@@ -704,10 +741,9 @@
             callbacks_v3::clear_theme_thumbs(&ui);
 
             // Reset back to opaque Stock Graphite
-            ui.set_bg_image(slint::Image::default());
-            ui.set_bg_is_pixel(false);
+            themes::clear_background(&ui);
             ui.set_theme_category(0);
-            themes::apply_chrome_for_background(&ui, false, 0, "stock");
+            themes::apply_chrome_for_background(&ui, false, "stock");
             ui.set_theme_selected_preset(0);
             ui.set_theme_status_text("".into());
 
@@ -718,18 +754,19 @@
                 ScheduleRowItem {
                     id: 1,
                     label: "Auto-farm burst".into(),
-                    summary: "Every 300s countdown -> Start Mouse (repeat)".into(),
+                    summary: "Start Mouse, every 300 s".into(),
                     enabled: true,
                 },
                 ScheduleRowItem {
                     id: 2,
                     label: "Nightly stop".into(),
-                    summary: "23:30 -> Stop All".into(),
+                    summary: "Stop All, at 23:30".into(),
                     enabled: false,
                 },
             ])));
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("scheduler_tab.bmp"), hw, hh, &buf);
+            show_plugin_tabs(false);
             ui.set_scheduler_rows(ModelRc::new(VecModel::<ScheduleRowItem>::default()));
 
             // 7. Settings tab (General, General with HUD ON, Updates)
@@ -804,88 +841,8 @@
             set_tab(&ui, plugins::TAB_MOUSE);
         }
 
-        // 4. FloatingBarWindow: always test click, drag_delta, and drag_end headless
-        let bw = types::HudConfig::default().bar_width() as u32;
-        win.set_size(PhysicalSize::new(bw, 44));
-        let bar = FloatingBarWindow::new().unwrap();
-        bar.set_bar_width(bw as f32);
-        let bar_clicks = Arc::new(AtomicUsize::new(0));
-        let bar_drag_sum = Arc::new(std::sync::Mutex::new((0.0f32, 0.0f32)));
-        let bar_drag_ends = Arc::new(AtomicUsize::new(0));
-        {
-            let bc = bar_clicks.clone();
-            bar.on_toggle_clicker(move || {
-                bc.fetch_add(1, Ordering::Relaxed);
-            });
-        }
-        {
-            let bd = bar_drag_sum.clone();
-            bar.on_drag_delta(move |dx, dy| {
-                let mut g = bd.lock().unwrap();
-                g.0 += dx;
-                g.1 += dy;
-            });
-        }
-        {
-            let be = bar_drag_ends.clone();
-            bar.on_drag_end(move || {
-                be.fetch_add(1, Ordering::Relaxed);
-            });
-        }
-        let mut bar_buf = vec![Rgb8Pixel::default(); (bw * 44) as usize];
-
-        bar.set_metrics_text("11 clicks, 0.0/s".into());
-        draw_into(&mut bar_buf, bw as usize);
         if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
             let p = std::path::PathBuf::from(&dir);
-            let _ = std::fs::create_dir_all(&p);
-            save_rgb_bmp(&p.join("mac_06_bar_idle.bmp"), bw, 44, &bar_buf);
-        }
-
-        // Drag FloatingBar grip from (12, 22) to (52, 34) and verify delta + drag_end
-        win.dispatch_event(WindowEvent::PointerMoved {
-            position: LogicalPosition::new(12.0, 22.0),
-        });
-        win.dispatch_event(WindowEvent::PointerPressed {
-            position: LogicalPosition::new(12.0, 22.0),
-            button: PointerEventButton::Left,
-        });
-        win.dispatch_event(WindowEvent::PointerMoved {
-            position: LogicalPosition::new(52.0, 34.0),
-        });
-        win.dispatch_event(WindowEvent::PointerReleased {
-            position: LogicalPosition::new(52.0, 34.0),
-            button: PointerEventButton::Left,
-        });
-        {
-            let (dx, dy) = *bar_drag_sum.lock().unwrap();
-            assert!(
-                (dx - 40.0).abs() < 1.0 && (dy - 12.0).abs() < 1.0,
-                "FloatingBar drag delta mismatch: ({dx}, {dy})"
-            );
-        }
-        assert_eq!(
-            bar_drag_ends.load(Ordering::Relaxed),
-            1,
-            "FloatingBar drag_end did not fire"
-        );
-
-        click_at(260.0, 22.0);
-        assert_eq!(
-            bar_clicks.load(Ordering::Relaxed),
-            1,
-            "FloatingBar Start click did not fire"
-        );
-
-        bar.set_status_kind(1);
-        bar.set_is_running(true);
-        bar.set_metrics_text("142 clicks, 49.8/s".into());
-        draw_into(&mut bar_buf, bw as usize);
-        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
-            let p = std::path::PathBuf::from(&dir);
-            let _ = std::fs::create_dir_all(&p);
-            save_rgb_bmp(&p.join("mac_07_bar_running.bmp"), bw, 44, &bar_buf);
-
             // 5. SpotGearWindow (280x300)
             let (sgw, sgh) = (280 * hs, 300 * hs);
             win.set_size(PhysicalSize::new(sgw, sgh));
@@ -900,6 +857,11 @@
             let mut gear_buf = vec![Rgb8Pixel::default(); (sgw * sgh) as usize];
             draw_into(&mut gear_buf, sgw as usize);
             save_rgb_bmp(&p.join("spot_gear.bmp"), sgw, sgh, &gear_buf);
+            for id in ["aurora", "sunset", "px_night_city", "stock"] {
+                themes::apply_palette(gear.global::<Mac>(), &themes::opaque_palette(id));
+                draw_into(&mut gear_buf, sgw as usize);
+                save_rgb_bmp(&p.join(format!("spot_gear_{id}.bmp")), sgw, sgh, &gear_buf);
+            }
             win.set_size(PhysicalSize::new(hw, hh));
         }
 
@@ -915,6 +877,26 @@
         callbacks_settings::wire_settings(&ui, &eng_arc, &ui_state);
         callbacks_plugins::wire_plugins(&ui, &eng_arc, &ui_state);
         callbacks_clicker::wire_clicker(&ui, &eng_arc, &ui_state);
+        callbacks_macro::wire_macro(&ui, &eng_arc, &ui_state);
+
+        // From here on plugins are installed the way Relay does it, so drop the preloaded ones.
+        dev.host.unload_all();
+        let install = |id: &str| {
+            let dll = plugin_cloud::plugin_dll_path(id).unwrap();
+            std::fs::create_dir_all(dll.parent().unwrap()).unwrap();
+            std::fs::copy(crate::plugin_host::DevPlugins::dll(id), &dll).unwrap();
+            let meta = serde_json::json!({
+                "id": id, "name": id, "version": "2.0.0", "arch": plugin_cloud::current_arch_key(),
+                "abi_version": plugin_abi::RELAY_PLUGIN_ABI_VERSION, "sha256": "",
+                "dll_file": format!("{id}.dll"), "enabled": true,
+            });
+            plugin_cloud::save_installed_meta(&serde_json::from_value(meta).unwrap()).unwrap();
+            callbacks_plugins::reload_installed_plugins(&ui, &eng_arc, &ui_state);
+        };
+        let remove = |id: &str| {
+            ui.invoke_remove_plugin_confirm(id.into(), false);
+            assert!(!plugin_cloud::plugin_dll_path(id).unwrap().exists(), "{id} is still on disk");
+        };
 
         // Welcome searchable language picker ("jap" -> "ja")
         ui.set_lang_menu_open(false);
@@ -931,58 +913,40 @@
         assert_eq!(ui.global::<Tr>().get_font_scale(), 1.0);
         ui.invoke_select_language("en".into());
 
-        // Plugins 2-column grid search ("auto-trigger") + require installed DLL before toggle
+        // Plugin search, then install and remove.
         ui.invoke_search_plugins("auto-trigger".into());
         assert_eq!(ui.get_plugins().row_count(), 1);
         assert!(!ui.get_plugin_screen_trigger_on());
-        let st_dll = crate::plugin_cloud::plugin_dll_path("screen_trigger").unwrap();
-        let st_had = st_dll.exists();
-        if !st_had {
-            // Without DLL on disk, toggle must refuse to enable.
-            ui.invoke_toggle_plugin("screen_trigger".into());
-            assert!(!ui.get_plugin_screen_trigger_on());
-            let src = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("..")
-                .join("plugins")
-                .join("dist")
-                .join("relay_screen_trigger-x64.dll");
-            let _ = std::fs::create_dir_all(st_dll.parent().unwrap());
-            std::fs::copy(&src, &st_dll).expect("copy test screen_trigger dll");
-        }
-        ui.invoke_toggle_plugin("screen_trigger".into());
+        install("screen_trigger");
         assert!(ui.get_plugin_screen_trigger_on());
-        ui.invoke_toggle_plugin("screen_trigger".into());
+        assert!(ui.get_plugins().row_data(0).unwrap().installed);
+        remove("screen_trigger");
         assert!(!ui.get_plugin_screen_trigger_on());
-        if !st_had {
-            let _ = crate::plugin_cloud::remove_installed_files("screen_trigger");
-        }
+        assert!(!ui.get_plugins().row_data(0).unwrap().installed);
         ui.invoke_search_plugins("natural".into());
         assert_eq!(ui.get_plugins().row_count(), 1);
         ui.invoke_search_plugins("".into());
 
-        // Disabling humanize plugin clears clicker.humanize and keeps UI in sync.
-        let hz_dll = crate::plugin_cloud::plugin_dll_path("humanize").unwrap();
-        let hz_had = hz_dll.exists();
-        if !hz_had {
-            let src = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("..")
-                .join("plugins")
-                .join("dist")
-                .join("relay_humanize-x64.dll");
-            let _ = std::fs::create_dir_all(hz_dll.parent().unwrap());
-            std::fs::copy(&src, &hz_dll).expect("copy test humanize dll");
-        }
-        ui.invoke_toggle_plugin("humanize".into());
+        // Without Humanize its option is off.
+        install("humanize");
         assert!(ui.get_plugin_humanize_on());
         ui.invoke_toggle_click_humanize();
         assert!(ui.get_click_humanize());
-        ui.invoke_toggle_plugin("humanize".into());
+        remove("humanize");
         assert!(!ui.get_plugin_humanize_on());
         assert!(!ui.get_click_humanize());
-        assert!(!eng_arc.config.lock().unwrap().clicker.humanize);
-        if !hz_had {
-            let _ = crate::plugin_cloud::remove_installed_files("humanize");
-        }
+
+        // Undo brings back a deleted step.
+        let steps = || eng_arc.macro_doc.lock().unwrap().steps.len();
+        let before = steps();
+        sync_all(&ui, &eng_arc, &ui_state.borrow(), true);
+        assert!(!ui.get_macro_can_undo());
+        ui.invoke_delete_step(0);
+        assert_eq!(steps(), before - 1);
+        assert!(ui.get_macro_can_undo());
+        ui.invoke_undo_macro();
+        assert_eq!(steps(), before);
+        assert!(!ui.get_macro_can_undo());
 
         // multi_spots stays gated when plugin is OFF, and syncs on remove/clear when ON
         {
@@ -998,18 +962,7 @@
             3,
             "multi_spot callbacks must be blocked while plugin is OFF"
         );
-        let ms_dll = crate::plugin_cloud::plugin_dll_path("multi_spot").unwrap();
-        let ms_had = ms_dll.exists();
-        if !ms_had {
-            let src = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("..")
-                .join("plugins")
-                .join("dist")
-                .join("relay_multi_spot-x64.dll");
-            let _ = std::fs::create_dir_all(ms_dll.parent().unwrap());
-            std::fs::copy(&src, &ms_dll).expect("copy test multi_spot dll");
-        }
-        ui.invoke_toggle_plugin("multi_spot".into());
+        install("multi_spot");
         assert!(ui.get_plugin_multi_spot_on());
         ui.invoke_remove_multi(1);
         {
@@ -1024,44 +977,43 @@
             assert!(c.clicker.multi_points.is_empty());
             assert!(c.clicker.multi_spots.is_empty());
         }
-        ui.invoke_toggle_plugin("multi_spot".into());
-        if !ms_had {
-            let _ = crate::plugin_cloud::remove_installed_files("multi_spot");
+        remove("multi_spot");
+
+        // Drag step 1 below step 3 with real pointer events; Undo restores the order.
+        sync_all(&ui, &eng_arc, &ui_state.borrow(), true);
+        // SpotGearWindow took over the headless window, so show a fresh main window on it.
+        let steps_model = ui.get_macro_steps(); // sync_all skips models it already sent
+        let ui = MainWindow::new().unwrap();
+        ui.set_macro_steps(steps_model);
+        callbacks_macro::wire_macro(&ui, &eng_arc, &ui_state);
+        ui.set_active_tab(plugins::TAB_MACRO);
+        sync_all(&ui, &eng_arc, &ui_state.borrow(), true);
+        draw_into(&mut buf, hw as usize);
+        let kinds = || eng_arc.macro_doc.lock().unwrap().steps.iter().map(|s| s.step_type).collect::<Vec<_>>();
+        assert_eq!(kinds(), [2, 1, 0]);
+        let at = |y: f32| LogicalPosition::new(400.0, y);
+        let left = PointerEventButton::Left;
+        let (first_row_y, pitch) = (211.0, 36.0);
+        win.dispatch_event(WindowEvent::PointerMoved { position: at(first_row_y) });
+        win.dispatch_event(WindowEvent::PointerPressed { position: at(first_row_y), button: left });
+        for y in [first_row_y + 10.0, first_row_y + pitch, first_row_y + pitch * 2.0 + 4.0] {
+            win.dispatch_event(WindowEvent::PointerMoved { position: at(y) });
+            draw_into(&mut buf, hw as usize);
         }
+        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+            save_rgb_bmp(&std::path::Path::new(&dir).join("macro_drag_mid.bmp"), hw, hh, &buf);
+        }
+        win.dispatch_event(WindowEvent::PointerReleased { position: at(first_row_y + pitch * 2.0 + 4.0), button: left });
+        assert_eq!(kinds(), [1, 0, 2]);
+        assert_eq!(ui_state.borrow().selected_step, None, "a drag must not select");
+        for _ in 0..3 {
+            draw_into(&mut buf, hw as usize);
+        }
+        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+            save_rgb_bmp(&std::path::Path::new(&dir).join("macro_drag_done.bmp"), hw, hh, &buf);
+        }
+        ui.invoke_undo_macro();
+        assert_eq!(kinds(), [2, 1, 0]);
 
         eng_arc.shutdown();
-    }
-
-    #[test]
-    fn live_bg_renderer_soak_and_drop_buffers() {
-        let mut renderer = themes::LiveBgRenderer::new();
-        let (w, h) = renderer.dimensions();
-        let expected_len = (w as usize) * (h as usize) * 4;
-        for _ in 0..60 {
-            let frame = renderer.step(5, 0.055);
-            assert_eq!(frame.len(), expected_len);
-        }
-        // Internal buf/base/bolt_segments are private to themes.rs; drop_buffers clears & shrinks them.
-        renderer.drop_buffers();
-        assert_eq!(renderer.dimensions(), (w, h));
-    }
-
-    #[test]
-    fn media_bg_loader_decodes_demo_gif_within_bounds() {
-        let gif_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("assets/demo-floating-bar.gif");
-        let frames = themes::MediaBgLoader::load_image_or_gif(&gif_path, 390, 340, 0, 100, 0, 0, 0)
-            .expect("demo-floating-bar.gif must decode");
-        assert!(frames.len() > 1, "expected animated GIF with > 1 frame");
-        let mut total_bytes = 0usize;
-        for (rgba, w, h, delay_ms) in &frames {
-            assert!(*w <= 390 && *h <= 340, "frame exceeded max bounds: {w}x{h}");
-            assert!(*delay_ms >= 50, "frame delay below 50ms floor: {delay_ms}");
-            assert_eq!(rgba.len(), (*w as usize) * (*h as usize) * 4);
-            total_bytes = total_bytes.saturating_add(rgba.len());
-        }
-        assert!(
-            total_bytes <= 32 * 1024 * 1024,
-            "decoded GIF exceeded 32 MB cap: {total_bytes}"
-        );
     }

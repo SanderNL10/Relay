@@ -2,10 +2,108 @@
 //!
 //! Uses cached dithered base layers + sparse animated overlays for low CPU.
 
-use super::{
-    add_px, bake_ridge_buf, bake_stars_buf, blend_px, draw_aa_streak_buf, draw_pine_line_buf,
-    fbm1, fbm2, hash_u32, lerp3, lerp4, put_dithered,
+use crate::render::{
+    add_light, add_px, bake_water, bake_ridge_buf, bake_stars_buf, blend_px, draw_aa_streak_buf, draw_pine_line_buf,
+    ellipse, fbm1, fbm2, fill_poly, hash_u32, lerp3, lerp4, put_dithered, soft_disc, unit,
 };
+
+const LAMP_LIGHT: (f32, f32, f32) = (255.0, 176.0, 84.0);
+
+/// A small house with lit windows, standing on `at` (bottom center, in pixels).
+pub(super) fn bake_cabin(base: &mut [u8], w: u32, h: u32, at: (f32, f32), roof: (f32, f32, f32)) {
+    bake_house(base, w, h, at, unit(h), roof);
+}
+
+/// The same house at its own scale `s`.
+pub(super) fn bake_house(base: &mut [u8], w: u32, h: u32, (x, y): (f32, f32), s: f32, roof: (f32, f32, f32)) {
+    let at = |dx: f32, dy: f32| (x + dx * s, y + dy * s);
+    soft_disc(base, w, h, at(0.0, -10.0), 62.0 * s, LAMP_LIGHT, 0.20, true);
+    fill_poly(base, w, h, &[at(13.0, -44.0), at(20.0, -44.0), at(20.0, -26.0), at(13.0, -26.0)], (30.0, 22.0, 28.0), 1.0);
+    fill_poly(base, w, h, &[at(-28.0, -23.0), at(28.0, -23.0), at(28.0, 0.0), at(-28.0, 0.0)], (46.0, 29.0, 28.0), 1.0);
+    fill_poly(base, w, h, &[at(-36.0, -21.0), at(-3.0, -44.0), at(3.0, -44.0), at(36.0, -21.0)], roof, 1.0);
+    for dx in [-20.0, 8.0] {
+        fill_poly(base, w, h, &[at(dx, -17.0), at(dx + 12.0, -17.0), at(dx + 12.0, -6.0), at(dx, -6.0)], (255.0, 204.0, 112.0), 1.0);
+        fill_poly(base, w, h, &[at(dx + 5.4, -17.0), at(dx + 6.8, -17.0), at(dx + 6.8, -6.0), at(dx + 5.4, -6.0)], (96.0, 54.0, 32.0), 1.0);
+        soft_disc(base, w, h, at(dx + 6.0, -11.0), 17.0 * s, LAMP_LIGHT, 0.32, true);
+    }
+}
+
+/// Lamplight in the two windows wavering a little.
+pub(super) fn overlay_windows(buf: &mut [u8], w: u32, h: u32, at: (f32, f32), time: f32) {
+    overlay_house_windows(buf, w, h, at, unit(h), time);
+}
+
+pub(super) fn overlay_house_windows(buf: &mut [u8], w: u32, h: u32, (x, y): (f32, f32), s: f32, time: f32) {
+    for (i, dx) in [-14.0, 14.0].into_iter().enumerate() {
+        let k = 0.10 + 0.05 * (time * 2.3 + i as f32 * 2.0).sin() * (time * 0.7 + i as f32).sin();
+        soft_disc(buf, w, h, (x + dx * s, y - 11.0 * s), 13.0 * s, LAMP_LIGHT, k, true);
+    }
+}
+
+/// Chimney smoke: a few soft puffs that rise, spread and lean with the air.
+pub(super) fn overlay_smoke(buf: &mut [u8], w: u32, h: u32, (x, y): (f32, f32), time: f32) {
+    let s = unit(h);
+    for i in 0..9 {
+        let u = (time * 0.085 + i as f32 / 9.0).fract();
+        let at = (
+            x + (u * u * 42.0 + (u * 8.0 - time * 0.5 + i as f32).sin() * 5.0 * u) * s,
+            y - u * 66.0 * s,
+        );
+        let a = 0.34 * (1.0 - u) * (u * 6.0).min(1.0);
+        soft_disc(buf, w, h, at, (4.0 + u * 11.0) * s, (176.0, 188.0, 214.0), a, false);
+    }
+}
+
+/// Where the snow cabin and the lighthouse lamp stand, as fractions of the picture.
+const CABIN: (f32, f32) = (0.83, 0.868);
+const LAMP: (f32, f32) = (0.87, 0.625);
+
+fn spot(w: u32, h: u32, (x, y): (f32, f32)) -> (f32, f32) {
+    (w as f32 * x, h as f32 * y)
+}
+
+fn bake_lighthouse(base: &mut [u8], w: u32, h: u32) {
+    let s = unit(h);
+    let (x, y) = spot(w, h, LAMP);
+    let at = |dx: f32, dy: f32| (x + dx * s, y + dy * s);
+    let (wf, hf) = (w as f32, h as f32);
+    // Rocky headland the tower stands on.
+    let foot = y + 62.0 * s;
+    fill_poly(base, w, h, &[(wf * 0.68, hf * 0.91), (wf * 0.74, hf * 0.855), (x - 26.0 * s, foot + 7.0 * s), (x - 14.0 * s, foot), (x + 18.0 * s, foot - 2.0 * s), (wf * 0.95, foot + 12.0 * s), (wf, foot + 8.0 * s), (wf, hf * 0.91)], (8.0, 11.0, 23.0), 1.0);
+    fill_poly(base, w, h, &[at(-11.0, 63.0), at(-6.5, 7.0), at(6.5, 7.0), at(11.0, 63.0)], (150.0, 156.0, 178.0), 1.0);
+    // Shaded side and two red bands.
+    fill_poly(base, w, h, &[at(1.0, 7.0), at(6.5, 7.0), at(11.0, 63.0), at(2.0, 63.0)], (84.0, 90.0, 118.0), 1.0);
+    for (top, half) in [(20.0, 7.6), (42.0, 9.3)] {
+        fill_poly(base, w, h, &[at(-half, top), at(half, top), at(half + 0.9, top + 9.0), at(-half - 0.9, top + 9.0)], (112.0, 46.0, 56.0), 1.0);
+    }
+    fill_poly(base, w, h, &[at(-9.0, 4.0), at(9.0, 4.0), at(9.0, 8.0), at(-9.0, 8.0)], (22.0, 24.0, 40.0), 1.0);
+    soft_disc(base, w, h, at(0.0, -2.0), 30.0 * s, LAMP_LIGHT, 0.45, true);
+    fill_poly(base, w, h, &[at(-5.0, -7.0), at(5.0, -7.0), at(5.0, 4.0), at(-5.0, 4.0)], (255.0, 222.0, 140.0), 1.0);
+    fill_poly(base, w, h, &[at(-8.0, -7.0), at(0.0, -16.0), at(8.0, -7.0)], (22.0, 24.0, 40.0), 1.0);
+    // Keeper's window.
+    fill_poly(base, w, h, &[at(-4.0, 33.0), at(0.0, 33.0), at(0.0, 39.0), at(-4.0, 39.0)], (255.0, 196.0, 108.0), 1.0);
+}
+
+/// The lighthouse beam turning slowly: long when it points sideways, short when it faces us.
+fn overlay_beam(buf: &mut [u8], w: u32, h: u32, time: f32) {
+    let s = unit(h);
+    let (x, y) = spot(w, h, LAMP);
+    let y = y - 2.0 * s;
+    let turn = (time * 0.45).cos();
+    let len = turn.abs() * w as f32 * 0.42;
+    for i in (4.0 * s) as i32..len as i32 {
+        let u = i as f32 / len;
+        let half = (2.0 * s + i as f32 * 0.085).max(1.0);
+        let k = (1.0 - u) * 0.22 * turn.abs().sqrt() / half;
+        let px = (x + i as f32 * turn.signum()) as i32;
+        for dy in -half as i32..=half as i32 {
+            add_px(buf, w, h, px, y as i32 + dy, 255.0, 226.0, 170.0, k * (half - dy.abs() as f32));
+        }
+    }
+    // The beam is foreshortened when it points at us, so the lamp swells instead of going out.
+    let toward = (time * 0.45).sin().max(0.0).powi(4);
+    soft_disc(buf, w, h, (x, y), (11.0 + 9.0 * toward) * s, (255.0, 236.0, 190.0), 0.30 + 0.35 * toward, true);
+}
 
 pub(super) fn bake_base(effect: u8, base: &mut [u8], w: u32, h: u32) {
     match effect {
@@ -16,6 +114,19 @@ pub(super) fn bake_base(effect: u8, base: &mut [u8], w: u32, h: u32) {
         5 => bake_aurora_base(base, w, h),
         _ => {}
     }
+}
+
+/// The snow scene: flakes over a warm cabin with a smoking chimney.
+pub(super) fn overlay_snow_scene(buf: &mut [u8], w: u32, h: u32, time: f32) {
+    let s = unit(h);
+    let (x, y) = spot(w, h, CABIN);
+    overlay_windows(buf, w, h, (x, y), time);
+    overlay_smoke(buf, w, h, (x + 16.5 * s, y - 45.0 * s), time);
+    overlay_snow(buf, w, h, time);
+}
+
+pub(super) fn overlay_storm_light(buf: &mut [u8], w: u32, h: u32, time: f32) {
+    overlay_beam(buf, w, h, time);
 }
 
 pub(super) fn overlay_rain(buf: &mut [u8], w: u32, h: u32, time: f32, flash: f32) {
@@ -150,15 +261,15 @@ pub(super) fn overlay_snow(buf: &mut [u8], w: u32, h: u32, time: f32) {
 pub(super) fn overlay_sunset(buf: &mut [u8], w: u32, h: u32, time: f32) {
     let w_f = w.max(1) as f32;
     let h_f = h.max(1) as f32;
-    let start_y = (h_f * 0.74) as u32;
+    let start_y = (h_f * 0.77) as u32;
     let sun_x = 0.52_f32;
-    for y in (start_y..h).step_by(2) {
+    for y in start_y..h {
         let wt = (y as f32 - start_y as f32) / ((h - start_y).max(1) as f32);
         let half_w = (0.04 + wt * 0.16) * w_f;
         let wave = (time * 1.45 + y as f32 * 0.28).sin() * (2.0 + wt * 9.0);
         let cx = sun_x * w_f + wave;
         let pulse = 0.85 + 0.15 * (time * 1.1 + y as f32 * 0.4).sin();
-        let a = (1.0 - wt * 0.72) * 0.28 * pulse;
+        let a = (1.0 - wt * 0.72) * 0.20 * pulse;
         let x0 = (cx - half_w).max(0.0) as i32;
         let x1 = (cx + half_w).min(w_f - 1.0) as i32;
         for x in x0..=x1 {
@@ -189,52 +300,50 @@ pub(super) fn overlay_aurora_curtains(buf: &mut [u8], w: u32, h: u32, time: f32)
     let h_f = h.max(1) as f32;
     let drift = time * 0.26;
     let lake_y = (h_f * 0.76) as u32;
+    // Light from the top to the bottom of a curtain, worked out once instead of per pixel.
+    const STEPS: usize = 64;
+    let curtain = |power: f32, fade: f32, strength: f32, color: fn(f32) -> (f32, f32, f32)| {
+        std::array::from_fn::<[f32; 3], STEPS, _>(|i| {
+            let v = i as f32 / (STEPS - 1) as f32;
+            let s = (v * std::f32::consts::PI).sin().max(0.0).powf(power) * (1.0 - v * fade) * strength;
+            let c = color(v);
+            [c.0 * s, c.1 * s, c.2 * s]
+        })
+    };
+    let green = curtain(0.75, 0.52, 0.62, |v| (34.0 + (1.0 - v) * 108.0, 122.0 + 114.0 * v, 242.0 - 84.0 * v));
+    let violet = curtain(0.85, 0.62, 0.42, |_| (139.0, 92.0, 246.0));
+    let mut draw = |x: u32, table: &[[f32; 3]; STEPS], base: f32, span: f32, fold: f32| {
+        let start = (base * h_f).max(0.0) as u32;
+        let end = ((base + span) * h_f).min(lake_y as f32) as u32;
+        let step = STEPS as f32 / (span * h_f);
+        for y in start..end {
+            let c = table[(((y - start) as f32 * step) as usize).min(STEPS - 1)];
+            let px = &mut buf[((y * w + x) * 4) as usize..][..3];
+            for i in 0..3 {
+                px[i] = px[i].saturating_add((c[i] * fold) as u8);
+            }
+        }
+    };
+    let mut lake = vec![[0.0f32; 3]; w as usize];
     for x in 0..w {
         let xf = x as f32 / w_f;
         let n1 = fbm1(xf * 3.1 + drift, 0x31, 3);
         let n2 = fbm1(xf * 2.4 - drift * 0.72, 0x73, 3);
-        let ray1 = (xf * 24.0 + drift * 2.2).sin() * 0.22 + 0.78;
-        let fold1 = (fbm1(xf * 8.6 + drift * 0.45, 0x91, 2) * 1.18 * ray1).clamp(0.14, 1.0);
-        let fold2 = (fbm1(xf * 7.0 - drift * 0.36, 0xB7, 2) * 1.05).clamp(0.10, 0.90);
-        let base1 = 0.20 + n1 * 0.29;
-        let base2 = 0.28 + n2 * 0.27;
-        let span1 = 0.26;
-        let span2 = 0.22;
-        let y1_start = ((base1 - 0.04) * h_f).max(0.0) as u32;
-        let y1_end = ((base1 + span1) * h_f).min(lake_y as f32) as u32;
-        for y in y1_start..y1_end {
-            let t = y as f32 / h_f;
-            let h_rel = (t - base1) / span1;
-            if !(0.0..=1.0).contains(&h_rel) {
-                continue;
-            }
-            let env = (h_rel * std::f32::consts::PI).sin().powf(0.75) * (1.0 - h_rel * 0.52);
-            let s = env * fold1 * 0.56;
-            let r = 34.0 + (1.0 - h_rel) * 108.0;
-            let g = 236.0 * h_rel + 122.0 * (1.0 - h_rel);
-            let b = 158.0 * h_rel + 242.0 * (1.0 - h_rel);
-            add_px(buf, w, h, x as i32, y as i32, r, g, b, s);
-        }
-        let y2_start = ((base2 - 0.04) * h_f).max(0.0) as u32;
-        let y2_end = ((base2 + span2) * h_f).min(lake_y as f32) as u32;
-        for y in y2_start..y2_end {
-            let t = y as f32 / h_f;
-            let h_rel = (t - base2) / span2;
-            if !(0.0..=1.0).contains(&h_rel) {
-                continue;
-            }
-            let env = (h_rel * std::f32::consts::PI).sin().powf(0.85) * (1.0 - h_rel * 0.62);
-            let s = env * fold2 * 0.36;
-            add_px(buf, w, h, x as i32, y as i32, 139.0, 92.0, 246.0, s);
-        }
-        // Rippling fjord lake mirror reflection.
-        let wave_off = ((time * 1.1 + xf * 18.0).sin() * 0.5 + 0.5) * 0.25 + 0.75;
-        for y in (lake_y..h).step_by(2) {
-            let lt = (y - lake_y) as f32 / (h - lake_y).max(1) as f32;
-            let s = (1.0 - lt * 0.85) * fold1 * 0.20 * wave_off;
-            add_px(buf, w, h, x as i32, y as i32, 46.0, 208.0, 178.0, s);
-        }
+        // Fine vertical rays, the detail that makes it read as an aurora.
+        let rays = 0.62 + 0.62 * fbm1(xf * 46.0 + drift * 2.6, 0x5D, 2);
+        let fold1 = (fbm1(xf * 8.6 + drift * 0.45, 0x91, 2) * 1.35 * rays).clamp(0.10, 1.0);
+        let fold2 = (fbm1(xf * 7.0 - drift * 0.36, 0xB7, 2) * 1.15 * rays).clamp(0.08, 0.95);
+        draw(x, &green, 0.16 + n1 * 0.29, 0.32, fold1);
+        draw(x, &violet, 0.26 + n2 * 0.27, 0.24, fold2);
+        let wave = ((time * 1.1 + xf * 18.0).sin() * 0.5 + 0.5) * 0.25 + 0.75;
+        let s = fold1 * wave * 0.17;
+        lake[x as usize] = [46.0 * s, 208.0 * s, 178.0 * s];
     }
+    let rows = (0..h).map(|y| {
+        let d = y.saturating_sub(lake_y) as f32 / (h - lake_y).max(1) as f32;
+        if y < lake_y { 0.0 } else { (1.0 - d * 0.85) * (0.82 + 0.18 * (y as f32 * 0.9 + time * 1.6).sin()) }
+    });
+    add_light(buf, w, &lake, rows);
 }
 
 fn bake_rain_base(base: &mut [u8], w: u32, h: u32) {
@@ -262,54 +371,119 @@ fn bake_rain_base(base: &mut [u8], w: u32, h: u32) {
         }
     }
 
-    // Distant skyline silhouettes with subtle lit windows & vertical water reflections.
-    let skyline_y = (h as f32 * 0.80) as i32;
-    let mut bx = 0i32;
-    let mut idx = 0u32;
-    while bx < w as i32 {
-        let hh = hash_u32(idx.wrapping_mul(0x9E37_79B9) ^ 0x517C);
-        let bw = (8 + (hh % 16) as i32).min(w as i32 - bx);
-        let bh = ((h as f32) * (0.06 + ((hh >> 8) & 0xFF) as f32 / 255.0 * 0.17)) as i32;
-        let top = (skyline_y - bh).max(0);
-        let shade = 14.0 + ((hh >> 16) % 10) as f32;
-        for y in top..skyline_y {
-            for x in bx..(bx + bw) {
-                let pi = ((y as u32 * w + x as u32) * 4) as usize;
-                base[pi] = (shade * 0.8) as u8;
-                base[pi + 1] = (shade * 1.15) as u8;
-                base[pi + 2] = (shade * 1.8) as u8;
+    bake_city(base, w, h);
+}
+
+const SHORE: f32 = 0.84;
+const WARM: (f32, f32, f32) = (255.0, 194.0, 108.0);
+
+fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> [(f32, f32); 4] {
+    [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+}
+
+/// Visits a row of houses as (left, top, width, hash); sized by the picture so thumbnails match.
+fn city_row(w: u32, h: u32, seed: u32, low: f32, vary: f32, mut visit: impl FnMut(f32, f32, f32, u32)) {
+    let (w_f, h_f) = (w as f32, h as f32);
+    let (mut x, mut i) = (-0.02 * w_f, 0u32);
+    while x < w_f {
+        let hh = hash_u32(i.wrapping_mul(0x9E37_79B9) ^ seed);
+        let width = w_f * (0.065 + (hh & 0xFF) as f32 / 255.0 * 0.065);
+        // Taller toward the right edge, where no panel covers it.
+        let rise = ((x / w_f - 0.6).max(0.0)) * 0.14;
+        let top = h_f * (SHORE - low - ((hh >> 8) & 0xFF) as f32 / 255.0 * vary - rise);
+        visit(x.floor(), top.floor(), width.ceil(), hh);
+        x += width;
+        i += 1;
+    }
+}
+
+/// Visits every window of the near houses with its own hash.
+fn city_windows(w: u32, h: u32, mut visit: impl FnMut([(f32, f32); 4], u32)) {
+    let s = unit(h);
+    city_row(w, h, 0x517C, 0.045, 0.085, |x, top, width, hh| {
+        let cols = ((width - 6.0 * s) / (10.0 * s)).floor().max(1.0);
+        let left = x + (width - cols * 10.0 * s) * 0.5 + 3.0 * s;
+        let (mut y, mut row) = (top + 8.0 * s, 0u32);
+        while y < h as f32 * SHORE - 10.0 * s {
+            for col in 0..cols as u32 {
+                let wx = left + col as f32 * 10.0 * s;
+                visit(rect(wx, y, wx + 4.0 * s, y + 6.0 * s), hash_u32(hh ^ (row * 31 + col + 1).wrapping_mul(0x85EB_CA6B)));
             }
+            y += 13.0 * s;
+            row += 1;
         }
-        // Subtle lit window dots.
-        for wy in (top + 3..skyline_y - 2).step_by(4) {
-            for wx in (bx + 2..bx + bw - 2).step_by(4) {
-                let wh = hash_u32((wx as u32).wrapping_mul(73) ^ (wy as u32).wrapping_mul(131) ^ 0xC1);
-                if (wh % 5) == 0 && wx >= 0 && wx < w as i32 && wy >= 0 && wy < h as i32 {
-                    let warm = (wh & 1) == 0;
-                    let (wr, wg, wb) = if warm { (255.0, 210.0, 140.0) } else { (150.0, 215.0, 255.0) };
-                    let pi = ((wy as u32 * w + wx as u32) * 4) as usize;
-                    base[pi] = (base[pi] as f32 * 0.35 + wr * 0.65).min(255.0) as u8;
-                    base[pi + 1] = (base[pi + 1] as f32 * 0.35 + wg * 0.65).min(255.0) as u8;
-                    base[pi + 2] = (base[pi + 2] as f32 * 0.35 + wb * 0.65).min(255.0) as u8;
-                    // Faint vertical wet streak reflection below skyline.
-                    let ref_h = ((skyline_y - wy) / 2).clamp(4, 18);
-                    for ry in 0..ref_h {
-                        let ty = skyline_y + ry;
-                        if ty < h as i32 {
-                            let ra = (1.0 - ry as f32 / ref_h as f32) * 0.20;
-                            let ri = ((ty as u32 * w + wx as u32) * 4) as usize;
-                            base[ri] = (base[ri] as f32 + wr * ra).min(255.0) as u8;
-                            base[ri + 1] = (base[ri + 1] as f32 + wg * ra).min(255.0) as u8;
-                            base[ri + 2] = (base[ri + 2] as f32 + wb * ra).min(255.0) as u8;
-                        }
-                    }
+    });
+}
+
+fn bake_city(base: &mut [u8], w: u32, h: u32) {
+    let s = unit(h);
+    let (w_f, h_f) = (w as f32, h as f32);
+    let shore = h_f * SHORE;
+    // Hazy far blocks give depth behind the near houses.
+    city_row(w, h, 0x2B1D, 0.10, 0.10, |x, top, width, hh| {
+        fill_poly(base, w, h, &rect(x, top, x + width * 0.82, shore), (32.0, 49.0, 80.0), 1.0);
+        if hh >> 30 == 0 {
+            fill_poly(base, w, h, &rect(x + width * 0.4, top - 14.0 * s, x + width * 0.4 + 1.5 * s, top), (32.0, 49.0, 80.0), 1.0);
+        }
+    });
+    city_row(w, h, 0x517C, 0.045, 0.085, |x, top, width, hh| {
+        let wall = [(24.0, 24.0, 42.0), (30.0, 25.0, 40.0), (19.0, 26.0, 44.0)][(hh >> 16) as usize % 3];
+        let roof = (12.0, 15.0, 28.0);
+        fill_poly(base, w, h, &rect(x, top, x + width, shore), wall, 1.0);
+        match (hh >> 20) % 4 {
+            0 | 1 => fill_poly(base, w, h, &[(x - 2.0 * s, top + s), (x + width * 0.5, top - width * 0.3), (x + width + 2.0 * s, top + s)], roof, 1.0),
+            2 => {
+                fill_poly(base, w, h, &rect(x, top - 3.0 * s, x + width, top + s), roof, 1.0);
+                fill_poly(base, w, h, &rect(x + width * 0.62, top - 12.0 * s, x + width * 0.78, top), roof, 1.0);
+            }
+            _ => {
+                let cx = x + width * 0.45;
+                fill_poly(base, w, h, &rect(cx - 7.0 * s, top - 17.0 * s, cx + 7.0 * s, top - 6.0 * s), roof, 1.0);
+                fill_poly(base, w, h, &[(cx - 8.0 * s, top - 17.0 * s), (cx, top - 23.0 * s), (cx + 8.0 * s, top - 17.0 * s)], roof, 1.0);
+                for dx in [-6.0, 4.5] {
+                    fill_poly(base, w, h, &rect(cx + dx * s, top - 6.0 * s, cx + (dx + 1.5) * s, top), roof, 1.0);
                 }
             }
         }
-        bx += bw + ((hh >> 20) % 3) as i32;
-        idx += 1;
+    });
+    city_windows(w, h, |pane, hh| {
+        // One in eleven is left dark here for the overlay to switch.
+        let lit = hh % 11 != 0 && hh % 3 == 1;
+        fill_poly(base, w, h, &pane, if lit { WARM } else { (11.0, 15.0, 29.0) }, if lit { 0.85 } else { 0.7 });
+    });
+    fill_poly(base, w, h, &rect(0.0, shore - 3.0 * s, w_f, shore), (8.0, 11.0, 22.0), 1.0);
+    for x in LAMPS {
+        let (x, y) = (w_f * x, shore - 26.0 * s);
+        soft_disc(base, w, h, (x, y), 34.0 * s, LAMP_LIGHT, 0.42, true);
+        fill_poly(base, w, h, &rect(x - s, y, x + s, shore), (10.0, 12.0, 22.0), 1.0);
+        soft_disc(base, w, h, (x, y), 4.5 * s, (255.0, 226.0, 160.0), 1.0, true);
     }
-    bake_ridge_buf(base, w, h, 0.85, 0.08, 0x22, 4.2, (14.0, 24.0, 42.0), 0.30);
+    bake_water(base, w, h, SHORE, (10.0, 17.0, 32.0), 0.62);
+    // Broken golden smears under each lamp on the wet quay.
+    for (i, x) in LAMPS.into_iter().enumerate() {
+        for k in 0..16u32 {
+            let hh = hash_u32(k.wrapping_mul(0x27D4_EB2D) ^ (i as u32 + 9));
+            let u = k as f32 / 16.0;
+            let cx = w_f * x + ((hh & 0xFF) as f32 / 255.0 - 0.5) * 7.0 * s;
+            let cy = shore + (6.0 + u * 50.0) * s;
+            let half = (3.0 + ((hh >> 8) & 0xFF) as f32 / 255.0 * 7.0) * s;
+            fill_poly(base, w, h, &ellipse((cx, cy), half, 1.2 * s), LAMP_LIGHT, 0.45 * (1.0 - u));
+        }
+    }
+}
+
+const LAMPS: [f32; 3] = [0.60, 0.79, 0.955];
+
+/// A few windows slowly coming on and going dark, each on its own uneven clock.
+pub(super) fn overlay_city_lights(buf: &mut [u8], w: u32, h: u32, time: f32) {
+    city_windows(w, h, |pane, hh| {
+        if hh % 11 == 0 {
+            let on = ((fbm1(time * 0.09 + (hh % 977) as f32, hh, 1) - 0.5) * 7.0).clamp(0.0, 1.0);
+            if on > 0.0 {
+                fill_poly(buf, w, h, &pane, WARM, 0.85 * on);
+            }
+        }
+    });
 }
 
 fn bake_thunder_base(base: &mut [u8], w: u32, h: u32) {
@@ -338,6 +512,8 @@ fn bake_thunder_base(base: &mut [u8], w: u32, h: u32) {
     }
     bake_ridge_buf(base, w, h, 0.83, 0.12, 0x44, 4.8, (18.0, 24.0, 44.0), 0.34);
     bake_ridge_buf(base, w, h, 0.90, 0.08, 0x51, 6.2, (11.0, 15.0, 30.0), 0.18);
+    bake_lighthouse(base, w, h);
+    bake_water(base, w, h, 0.91, (14.0, 20.0, 40.0), 0.60);
 }
 
 fn bake_snow_base(base: &mut [u8], w: u32, h: u32) {
@@ -374,7 +550,15 @@ fn bake_snow_base(base: &mut [u8], w: u32, h: u32) {
     bake_stars_buf(base, w, h, 0x5A17, 0.54, 3400, 0.88);
     bake_ridge_buf(base, w, h, 0.78, 0.16, 0x66, 3.8, (54.0, 84.0, 126.0), 0.34);
     bake_ridge_buf(base, w, h, 0.86, 0.11, 0x77, 5.6, (34.0, 56.0, 94.0), 0.22);
-    draw_pine_line_buf(base, w, h, 0.91, 0x89, (18.0, 32.0, 58.0));
+    draw_pine_line_buf(base, w, h, 0.87, 0x89, (18.0, 32.0, 58.0));
+    let at = spot(w, h, CABIN);
+    // Snow bank under the cabin and its snowy roof.
+    let point = |dx: f32, dy: f32| (at.0 + dx * unit(h), at.1 + dy * unit(h));
+    let drift = [point(-96.0, 17.0), point(-70.0, 8.0), point(-48.0, 4.0), point(-30.0, -1.0), point(24.0, -1.0), point(46.0, 2.0), point(62.0, -2.0), (w as f32, at.1 - 3.0 * unit(h)), (w as f32, at.1 + 17.0 * unit(h))];
+    fill_poly(base, w, h, &drift, (86.0, 114.0, 160.0), 1.0);
+    bake_cabin(base, w, h, at, (176.0, 196.0, 226.0));
+    fill_poly(base, w, h, &[point(12.0, -46.0), point(21.0, -46.0), point(21.0, -43.0), point(12.0, -43.0)], (196.0, 212.0, 238.0), 1.0);
+    bake_water(base, w, h, 0.89, (34.0, 58.0, 98.0), 0.62);
 }
 
 fn bake_sunset_base(base: &mut [u8], w: u32, h: u32) {
@@ -429,6 +613,7 @@ fn bake_sunset_base(base: &mut [u8], w: u32, h: u32) {
     bake_stars_buf(base, w, h, 0xA9E1, 0.30, 4400, 0.72);
     bake_ridge_buf(base, w, h, 0.73, 0.11, 0x88, 3.6, (54.0, 28.0, 62.0), 0.36);
     bake_ridge_buf(base, w, h, 0.75, 0.05, 0x9B, 6.4, (36.0, 18.0, 42.0), 0.14);
+    bake_water(base, w, h, 0.765, (30.0, 18.0, 48.0), 0.72);
 }
 
 fn bake_aurora_base(base: &mut [u8], w: u32, h: u32) {
@@ -463,4 +648,5 @@ fn bake_aurora_base(base: &mut [u8], w: u32, h: u32) {
     bake_stars_buf(base, w, h, 0xC107, 0.54, 2600, 0.96);
     bake_ridge_buf(base, w, h, 0.74, 0.13, 0xAA, 4.1, (14.0, 32.0, 50.0), 0.28);
     draw_pine_line_buf(base, w, h, 0.76, 0xBC, (8.0, 18.0, 32.0));
+    bake_water(base, w, h, 0.76, (6.0, 20.0, 36.0), 0.62);
 }

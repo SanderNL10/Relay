@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { ChangelogItem, WindowItem, Mac, Fx } from "theme.slint";
 import { LanguageItem, Tr } from "i18n.slint";
-import { SectionLabel, ChangelogRow, MacGroup, MacDivider, MacBtn, MacSwitch, MacSegmented } from "widgets.slint";
+import { SectionLabel, ChangelogRow, MacGroup, MacDivider, MacBtn, MacSwitch, MacSegmented, Press } from "widgets.slint";
 import { SubTabPane, FloatingBarEditor } from "nav.slint";
 
 export component SettingsTab inherits VerticalLayout {
@@ -92,7 +92,7 @@ export component SettingsTab inherits VerticalLayout {
     }
 
     // Sub-navigation: General | Updates (Hotkeys moved into Mouse, Macro, Trigger & Safety)
-    MacSegmented {
+    MacSegmented { label: Tr.nav-settings;
         height: 28px;
         a: Tr.settings-subtab-general;
         b: Tr.settings-subtab-updates;
@@ -142,10 +142,10 @@ export component SettingsTab inherits VerticalLayout {
                             y: (parent.height - self.height) / 2;
                             border-radius: 6px;
                             border-width: 1px;
-                            background: root.lang-menu-open ? #222222 : (lang-ta.has-hover ? Mac.btn-hover-top : Mac.btn-top);
+                            background: root.lang-menu-open ? Mac.surface-overlay : (lang-ta.has-hover ? Mac.btn-hover-top : Mac.btn-top);
                             border-color: root.lang-menu-open ? #FFFFFF : (lang-ta.has-hover ? #FFFFFF28 : #FFFFFF14);
                             animate background, border-color { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                            lang-ta := TouchArea {
+                            lang-ta := Press { label: Tr.settings-app-language;
                                 mouse-cursor: pointer;
                                 clicked => { root.open-language-picker(); }
                             }
@@ -253,7 +253,7 @@ export component SettingsTab inherits VerticalLayout {
                                 alignment: center;
                                 Text { text: Tr.settings-corner-stop; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
                             }
-                            MacSwitch { y: (parent.height - self.height) / 2; checked: root.corner-failsafe; toggled => { root.toggle-corner(); } }
+                            MacSwitch { label: Tr.settings-corner-stop; y: (parent.height - self.height) / 2; checked: root.corner-failsafe; toggled => { root.toggle-corner(); } }
                         }
                         MacDivider {}
                         HorizontalLayout {
@@ -291,7 +291,7 @@ export component SettingsTab inherits VerticalLayout {
                                         animate opacity { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                     }
                                 }
-                                MacSwitch { y: (parent.height - self.height) / 2; checked: root.bg-mode; enabled-switch: root.target-window-set; toggled => { root.toggle-bg-mode(); } }
+                                MacSwitch { label: Tr.settings-run-background; y: (parent.height - self.height) / 2; checked: root.bg-mode; enabled-switch: root.target-window-set; toggled => { root.toggle-bg-mode(); } }
                             }
                         }
                     }
@@ -309,7 +309,7 @@ export component SettingsTab inherits VerticalLayout {
                                 alignment: center;
                                 Text { text: Tr.settings-keep-running; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
                             }
-                            MacSwitch { y: (parent.height - self.height) / 2; checked: root.minimize-to-tray; toggled => { root.toggle-tray(); } }
+                            MacSwitch { label: Tr.settings-keep-running; y: (parent.height - self.height) / 2; checked: root.minimize-to-tray; toggled => { root.toggle-tray(); } }
                         }
                         MacDivider {}
                         HorizontalLayout {
@@ -318,7 +318,7 @@ export component SettingsTab inherits VerticalLayout {
                                 alignment: center;
                                 Text { text: Tr.settings-start-menu; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
                             }
-                            MacSwitch { y: (parent.height - self.height) / 2; checked: root.windows-app-registered; toggled => { root.toggle-windows-app(); } }
+                            MacSwitch { label: Tr.settings-start-menu; y: (parent.height - self.height) / 2; checked: root.windows-app-registered; toggled => { root.toggle-windows-app(); } }
                         }
                     }
                 }
@@ -335,7 +335,7 @@ export component SettingsTab inherits VerticalLayout {
                                 alignment: center;
                                 Text { text: Tr.settings-effects; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
                             }
-                            MacSwitch { y: (parent.height - self.height) / 2; checked: Fx.on; toggled => { root.toggle-effects(); } }
+                            MacSwitch { label: Tr.settings-effects; y: (parent.height - self.height) / 2; checked: Fx.on; toggled => { root.toggle-effects(); } }
                         }
                         MacDivider {}
                         HorizontalLayout {
@@ -344,7 +344,7 @@ export component SettingsTab inherits VerticalLayout {
                                 alignment: center;
                                 Text { text: Tr.settings-sounds; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
                             }
-                            MacSwitch { y: (parent.height - self.height) / 2; checked: root.sounds-on; toggled => { root.toggle-sounds(); } }
+                            MacSwitch { label: Tr.settings-sounds; y: (parent.height - self.height) / 2; checked: root.sounds-on; toggled => { root.toggle-sounds(); } }
                         }
                     }
                 }
@@ -463,7 +463,7 @@ export component SettingsTab inherits VerticalLayout {
                             color: Mac.label;
                         }
                         Text {
-                            text: "Join the Discord for updates, support, and feedback.";
+                            text: Tr.settings-discord-desc;
                             font-size: Tr.fs-12;
                             color: Mac.label-sec;
                             overflow: elide;
@@ -476,7 +476,7 @@ export component SettingsTab inherits VerticalLayout {
                     y: (parent.height - self.height) / 2;
                     primary: true;
                     compact: true;
-                    text: "Join Discord";
+                    text: Tr.settings-discord-join;
                     clicked => { root.open-discord(); }
                 }
             }
@@ -533,7 +533,7 @@ export component SettingsTab inherits VerticalLayout {
                         alignment: center;
                         Text { text: Tr.settings-update-notifications; font-size: Tr.fs-14; font-weight: Tr.weight-ui; color: Mac.label; }
                     }
-                    MacSwitch { y: (parent.height - self.height) / 2; checked: root.update-notify-enabled; toggled => { root.toggle-update-notify(); } }
+                    MacSwitch { label: Tr.settings-update-notifications; y: (parent.height - self.height) / 2; checked: root.update-notify-enabled; toggled => { root.toggle-update-notify(); } }
                 }
                 MacDivider {}
                 HorizontalLayout {
@@ -542,7 +542,7 @@ export component SettingsTab inherits VerticalLayout {
                         alignment: center;
                         Text { text: Tr.settings-show-whats-new-after; font-size: Tr.fs-14; font-weight: Tr.weight-ui; color: Mac.label; }
                     }
-                    MacSwitch { y: (parent.height - self.height) / 2; checked: root.whats-new-after-update; toggled => { root.toggle-whats-new-after-update(); } }
+                    MacSwitch { label: Tr.settings-show-whats-new-after; y: (parent.height - self.height) / 2; checked: root.whats-new-after-update; toggled => { root.toggle-whats-new-after-update(); } }
                 }
             }
         }
@@ -577,7 +577,7 @@ export component SettingsTab inherits VerticalLayout {
                 width: lang-box.width;
                 height: self.target-h;
                 border-radius: 8px;
-                background: #1C1C1C;
+                background: Mac.surface-overlay;
                 border-width: 1px;
                 border-color: #FFFFFF28;
                 drop-shadow-blur: 18px;
@@ -592,7 +592,7 @@ export component SettingsTab inherits VerticalLayout {
                     // Search bar header (replaces closed dropdown trigger in place)
                     Rectangle {
                         height: 36px;
-                        background: #282828;
+                        background: Mac.btn-top;
                         HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 8px;
@@ -653,7 +653,7 @@ export component SettingsTab inherits VerticalLayout {
                                 y: (parent.height - self.height) / 2;
                                 border-radius: 4px;
                                 background: lclr-ta.has-hover ? #FFFFFF18 : transparent;
-                                lclr-ta := TouchArea {
+                                lclr-ta := Press { label: Tr.clear;
                                     mouse-cursor: pointer;
                                     clicked => {
                                         root.lang-search-text = "";
@@ -681,7 +681,7 @@ export component SettingsTab inherits VerticalLayout {
                                 width: 18px;
                                 height: 20px;
                                 y: (parent.height - self.height) / 2;
-                                lclose-ta := TouchArea {
+                                lclose-ta := Press { label: Tr.common-close;
                                     mouse-cursor: pointer;
                                     clicked => {
                                         root.lang-menu-open = false;
@@ -732,7 +732,7 @@ export component SettingsTab inherits VerticalLayout {
                                     || (row-top + 32px > -4px && row-top < lang-scroll.visible-height + 4px);
                                 property <bool> shown: root.lang-dd-vis && self.in-view;
 
-                                lopt-ta := TouchArea {
+                                lopt-ta := Press { label: lang.name; checkable: true; checked: lang.active;
                                     enabled: root.lang-dd-vis;
                                     mouse-cursor: pointer;
                                     clicked => {
@@ -834,7 +834,7 @@ export component SettingsTab inherits VerticalLayout {
                 width: 320px;
                 max-height: min(228px, max(64px, body.height - (twin.absolute-position.y - body.absolute-position.y + twin.height + 12px)));
                 border-radius: 8px;
-                background: #222222;
+                background: Mac.surface-overlay;
                 border-width: 1px;
                 border-color: #FFFFFF24;
                 drop-shadow-blur: 18px;
@@ -852,7 +852,7 @@ export component SettingsTab inherits VerticalLayout {
                             height: 28px;
                             border-radius: 6px;
                             background: !root.target-window-set ? Mac.chip-active-bg : (wclear-ta.has-hover ? #FFFFFF10 : transparent);
-                            wclear-ta := TouchArea {
+                            wclear-ta := Press { label: Tr.settings-any-window; checkable: true; checked: !root.target-window-set;
                                 mouse-cursor: pointer;
                                 clicked => {
                                     root.win-menu-open = false;
@@ -892,7 +892,7 @@ export component SettingsTab inherits VerticalLayout {
                             height: 28px;
                             border-radius: 6px;
                             background: w.active ? Mac.chip-active-bg : (wta.has-hover ? #FFFFFF10 : transparent);
-                            wta := TouchArea {
+                            wta := Press { label: w.title; checkable: true; checked: w.active;
                                 mouse-cursor: pointer;
                                 clicked => {
                                     root.win-menu-open = false;

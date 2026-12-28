@@ -23,6 +23,11 @@ export component SidebarItem inherits Rectangle {
     in property <bool> active: false;
     callback clicked();
 
+    accessible-role: tab;
+    accessible-label: root.badge == "" ? root.label : root.label + " " + root.badge;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+
     height: 36px;
     border-radius: 10px;
     background: active ? transparent : (ta.has-hover ? Mac.sidebar-hover : transparent);
@@ -225,7 +230,7 @@ export component FloatingBarEditor inherits MacGroup {
                 alignment: center;
                 Text { text: Tr.settings-show-floating-bar; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
             }
-            MacSwitch { y: (parent.height - self.height) / 2; checked: root.hud-enabled; toggled => { root.toggle-hud(); } }
+            MacSwitch { label: Tr.settings-show-floating-bar; y: (parent.height - self.height) / 2; checked: root.hud-enabled; toggled => { root.toggle-hud(); } }
         }
         MacDivider {}
         VerticalLayout {

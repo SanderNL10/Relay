@@ -110,6 +110,8 @@ for /f %%t in ('powershell -NoProfile -Command "[DateTimeOffset]::UtcNow.ToUnixT
 pushd "%~dp0app"
 if not "%RELAY_SKIP_TESTS%"=="1" (
     echo %YELLOW%[STEP]%RESET% Running release-fast tests...
+    cargo build --release --manifest-path "%~dp0plugins\Cargo.toml" --target-dir "%~dp0plugins\target"
+    if errorlevel 1 goto :fail_build
     cargo test --profile release-fast
     if errorlevel 1 goto :fail_build
 ) else (

@@ -1,9 +1,211 @@
 import { ScrollView } from "std-widgets.slint";
 import { StepRow, SavedMacroItem, TimelineSegItem, Mac, Fx } from "theme.slint";
 import { Tr } from "i18n.slint";
-import { SectionLabel, KbdCap, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented } from "widgets.slint";
+import { GlassFill, SectionLabel, KbdCap, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented, Press } from "widgets.slint";
 import { SubTabPane } from "nav.slint";
 import { IconChevronUp, IconChevronDown } from "icons.slint";
+
+// One step row, shared by the list and the dragged ghost so both look the same.
+component StepRowBody inherits Rectangle {
+    in property <StepRow> data;
+    in property <int> index;
+    in property <int> count;
+    in property <bool> ghost;
+    in property <bool> draggable;
+    in property <bool> dragging;
+    callback select();
+    callback toggle();
+    callback up();
+    callback down();
+    callback remove();
+    callback drag-moved(length, length);
+    callback drag-released(bool);
+        border-radius: 6px;
+    border-width: 1px;
+    border-color: root.data.playing ? #FFFFFF70
+        : root.data.selected ? #FFFFFF38
+        : transparent;
+    background: root.data.playing ? #FFFFFF22
+        : root.data.selected ? #FFFFFF1A
+        : (rta.has-hover && !root.ghost ? #FFFFFF0C : transparent);
+    opacity: root.data.enabled ? 1.0 : 0.45;
+    animate background, border-color, opacity { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    if root.data.playing : Rectangle {
+        x: 0px;
+        y: 6px;
+        width: 2px;
+        height: parent.height - 12px;
+        border-radius: 1px;
+        background: #FFFFFF;
+    }
+
+    rta := Press { label: root.data.index-label + " " + root.data.desc; checkable: true; checked: root.data.selected;
+        enabled: !root.ghost;
+        mouse-cursor: !root.draggable ? pointer : root.dragging ? grabbing : grab;
+        clicked => { root.select(); }
+        moved => { root.drag-moved(self.mouse-y, self.pressed-y); }
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.cancel { root.drag-released(true); }
+            else if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left { root.drag-released(false); }
+        }
+    }
+
+    // Grip hint: sits in the left padding so nothing shifts.
+    if root.draggable : Rectangle {
+        x: 1px;
+        y: 12px;
+        width: 6px;
+        height: 10px;
+        opacity: rta.has-hover || root.ghost ? 0.8 : 0.3;
+        for dot in 6 : Rectangle {
+            x: mod(dot, 2) * 3px;
+            y: floor(dot / 2) * 4px;
+            width: 2px;
+            height: 2px;
+            background: Mac.label-ter;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 6px;
+        spacing: 8px;
+
+        Rectangle {
+            width: 15px; height: 15px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: root.data.enabled ? #FFFFFF : Mac.group;
+            border-width: 1px;
+            border-color: root.data.enabled ? #FFFFFF : #FFFFFF28;
+            Press { label: Tr.a11y-use-step; enabled: !root.ghost; checkable: true; checked: root.data.enabled; ring-radius: 4px; clicked => { root.toggle(); } }
+            if root.data.enabled : Path {
+                x: 3px; y: 3.5px;
+                width: 9px; height: 8px;
+                viewbox-width: 10; viewbox-height: 8;
+                stroke: #09090B;
+                stroke-width: 1.6px;
+                MoveTo { x: 1.5; y: 4.2; }
+                LineTo { x: 4.0; y: 6.7; }
+                LineTo { x: 8.5; y: 1.5; }
+            }
+        }
+
+        Text { width: 28px; text: root.data.index-label; font-family: "Cascadia Mono"; font-size: 13px; font-weight: 600; color: Mac.label-ter; vertical-alignment: center; }
+
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+
+            if root.data.step-kind == 0 : Path {
+                x: 2px; y: 2px; width: 14px; height: 14px;
+                viewbox-width: 12; viewbox-height: 12;
+                stroke: Mac.label-sec; stroke-width: 1.4px;
+                MoveTo { x: 6; y: 1.5; }
+                LineTo { x: 10; y: 3.5; }
+                LineTo { x: 10; y: 8.5; }
+                LineTo { x: 6; y: 10.5; }
+                LineTo { x: 2; y: 8.5; }
+                LineTo { x: 2; y: 3.5; }
+                Close {}
+                MoveTo { x: 6; y: 3.5; }
+                LineTo { x: 6; y: 6; }
+                LineTo { x: 8; y: 7; }
+            }
+            if root.data.step-kind == 1 : Path {
+                x: 2px; y: 2px; width: 14px; height: 14px;
+                viewbox-width: 12; viewbox-height: 12;
+                stroke: Mac.label-sec; stroke-width: 1.4px;
+                MoveTo { x: 2.5; y: 1.5; }
+                LineTo { x: 2.5; y: 10; }
+                LineTo { x: 5; y: 7.5; }
+                LineTo { x: 7.5; y: 10.5; }
+                LineTo { x: 9; y: 9.5; }
+                LineTo { x: 6.8; y: 6.8; }
+                LineTo { x: 10; y: 6.5; }
+                Close {}
+            }
+            if root.data.step-kind == 2 : Path {
+                x: 2px; y: 2px; width: 14px; height: 14px;
+                viewbox-width: 12; viewbox-height: 12;
+                stroke: Mac.label-sec; stroke-width: 1.4px;
+                MoveTo { x: 2; y: 2.5; }
+                LineTo { x: 10; y: 2.5; }
+                LineTo { x: 10; y: 9.5; }
+                LineTo { x: 2; y: 9.5; }
+                Close {}
+                MoveTo { x: 4.5; y: 6; }
+                LineTo { x: 7.5; y: 6; }
+            }
+            if root.data.step-kind >= 3 : Path {
+                x: 2px; y: 2px; width: 14px; height: 14px;
+                viewbox-width: 12; viewbox-height: 12;
+                stroke: Mac.label-sec; stroke-width: 1.4px;
+                MoveTo { x: 2; y: 3; }
+                LineTo { x: 10; y: 3; }
+                MoveTo { x: 6; y: 3; }
+                LineTo { x: 6; y: 10; }
+            }
+        }
+
+        Text { horizontal-stretch: 1; text: root.data.desc; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label; vertical-alignment: center; overflow: elide; }
+        if root.data.meta != "" : Text { text: root.data.meta; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label-sec; vertical-alignment: center; }
+
+        Rectangle {
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            opacity: root.index == 0 ? 0.38 : 1.0;
+            background: root.index == 0 ? transparent : (muta.pressed ? #1B1B1B : muta.has-hover ? #FFFFFF10 : transparent);
+            animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            muta := Press { label: Tr.a11y-move-up; enabled: !root.ghost && root.index != 0; mouse-cursor: root.index == 0 ? default : pointer; clicked => { root.up(); } }
+            IconChevronUp {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                tint: (root.index != 0 && muta.has-hover) ? #FFFFFF : Mac.label-sec;
+            }
+        }
+        Rectangle {
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            opacity: root.index == root.count - 1 ? 0.38 : 1.0;
+            background: root.index == root.count - 1 ? transparent : (mdta.pressed ? #1B1B1B : mdta.has-hover ? #FFFFFF10 : transparent);
+            animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            mdta := Press { label: Tr.a11y-move-down; enabled: !root.ghost && root.index != root.count - 1; mouse-cursor: root.index == root.count - 1 ? default : pointer; clicked => { root.down(); } }
+            IconChevronDown {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                tint: (root.index != root.count - 1 && mdta.has-hover) ? #FFFFFF : Mac.label-sec;
+            }
+        }
+        Rectangle {
+            width: 24px;
+            height: 24px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            background: sdta.pressed ? Mac.red.with-alpha(0.32) : sdta.has-hover ? Mac.red.with-alpha(0.20) : transparent;
+            animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            sdta := Press { label: Tr.common-delete; enabled: !root.ghost; mouse-cursor: pointer; clicked => { root.remove(); } }
+            Path {
+                x: 7px; y: 7px;
+                width: 10px; height: 10px;
+                viewbox-width: 10; viewbox-height: 10;
+                stroke: sdta.has-hover ? Mac.red : Mac.label-sec;
+                stroke-width: 1.5px;
+                animate stroke { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                MoveTo { x: 2; y: 2; }
+                LineTo { x: 8; y: 8; }
+                MoveTo { x: 8; y: 2; }
+                LineTo { x: 2; y: 8; }
+            }
+        }
+    }
+}
 
 export component MacroTab inherits VerticalLayout {
     in property <string> active-preset-label;
@@ -12,6 +214,7 @@ export component MacroTab inherits VerticalLayout {
     in property <string> insp-hold-auto-label: "Auto (25)";
     in property <bool> capture-keys-active;
     in property <bool> clear-macro-armed;
+    in property <bool> macro-can-undo;
     in property <string> hk-play;
     in property <string> hk-record;
     in property <string> insp-after-placeholder;
@@ -63,6 +266,110 @@ export component MacroTab inherits VerticalLayout {
     in property <bool> plugin-screen-trigger-on: false;
     in property <int> rebinding-slot: -1;
     callback rebind-hotkey(int);
+    callback move-step(int, int);
+
+    // Drag to reorder. Rows are 34px + 2px apart, after 4px of padding.
+    property <int> drag-index: -1;
+    property <length> drag-grab;
+    property <length> cursor-view-y;
+    property <length> list-scroll;
+    property <bool> can-drag: root.macro-steps.length > 1 && !root.macro-recording;
+    property <length> drag-y: clamp(root.cursor-view-y - root.list-scroll - root.drag-grab, 4px, 4px + max(0, root.macro-steps.length - 1) * 36px);
+    property <int> drag-target: root.drag-index < 0 ? -1 : clamp(Math.floor((root.drag-y + 14px) / 36px), 0, root.macro-steps.length - 1);
+    property <int> last-target;
+
+    // Jelly springs: each flag is on only while its spring moves, so an idle drag repaints nothing.
+    property <bool> lifting;
+    property <bool> kicking;
+    property <bool> settling;
+    property <duration> lift-start;
+    property <duration> kick-start;
+    property <duration> settle-start;
+    property <float> kick-dir;
+    property <int> settle-index;
+    property <length> settle-from;
+    property <float> lift-t: root.lifting ? (animation-tick() - root.lift-start) / 1ms : 1000;
+    property <float> kick-t: root.kicking ? (animation-tick() - root.kick-start) / 1ms : 1000;
+    property <float> settle-t: root.settling ? (animation-tick() - root.settle-start) / 1ms : 1000;
+    property <float> wobble: root.kicking ? Math.pow(0.5, root.kick-t / 90) * Math.sin(root.kick-t * 1.4deg) : 0;
+    property <length> grow: !Fx.on ? 0px
+        : root.drag-index < 0 ? 4px * Math.pow(0.5, root.settle-t / 60)
+        : 4px * (1 - Math.pow(0.5, root.lift-t / 60) * Math.cos(root.lift-t * 1.2deg));
+    property <length> sway: root.kick-dir * 5px * root.wobble;
+    property <length> squash: 6px * root.wobble;
+    property <int> ghost-index: root.drag-index >= 0 ? root.drag-index : root.settling ? root.settle-index : -1;
+    property <length> ghost-y: root.drag-index >= 0 ? root.drag-y
+        : 4px + root.settle-index * 36px
+            + (root.settle-from - 4px - root.settle-index * 36px) * Math.pow(0.5, root.settle-t / 60) * Math.cos(root.settle-t * 1.2deg);
+
+    pure function row-offset(i: int) -> length {
+        if root.drag-index < 0 { return 0px; }
+        if i > root.drag-index && i <= root.drag-target { return -36px; }
+        if i < root.drag-index && i >= root.drag-target { return 36px; }
+        return 0px;
+    }
+    function kick(dir: float) {
+        if Fx.on {
+            root.kick-dir = dir;
+            root.kick-start = animation-tick();
+            root.kicking = true;
+        }
+    }
+    function drag-to(i: int, mouse-y: length, pressed-y: length) {
+        if !root.can-drag || (root.drag-index < 0 && abs((mouse-y - pressed-y) / 1px) <= 6) { return; }
+        // Pointer position within the visible list, so auto-scroll can move under a still cursor.
+        let view-y = 4px + i * 36px + mouse-y + root.list-scroll;
+        if root.drag-index < 0 {
+            root.settling = false;
+            root.kicking = false;
+            root.drag-grab = pressed-y;
+            root.last-target = i;
+            root.cursor-view-y = view-y;
+            root.drag-index = i;
+            if Fx.on {
+                root.lift-start = animation-tick();
+                root.lifting = true;
+            }
+            return;
+        }
+        if abs((view-y - root.cursor-view-y) / 1px) > 14 && !root.kicking {
+            root.kick(view-y > root.cursor-view-y ? 1 : -1);
+        }
+        root.cursor-view-y = view-y;
+    }
+    function drag-end(cancelled: bool) {
+        if root.drag-index < 0 { return; }
+        let from = root.drag-index;
+        let to = cancelled ? from : root.drag-target;
+        if Fx.on {
+            root.settle-from = root.drag-y;
+            root.settle-index = to;
+            root.settle-start = animation-tick();
+            root.settling = true;
+            root.kick(0);
+        }
+        // Cleared before the model changes, so the neighbours reset without animating.
+        root.drag-index = -1;
+        if to != from { root.move-step(from, to); }
+    }
+    changed drag-target => {
+        if root.drag-index >= 0 && root.drag-target != root.last-target {
+            root.kick(root.drag-target > root.last-target ? 1 : -1);
+            root.last-target = root.drag-target;
+        }
+    }
+    // Rows are rebuilt with the model and lose the pointer, so the drag cannot go on.
+    changed macro-steps => { root.drag-index = -1; }
+
+    Timer {
+        interval: 50ms;
+        running: root.lifting || root.kicking || root.settling;
+        triggered => {
+            if root.lifting && animation-tick() - root.lift-start >= 450ms { root.lifting = false; }
+            if root.kicking && animation-tick() - root.kick-start >= 450ms { root.kicking = false; }
+            if root.settling && animation-tick() - root.settle-start >= 400ms { root.settling = false; }
+        }
+    }
     callback add-macro-screen();
     callback add-macro-text();
     callback add-macro-wait();
@@ -71,6 +378,7 @@ export component MacroTab inherits VerticalLayout {
     callback export-saved-macro(int);
     callback import-macro();
     callback clear-macro();
+    callback undo-macro();
     callback close-inspector();
     callback cycle-step-btn();
     callback delete-saved-macro(int);
@@ -185,6 +493,7 @@ export component MacroTab inherits VerticalLayout {
                             vertical-alignment: center;
                         }
                     }
+                    MacBtn { min-width: 58px; height: 28px; compact: true; ghost: true; font-sz: 12px; text: Tr.macro-undo; disabled: !root.macro-can-undo || root.macro-recording || root.macro-playing; clicked => { root.undo-macro(); } }
                     MacBtn { width: root.clear-macro-armed ? 82px : 58px; height: 28px; compact: true; ghost: !root.clear-macro-armed; danger: true; running: root.clear-macro-armed; font-sz: 12px; text: root.clear-macro-armed ? Tr.confirm : Tr.clear; clicked => { root.clear-macro(); } }
                 }
 
@@ -233,176 +542,72 @@ export component MacroTab inherits VerticalLayout {
                         }
                     }
 
-                    if root.macro-steps.length > 0 : ScrollView {
+                    if root.macro-steps.length > 0 : list := ScrollView {
+                        content-y <=> root.list-scroll;
+                        content-height: max(self.visible-height, root.macro-steps.length * 36px + 6px);
                         VerticalLayout {
+                            y: 0;
+                            height: root.macro-steps.length * 36px + 6px;
                             padding: 4px;
                             spacing: 2px;
                             alignment: start;
 
                             for row[i] in root.macro-steps : Rectangle {
                                 height: 34px;
-                                border-radius: 6px;
-                                border-width: 1px;
-                                border-color: row.playing ? #FFFFFF70
-                                    : row.selected ? #FFFFFF38
-                                    : transparent;
-                                background: row.playing ? #FFFFFF22
-                                    : row.selected ? #FFFFFF1A
-                                    : (rta.has-hover ? #FFFFFF0C : transparent);
-                                opacity: row.enabled ? 1.0 : 0.45;
-                                animate background, border-color, opacity { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                // The grabbed step's slot stays empty while its ghost is out.
+                                opacity: i == root.ghost-index ? 0 : 1;
 
-                                if row.playing : Rectangle {
-                                    x: 0px;
-                                    y: 6px;
-                                    width: 2px;
-                                    height: parent.height - 12px;
-                                    border-radius: 1px;
-                                    background: #FFFFFF;
+                                StepRowBody {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    y: root.row-offset(i);
+                                    animate y { duration: root.drag-index >= 0 && Fx.on ? 260ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                                    data: row;
+                                    index: i;
+                                    count: root.macro-steps.length;
+                                    draggable: root.can-drag;
+                                    dragging: root.drag-index >= 0;
+                                    select => { if root.drag-index < 0 { root.select-step(i); } }
+                                    toggle => { root.toggle-step-enabled(i); }
+                                    up => { root.move-step-up(i); }
+                                    down => { root.move-step-down(i); }
+                                    remove => { root.delete-step(i); }
+                                    drag-moved(mouse-y, pressed-y) => { root.drag-to(i, mouse-y, pressed-y); }
+                                    drag-released(cancelled) => { root.drag-end(cancelled); }
                                 }
+                            }
+                        }
 
-                                rta := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.select-step(i); }
-                                }
+                        // Drawn after the list so it floats above the other rows.
+                        if root.ghost-index >= 0 && root.ghost-index < root.macro-steps.length : Rectangle {
+                            x: 4px + root.sway - (root.grow + root.squash) / 2;
+                            y: root.ghost-y - root.grow / 3 + root.squash / 4;
+                            width: list.visible-width - 8px + root.grow + root.squash;
+                            height: 34px + root.grow * 2 / 3 - root.squash / 2;
+                            border-radius: 6px;
+                            background: Mac.surface-overlay.with-alpha(1.0);
+                            border-width: 1px;
+                            border-color: #FFFFFF55;
+                            StepRowBody {
+                                width: parent.width;
+                                height: parent.height;
+                                data: root.macro-steps[root.ghost-index];
+                                index: root.ghost-index;
+                                count: root.macro-steps.length;
+                                ghost: true;
+                                draggable: true;
+                            }
+                        }
 
-                                HorizontalLayout {
-                                    padding-left: 8px;
-                                    padding-right: 6px;
-                                    spacing: 8px;
-
-                                    Rectangle {
-                                        width: 15px; height: 15px;
-                                        y: (parent.height - self.height) / 2;
-                                        border-radius: 4px;
-                                        background: row.enabled ? #FFFFFF : Mac.group;
-                                        border-width: 1px;
-                                        border-color: row.enabled ? #FFFFFF : #FFFFFF28;
-                                        TouchArea { mouse-cursor: pointer; clicked => { root.toggle-step-enabled(i); } }
-                                        if row.enabled : Path {
-                                            x: 3px; y: 3.5px;
-                                            width: 9px; height: 8px;
-                                            viewbox-width: 10; viewbox-height: 8;
-                                            stroke: #09090B;
-                                            stroke-width: 1.6px;
-                                            MoveTo { x: 1.5; y: 4.2; }
-                                            LineTo { x: 4.0; y: 6.7; }
-                                            LineTo { x: 8.5; y: 1.5; }
-                                        }
-                                    }
-
-                                    Text { width: 28px; text: row.index-label; font-family: "Cascadia Mono"; font-size: 13px; font-weight: 600; color: Mac.label-ter; vertical-alignment: center; }
-
-                                    Rectangle {
-                                        width: 18px;
-                                        height: 18px;
-                                        y: (parent.height - self.height) / 2;
-
-                                        if row.step-kind == 0 : Path {
-                                            x: 2px; y: 2px; width: 14px; height: 14px;
-                                            viewbox-width: 12; viewbox-height: 12;
-                                            stroke: Mac.label-sec; stroke-width: 1.4px;
-                                            MoveTo { x: 6; y: 1.5; }
-                                            LineTo { x: 10; y: 3.5; }
-                                            LineTo { x: 10; y: 8.5; }
-                                            LineTo { x: 6; y: 10.5; }
-                                            LineTo { x: 2; y: 8.5; }
-                                            LineTo { x: 2; y: 3.5; }
-                                            Close {}
-                                            MoveTo { x: 6; y: 3.5; }
-                                            LineTo { x: 6; y: 6; }
-                                            LineTo { x: 8; y: 7; }
-                                        }
-                                        if row.step-kind == 1 : Path {
-                                            x: 2px; y: 2px; width: 14px; height: 14px;
-                                            viewbox-width: 12; viewbox-height: 12;
-                                            stroke: Mac.label-sec; stroke-width: 1.4px;
-                                            MoveTo { x: 2.5; y: 1.5; }
-                                            LineTo { x: 2.5; y: 10; }
-                                            LineTo { x: 5; y: 7.5; }
-                                            LineTo { x: 7.5; y: 10.5; }
-                                            LineTo { x: 9; y: 9.5; }
-                                            LineTo { x: 6.8; y: 6.8; }
-                                            LineTo { x: 10; y: 6.5; }
-                                            Close {}
-                                        }
-                                        if row.step-kind == 2 : Path {
-                                            x: 2px; y: 2px; width: 14px; height: 14px;
-                                            viewbox-width: 12; viewbox-height: 12;
-                                            stroke: Mac.label-sec; stroke-width: 1.4px;
-                                            MoveTo { x: 2; y: 2.5; }
-                                            LineTo { x: 10; y: 2.5; }
-                                            LineTo { x: 10; y: 9.5; }
-                                            LineTo { x: 2; y: 9.5; }
-                                            Close {}
-                                            MoveTo { x: 4.5; y: 6; }
-                                            LineTo { x: 7.5; y: 6; }
-                                        }
-                                        if row.step-kind >= 3 : Path {
-                                            x: 2px; y: 2px; width: 14px; height: 14px;
-                                            viewbox-width: 12; viewbox-height: 12;
-                                            stroke: Mac.label-sec; stroke-width: 1.4px;
-                                            MoveTo { x: 2; y: 3; }
-                                            LineTo { x: 10; y: 3; }
-                                            MoveTo { x: 6; y: 3; }
-                                            LineTo { x: 6; y: 10; }
-                                        }
-                                    }
-
-                                    Text { horizontal-stretch: 1; text: row.desc; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label; vertical-alignment: center; overflow: elide; }
-                                    if row.meta != "" : Text { text: row.meta; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label-sec; vertical-alignment: center; }
-
-                                    Rectangle {
-                                        width: 22px;
-                                        height: 22px;
-                                        y: (parent.height - self.height) / 2;
-                                        border-radius: 5px;
-                                        opacity: i == 0 ? 0.38 : 1.0;
-                                        background: i == 0 ? transparent : (muta.pressed ? #1B1B1B : muta.has-hover ? #FFFFFF10 : transparent);
-                                        animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                                        muta := TouchArea { enabled: i != 0; mouse-cursor: i == 0 ? default : pointer; clicked => { root.move-step-up(i); } }
-                                        IconChevronUp {
-                                            x: (parent.width - self.width) / 2;
-                                            y: (parent.height - self.height) / 2;
-                                            tint: (i != 0 && muta.has-hover) ? #FFFFFF : Mac.label-sec;
-                                        }
-                                    }
-                                    Rectangle {
-                                        width: 22px;
-                                        height: 22px;
-                                        y: (parent.height - self.height) / 2;
-                                        border-radius: 5px;
-                                        opacity: i == root.macro-steps.length - 1 ? 0.38 : 1.0;
-                                        background: i == root.macro-steps.length - 1 ? transparent : (mdta.pressed ? #1B1B1B : mdta.has-hover ? #FFFFFF10 : transparent);
-                                        animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                                        mdta := TouchArea { enabled: i != root.macro-steps.length - 1; mouse-cursor: i == root.macro-steps.length - 1 ? default : pointer; clicked => { root.move-step-down(i); } }
-                                        IconChevronDown {
-                                            x: (parent.width - self.width) / 2;
-                                            y: (parent.height - self.height) / 2;
-                                            tint: (i != root.macro-steps.length - 1 && mdta.has-hover) ? #FFFFFF : Mac.label-sec;
-                                        }
-                                    }
-                                    Rectangle {
-                                        width: 24px;
-                                        height: 24px;
-                                        y: (parent.height - self.height) / 2;
-                                        border-radius: 5px;
-                                        background: sdta.pressed ? Mac.red.with-alpha(0.32) : sdta.has-hover ? Mac.red.with-alpha(0.20) : transparent;
-                                        animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                                        sdta := TouchArea { mouse-cursor: pointer; clicked => { root.delete-step(i); } }
-                                        Path {
-                                            x: 7px; y: 7px;
-                                            width: 10px; height: 10px;
-                                            viewbox-width: 10; viewbox-height: 10;
-                                            stroke: sdta.has-hover ? Mac.red : Mac.label-sec;
-                                            stroke-width: 1.5px;
-                                            animate stroke { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                                            MoveTo { x: 2; y: 2; }
-                                            LineTo { x: 8; y: 8; }
-                                            MoveTo { x: 8; y: 2; }
-                                            LineTo { x: 2; y: 8; }
-                                        }
-                                    }
+                        // Long macros: holding the row near an edge scrolls the list.
+                        Timer {
+                            interval: 16ms;
+                            running: root.drag-index >= 0;
+                            triggered => {
+                                if root.cursor-view-y < 18px {
+                                    list.content-y = min(0px, list.content-y + 6px);
+                                } else if root.cursor-view-y > list.visible-height - 18px {
+                                    list.content-y = max(min(0px, list.visible-height - list.content-height), list.content-y - 6px);
                                 }
                             }
                         }
@@ -434,9 +639,9 @@ export component MacroTab inherits VerticalLayout {
                             if root.insp-type == 0 : HorizontalLayout {
                                 spacing: 6px;
                                 Text { text: Tr.macro-insp-wait; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
-                                MacInput { width: 64px; text <=> root.insp-delay-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                                MacInput { label: Tr.macro-insp-wait; width: 64px; text <=> root.insp-delay-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
                                 Text { text: "-"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
-                                MacInput { width: 64px; text <=> root.insp-max-delay-text; placeholder: Tr.macro-insp-max; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                                MacInput { label: Tr.macro-insp-max; width: 64px; text <=> root.insp-max-delay-text; placeholder: Tr.macro-insp-max; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
                                 Text { text: Tr.ms; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
                             }
                             if root.insp-type == 1 : HorizontalLayout {
@@ -455,7 +660,7 @@ export component MacroTab inherits VerticalLayout {
                                     clicked => { root.rebind-step-key(); }
                                 }
                             }
-                            if root.insp-type == 3 : MacInput {
+                            if root.insp-type == 3 : MacInput { label: Tr.macro-add-text;
                                 horizontal-stretch: 1; mono: false;
                                 text <=> root.insp-text-val;
                                 placeholder: Tr.macro-insp-text-placeholder;
@@ -473,9 +678,9 @@ export component MacroTab inherits VerticalLayout {
                             spacing: 6px;
                             MacInput { horizontal-stretch: 1; text <=> root.insp-name-text; placeholder: Tr.macro-insp-name-placeholder; edited => { root.rename-step(root.insp-name-text); } accepted => { root.normalize-inputs(); } }
                             Text { text: "X"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
-                            MacInput { width: 60px; text <=> root.insp-x-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                            MacInput { label: "X"; width: 60px; text <=> root.insp-x-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
                             Text { text: "Y"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
-                            MacInput { width: 60px; text <=> root.insp-y-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                            MacInput { label: "Y"; width: 60px; text <=> root.insp-y-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
                         }
 
                         if root.insp-type != 0 : VerticalLayout {
@@ -483,7 +688,7 @@ export component MacroTab inherits VerticalLayout {
                             if root.insp-type != 3 && root.macro-advanced : HorizontalLayout {
                                 spacing: 6px;
                                 Text { width: 76px; text: Tr.macro-insp-hold-down; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; overflow: elide; }
-                                MacInput { width: 72px; text <=> root.insp-hold-text; placeholder: root.insp-hold-auto-label; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                                MacInput { label: Tr.macro-insp-hold-down; width: 72px; text <=> root.insp-hold-text; placeholder: root.insp-hold-auto-label; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
                                 Text { text: Tr.ms; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
                                 MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "25"; selected: root.insp-hold-text == "25"; clicked => { root.set-step-hold-preset(25); } }
                                 MacBtn { width: 42px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "100"; selected: root.insp-hold-text == "100"; clicked => { root.set-step-hold-preset(100); } }
@@ -495,7 +700,7 @@ export component MacroTab inherits VerticalLayout {
                             HorizontalLayout {
                                 spacing: 6px;
                                 Text { width: 76px; text: Tr.macro-insp-wait-after; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; overflow: elide; }
-                                MacInput { width: 64px; text <=> root.insp-after-text; placeholder: root.insp-after-placeholder; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                                MacInput { label: Tr.macro-insp-wait-after; width: 64px; text <=> root.insp-after-text; placeholder: root.insp-after-placeholder; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
                                 Text { text: Tr.ms; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
                                 MacBtn { width: 34px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "0"; selected: root.insp-after-text == "0"; clicked => { root.set-step-after-preset(0); } }
                                 MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "50"; selected: root.insp-after-text == "50"; clicked => { root.set-step-after-preset(50); } }
@@ -503,7 +708,7 @@ export component MacroTab inherits VerticalLayout {
                                 MacBtn { width: 36px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "1s"; selected: root.insp-after-text == "1000"; clicked => { root.set-step-after-preset(1000); } }
                                 Rectangle { horizontal-stretch: 1; }
                                 Text { text: Tr.macro-insp-times; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
-                                MacInput { width: 44px; text <=> root.insp-repeat-text; placeholder: "1"; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                                MacInput { label: Tr.macro-insp-times; width: 44px; text <=> root.insp-repeat-text; placeholder: "1"; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
                             }
                         }
                     }
@@ -533,7 +738,7 @@ export component MacroTab inherits VerticalLayout {
                             Text { text: Tr.macro-repeat; font-size: Tr.fs-13; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                             HorizontalLayout {
                                 spacing: 8px;
-                                MacSegmented {
+                                MacSegmented { label: Tr.macro-repeat;
                                     width: 244px; height: 28px; y: (parent.height - self.height) / 2;
                                     a: Tr.macro-until-stop; b: Tr.macro-insp-times; c: Tr.macro-seconds;
                                     current: root.macro-rep-mode;
@@ -546,12 +751,12 @@ export component MacroTab inherits VerticalLayout {
                                 }
                                 if root.macro-rep-mode == 1 : HorizontalLayout {
                                     spacing: 4px;
-                                    MacInput { width: 52px; y: (parent.height - self.height) / 2; text <=> root.macro-loop-count; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                                    MacInput { label: Tr.macro-insp-times; width: 52px; y: (parent.height - self.height) / 2; text <=> root.macro-loop-count; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
                                     Text { text: "×"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                                 }
                                 if root.macro-rep-mode == 2 : HorizontalLayout {
                                     spacing: 4px;
-                                    MacInput { width: 52px; y: (parent.height - self.height) / 2; text <=> root.macro-dur-sec; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                                    MacInput { label: Tr.sec-short; width: 52px; y: (parent.height - self.height) / 2; text <=> root.macro-dur-sec; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
                                     Text { text: Tr.sec-short; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
                                 }
                             }
@@ -562,7 +767,7 @@ export component MacroTab inherits VerticalLayout {
                             Text { text: Tr.macro-playback-speed; font-size: Tr.fs-13; font-weight: 500; color: Mac.label; vertical-alignment: center; }
                             HorizontalLayout {
                                 spacing: 6px;
-                                MacInput { width: 58px; y: (parent.height - self.height) / 2; text <=> root.macro-speed; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                                MacInput { label: Tr.macro-playback-speed; width: 58px; y: (parent.height - self.height) / 2; text <=> root.macro-speed; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
                                 Text { text: "×"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
                             }
                         }
@@ -585,22 +790,22 @@ export component MacroTab inherits VerticalLayout {
                             VerticalLayout {
                                 horizontal-stretch: 1; spacing: 4px;
                                 Text { text: Tr.macro-step-pause; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; overflow: elide; }
-                                MacInput { text <=> root.macro-step-gap; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                                MacInput { label: Tr.macro-step-pause; text <=> root.macro-step-gap; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
                             }
                             VerticalLayout {
                                 horizontal-stretch: 1; spacing: 4px;
                                 Text { text: Tr.macro-key-press; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; overflow: elide; }
-                                MacInput { text <=> root.macro-key-hold; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                                MacInput { label: Tr.macro-key-press; text <=> root.macro-key-hold; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
                             }
                             VerticalLayout {
                                 horizontal-stretch: 1; spacing: 4px;
                                 Text { text: Tr.macro-loop-pause; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; overflow: elide; }
-                                MacInput { text <=> root.macro-loop-gap; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                                MacInput { label: Tr.macro-loop-pause; text <=> root.macro-loop-gap; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
                             }
                             VerticalLayout {
                                 horizontal-stretch: 1; spacing: 4px;
                                 Text { text: Tr.macro-safety-pause; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; overflow: elide; }
-                                MacInput { text <=> root.macro-floor; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                                MacInput { label: Tr.macro-safety-pause; text <=> root.macro-floor; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
                             }
                         }
 
@@ -817,7 +1022,7 @@ export component MacroTab inherits VerticalLayout {
                                         padding-left: 10px;
                                         padding-right: 6px;
                                         spacing: 8px;
-                                        pta := TouchArea {
+                                        pta := Press { label: m.name;
                                             horizontal-stretch: 1;
                                             mouse-cursor: pointer;
                                             clicked => {
@@ -848,7 +1053,7 @@ export component MacroTab inherits VerticalLayout {
                                             border-radius: 5px;
                                             background: pdta.pressed ? Mac.red.with-alpha(0.32) : pdta.has-hover ? Mac.red.with-alpha(0.20) : transparent;
                                             animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                                            pdta := TouchArea { mouse-cursor: pointer; clicked => { root.delete-saved-macro(idx); } }
+                                            pdta := Press { label: Tr.common-delete; mouse-cursor: pointer; clicked => { root.delete-saved-macro(idx); } }
                                             Path {
                                                 x: 7px; y: 7px;
                                                 width: 10px; height: 10px;
@@ -878,6 +1083,7 @@ export component MacroTab inherits VerticalLayout {
         horizontal-stretch: 1;
         height: 56px;
         background: Mac.footer;
+        GlassFill { }
         Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Mac.seam; }
         HorizontalLayout {
             width: parent.width;

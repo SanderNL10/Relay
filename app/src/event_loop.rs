@@ -21,9 +21,10 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
     let timer = Rc::new(Timer::default());
     let mut last_anim_tick = Instant::now();
     let mut last_live_bg_step: Option<Instant> = None;
-    let mut last_live_fx: u8 = 0;
     let mut cached_hz: u32 = detect_monitor_hz();
     let mut last_hz_check = Instant::now();
+    let mut last_admin_check = Instant::now();
+    let mut admin_warned = false;
     {
         let uw = ui.as_weak();
         let e = eng.clone();
@@ -82,7 +83,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                     }
                     TrayEvent::Exit => {
                         if let Some(h) = st.borrow().hud.as_ref() {
-                            let _ = h.hide();
+                            h.hide();
                         }
                         tr.shutdown();
                         let _ = slint::quit_event_loop();
@@ -191,7 +192,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                 match updater::apply_staged_update_and_relaunch(&staged) {
                                     Ok(()) => {
                                         if let Some(h) = s.hud.as_ref() {
-                                            let _ = h.hide();
+                                            h.hide();
                                         }
                                         tr.shutdown();
                                         let _ = slint::quit_event_loop();
@@ -214,102 +215,37 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
             }
 
             // 1c. Cloud DLL plugin background events
-            let mut newly_enabled_plugins: Vec<String> = Vec::new();
-            while let Ok(ev) = s.cloud_rx.try_recv() {
-                match ev {
-                    callbacks_plugins::CloudPluginEvent::CatalogLoaded(res) => {
-                        s.cloud_loading = false;
-                        match res {
-                            Ok(cat) => {
-                                s.cloud_offline = false;
-                                let count = cat.plugins.len();
-                                s.cloud_catalog = cat.plugins;
-                                s.cloud_status = format!("Online · {count} available");
-                            }
-                            Err(_) => {
-                                s.cloud_offline = true;
-                                s.cloud_catalog.clear();
-                                s.cloud_status = "Offline".to_string();
-                            }
-                        }
-                        callbacks_plugins::refresh_cloud_plugins_ui(&u, &s);
-                    }
-                    callbacks_plugins::CloudPluginEvent::InstallDone { id, result } => {
-                        s.cloud_downloading_id = None;
-                        match result {
-                            Ok(mut meta) => {
-                                let load_res =
-                                    plugin_cloud::plugin_dll_path(&meta.id).and_then(|dll| {
-                                        s.plugin_host.seed_settings(&meta.id, &meta.settings);
-                                        s.plugin_host.load_and_enable(&meta.id, &dll)
-                                    });
-                                match load_res {
-                                    Ok(_) => {
-                                        meta.enabled = true;
-                                        let _ = plugin_cloud::save_installed_meta(&meta);
-                                        if let Some(pos) =
-                                            s.cloud_installed.iter().position(|m| m.id == meta.id)
-                                        {
-                                            s.cloud_installed[pos] = meta.clone();
-                                        } else {
-                                            s.cloud_installed.push(meta.clone());
-                                        }
-                                        let snap = {
-                                            let mut c = e.config.lock().unwrap();
-                                            c.plugins.set_enabled(&meta.id, true);
-                                            c.clone()
-                                        };
-                                        storage::save_config(&snap);
-                                        newly_enabled_plugins.push(meta.id.clone());
-                                        show_toast(&u, &mut s, format!("Installed {}", meta.name));
-                                    }
-                                    Err(err) => {
-                                        meta.enabled = false;
-                                        let _ = plugin_cloud::save_installed_meta(&meta);
-                                        if let Some(pos) =
-                                            s.cloud_installed.iter().position(|m| m.id == meta.id)
-                                        {
-                                            s.cloud_installed[pos] = meta;
-                                        } else {
-                                            s.cloud_installed.push(meta);
-                                        }
-                                        show_toast(
-                                            &u,
-                                            &mut s,
-                                            format!("Installed, failed to load {id}: {err}"),
-                                        );
-                                    }
-                                }
-                            }
-                            Err(err) => {
-                                show_toast(&u, &mut s, format!("Install failed ({id}): {err}"));
-                            }
-                        }
-                        callbacks_plugins::refresh_plugins_ui_with_state(
-                            &u,
-                            &e,
-                            &s.cloud_installed,
-                            s.cloud_downloading_id.as_deref(),
-                        );
-                        callbacks_plugins::refresh_cloud_plugins_ui(&u, &s);
-                    }
+            let cloud_events: Vec<_> = s.cloud_rx.try_iter().collect();
+            if !cloud_events.is_empty() {
+                drop(s);
+                for ev in cloud_events {
+                    callbacks_plugins::on_cloud_event(ev, &u, &e, &st);
+                }
+                s = st.borrow_mut();
+            }
+
+            // 1d. Messages from background threads wait until the user looks at Relay.
+            if u.window().is_visible() && win32_input::is_own_window_foreground() {
+                if let Some(message) = e.take_notice() {
+                    show_toast(&u, &mut s, message);
                 }
             }
-            if !newly_enabled_plugins.is_empty() {
-                drop(s);
-                for pid in newly_enabled_plugins {
-                    callbacks_plugins::apply_plugin_toggle_side_effects(&pid, true, &u, &e, &st);
+            if !matches!(
+                e.state.load(Ordering::Relaxed),
+                STATE_CLICKING | STATE_BURST | STATE_PLAYING | STATE_WATCHING
+            ) {
+                admin_warned = false;
+            } else if !admin_warned && last_admin_check.elapsed() >= Duration::from_secs(1) {
+                last_admin_check = Instant::now();
+                let target = {
+                    let c = lock_or_recover(&e.config);
+                    let bg = c.safety.background_window_mode && c.safety.target_hwnd != 0;
+                    bg.then_some(c.safety.target_hwnd)
+                };
+                if win32_input::is_input_blocked_by_admin(target) {
+                    admin_warned = true;
+                    e.notify(i18n::t("admin_app_blocked").to_string());
                 }
-                let s_ref = st.borrow();
-                callbacks_plugins::refresh_plugins_ui_with_state(
-                    &u,
-                    &e,
-                    &s_ref.cloud_installed,
-                    s_ref.cloud_downloading_id.as_deref(),
-                );
-                callbacks_plugins::refresh_cloud_plugins_ui(&u, &s_ref);
-                drop(s_ref);
-                s = st.borrow_mut();
             }
 
             // 2. Coordinate picking: stays active for repeated picks until Enter, Esc or right-click
@@ -649,6 +585,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                                         sg.set_button_idx(sp.button as i32);
                                                         sg.set_delay_text(sp.delay_ms.to_string().into());
                                                         sg.set_order_text(sp.order.to_string().into());
+                                                        crate::themes::apply_palette(sg.global::<crate::Mac>(), &crate::themes::active_palette(&lock_or_recover(&e.config)));
                                                         let _ = sg.show();
                                                     }
                                                 }
@@ -932,28 +869,24 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                 let next_t = (u.get_demo_anim_t() + dt_s) % 1000.0;
                 u.set_demo_anim_t(next_t);
             }
-            // Drop live backdrop buffers if Welcome navigated away from Step 2 live mode or window is hidden/minimized.
-            if (!win_visible || (welcome_open && (u.get_welcome_step() != 2 || !u.get_welcome_live_mode()))) && s.live_bg.is_some() {
-                if let Some(mut live) = s.live_bg.take() {
-                    live.drop_buffers();
-                    win32_input::trim_working_set();
-                }
+            // Drop live backdrop buffers if Welcome navigated away from Step 2 or window is hidden/minimized.
+            if (!win_visible || (welcome_open && (u.get_welcome_step() != 2))) && s.live_bg.is_some() {
+                s.live_bg = None;
+                win32_input::trim_working_set();
             }
             // Re-create live_bg lazily when window becomes visible again on a live scenic/pixel theme or Welcome Step 2.
             if win_visible && fx_on && s.live_bg.is_none() {
                 if welcome_open {
-                    if u.get_welcome_step() == 2 && u.get_welcome_live_mode() {
+                    if u.get_welcome_step() == 2 {
                         let fx = u.get_welcome_theme() as u8;
                         if fx != 0 {
-                            s.live_bg = Some(themes::LiveBgRenderer::for_effect(fx));
-                            last_live_fx = fx;
+                            s.live_bg = themes::LiveBgRenderer::for_effect(fx);
                         }
                     }
                 } else if s.media_frames.is_empty() {
                     let fx = {
                         let c = lock_or_recover(&e.config);
                         if c.plugins.is_enabled(plugins::PLUGIN_THEMES)
-                            && c.theme.live_enabled
                             && c.theme.bg_media_path.trim().is_empty()
                         {
                             themes::find_preset(&c.theme.active_id).effect_id
@@ -962,9 +895,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                         }
                     };
                     if fx != 0 {
-                        s.live_bg = Some(themes::LiveBgRenderer::for_effect(fx));
-                        u.set_bg_is_pixel(themes::preset_is_pixel(fx));
-                        last_live_fx = fx;
+                        s.live_bg = themes::LiveBgRenderer::for_effect(fx);
                     }
                 }
             }
@@ -977,39 +908,25 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                 let now = Instant::now();
                 let due = s.live_bg_next_at.is_none_or(|t| now >= t);
                 let mut stepped_live = false;
-                if let Some(live) = s.live_bg.as_mut() {
-                    if due {
+                if s.media_frames.is_empty() && s.live_bg.is_some() {
+                    if let (true, Some(live)) = (due, s.live_bg.as_mut()) {
                         let live_dt_s = last_live_bg_step
                             .map_or(dt_s, |t| now.duration_since(t).as_secs_f32().clamp(0.001, 0.1));
-                        if welcome_open && u.get_welcome_step() == 2 && u.get_welcome_live_mode() {
+                        if welcome_open && u.get_welcome_step() == 2 {
                             let fx = u.get_welcome_theme() as u8;
                             if fx != 0 {
-                                let want_dims = themes::live_dimensions_for_effect(fx);
-                                if live.dimensions() != want_dims {
-                                    *live = themes::LiveBgRenderer::for_effect(fx);
+                                if let Some(img) = live.step(fx, live_dt_s, 0) {
+                                    u.set_welcome_bg_preview(img);
                                 }
-                                let (w, h) = live.dimensions();
-                                let rgba = live.step(fx, live_dt_s);
-                                let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba, w, h);
-                                u.set_welcome_bg_preview(slint::Image::from_rgba8(buf));
                                 stepped_live = true;
                             }
                         } else if !welcome_open {
                             let fx = u.get_theme_selected_preset().max(0) as u8;
                             if fx != 0 {
-                                let want_dims = themes::live_dimensions_for_effect(fx);
-                                if live.dimensions() != want_dims {
-                                    *live = themes::LiveBgRenderer::for_effect(fx);
-                                }
-                                if fx != last_live_fx {
-                                    u.set_bg_is_pixel(themes::preset_is_pixel(fx));
-                                    last_live_fx = fx;
-                                }
                                 let dim_pct = u.get_theme_bg_dim().round().clamp(0.0, 80.0) as u32;
-                                let (w, h) = live.dimensions();
-                                let rgba = live.step_dimmed(fx, live_dt_s, dim_pct);
-                                let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba, w, h);
-                                u.set_bg_image(slint::Image::from_rgba8(buf));
+                                if let Some(shown) = live.draw(fx, live_dt_s, dim_pct, u.window().size(), true) {
+                                    themes::show_background(&u, shown);
+                                }
                                 stepped_live = true;
                             }
                         }
@@ -1018,10 +935,9 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                     if let Some(next_at) = s.media_next_at {
                         if now >= next_at {
                             s.media_frame_idx = (s.media_frame_idx + 1) % s.media_frames.len();
-                            let (rgba, w, h, delay) = &s.media_frames[s.media_frame_idx];
-                            let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba, *w, *h);
-                            u.set_bg_image(slint::Image::from_rgba8(buf));
-                            s.media_next_at = Some(now + Duration::from_millis((*delay).max(16) as u64));
+                            let delay = s.media_frames[s.media_frame_idx].3;
+                            callbacks_v3::show_media_frame(&u, &mut s, u.get_theme_bg_dim().round().clamp(0.0, 80.0) as u32);
+                            s.media_next_at = Some(now + Duration::from_millis(delay.max(16) as u64));
                         }
                     }
                 }
@@ -1043,6 +959,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                 || s.pending_macro_load.is_some()
                 || s.update_checking
                 || s.update_downloading
+                || s.cloud_downloading_id.is_some()
             {
                 33
             } else if win_focused && fx_on && (has_live_bg || has_media_anim) {

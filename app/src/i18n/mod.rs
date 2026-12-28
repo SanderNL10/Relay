@@ -4,7 +4,8 @@
 
 pub mod flags;
 
-use crate::{FloatingBarWindow, MainWindow, Tr};
+use crate::hud::HudText;
+use crate::{MainWindow, Tr};
 use slint::ComponentHandle;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
@@ -634,6 +635,8 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_settings_update_notifications(t("settings_update_notifications").into());
     tr.set_settings_show_whats_new_after(t("settings_show_whats_new_after").into());
 
+    tr.set_nav_themes(t("nav_themes").into());
+    tr.set_nav_scheduler(t("nav_scheduler").into());
     tr.set_nav_plugins(t("nav_plugins").into());
     tr.set_plugins_title(t("plugins_title").into());
     tr.set_plugins_subtitle(t("plugins_subtitle").into());
@@ -673,8 +676,6 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_welcome_status_stopped(t("welcome_status_stopped").into());
     tr.set_welcome_bg_title(t("welcome_bg_title").into());
     tr.set_welcome_bg_subtitle(t("welcome_bg_subtitle").into());
-    tr.set_welcome_mode_static(t("welcome_mode_static").into());
-    tr.set_welcome_mode_live(t("welcome_mode_live").into());
     tr.set_welcome_theme_stock(t("welcome_theme_stock").into());
     tr.set_welcome_theme_sunset(t("welcome_theme_sunset").into());
     tr.set_welcome_theme_rain(t("welcome_theme_rain").into());
@@ -726,13 +727,10 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_plugins_mock_rec(t("plugins_mock_rec").into());
     tr.set_plugins_mock_start_mouse(t("plugins_mock_start_mouse").into());
 
-    tr.set_welcome_mode_static_hint(t("welcome_mode_static_hint").into());
-    tr.set_welcome_mode_live_hint(t("welcome_mode_live_hint").into());
 
     tr.set_themes_title(t("themes_title").into());
     tr.set_themes_section_builtin(t("themes_section_builtin").into());
     tr.set_themes_section_motion(t("themes_section_motion").into());
-    tr.set_themes_render_mode(t("themes_render_mode").into());
     tr.set_themes_section_custom(t("themes_section_custom").into());
     tr.set_themes_custom_none(t("themes_custom_none").into());
     tr.set_themes_custom_formats(t("themes_custom_formats").into());
@@ -810,20 +808,31 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_scheduler_countdown(t("scheduler_countdown").into());
     tr.set_scheduler_clock_time(t("scheduler_clock_time").into());
     tr.set_scheduler_label_placeholder(t("scheduler_label_placeholder").into());
-    tr.set_theme_mode_modal_subtitle(t("theme_mode_modal_subtitle").into());
-    tr.set_theme_mode_static_badge(t("theme_mode_static_badge").into());
-    tr.set_theme_mode_static_desc(t("theme_mode_static_desc").into());
-    tr.set_theme_mode_live_badge(t("theme_mode_live_badge").into());
-    tr.set_theme_mode_live_desc(t("theme_mode_live_desc").into());
     tr.set_plugins_filter_all(t("plugins_filter_all").into());
     tr.set_plugins_filter_active(t("plugins_filter_active").into());
     tr.set_plugins_filter_off(t("plugins_filter_off").into());
     tr.set_plugins_card_details(t("plugins_card_details").into());
     tr.set_plugins_status_on(t("plugins_status_on").into());
+    tr.set_plugins_install(t("plugins_install").into());
+    tr.set_plugins_installing(t("plugins_installing").into());
+    tr.set_plugins_update(t("plugins_update").into());
+    tr.set_plugins_remove(t("plugins_remove").into());
+    tr.set_plugins_remove_body(t("plugins_remove_body").into());
+    tr.set_plugins_keep_data(t("plugins_keep_data").into());
+    tr.set_plugins_delete_data(t("plugins_delete_data").into());
+    tr.set_plugins_offline(t("plugins_offline").into());
+    tr.set_plugins_retry(t("plugins_retry").into());
+    tr.set_plugins_view_github(t("plugins_view_github").into());
+    tr.set_settings_discord_desc(t("settings_discord_desc").into());
+    tr.set_settings_discord_join(t("settings_discord_join").into());
+    tr.set_macro_undo(t("macro_undo").into());
+    tr.set_a11y_move_up(t("a11y_move_up").into());
+    tr.set_a11y_move_down(t("a11y_move_down").into());
+    tr.set_a11y_minimize(t("a11y_minimize").into());
+    tr.set_a11y_use_step(t("a11y_use_step").into());
     tr.set_plugins_status_off(t("plugins_status_off").into());
     tr.set_plugins_detail_what_title(t("plugins_detail_what_title").into());
     tr.set_plugins_detail_how_title(t("plugins_detail_how_title").into());
-    tr.set_plugins_detail_storage_title(t("plugins_detail_storage_title").into());
     tr.set_plugins_enable_btn(t("plugins_enable_btn").into());
     tr.set_plugins_mock_fixed(t("plugins_mock_fixed").into());
     tr.set_plugins_mock_natural(t("plugins_mock_natural").into());
@@ -833,23 +842,22 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_themes_cat_weather(t("themes_cat_weather").into());
     tr.set_themes_cat_pixel(t("themes_cat_pixel").into());
     tr.set_themes_cat_ambient(t("themes_cat_ambient").into());
-    tr.set_themes_mode_stock_hint(t("themes_mode_stock_hint").into());
-    tr.set_themes_mode_custom_hint(t("themes_mode_custom_hint").into());
     tr.set_themes_preview_stock(t("themes_preview_stock").into());
 }
 
-pub fn apply_to_hud(hud: &FloatingBarWindow) {
-    let tr = hud.global::<Tr>();
+pub fn hud_text() -> HudText {
     let code = current_code();
-    tr.set_font_family(font_for_code(code).into());
-    tr.set_font_scale(font_scale_for_code(code));
-    tr.set_weight_ui(ui_weight_for_code(code));
-    tr.set_stop(t("common_stop").into());
-    tr.set_click(t("common_click").into());
-    tr.set_play(t("common_play").into());
-    tr.set_rec(t("common_rec").into());
-    tr.set_open(t("common_open").into());
-    tr.set_hud_bar_title(t("hud_bar_title").into());
+    HudText {
+        font_family: font_for_code(code).into(),
+        font_scale: font_scale_for_code(code),
+        font_weight: ui_weight_for_code(code),
+        stop: t("common_stop").into(),
+        click: t("common_click").into(),
+        play: t("common_play").into(),
+        rec: t("common_rec").into(),
+        open: t("common_open").into(),
+        title: t("hud_bar_title").into(),
+    }
 }
 
 #[cfg(test)]

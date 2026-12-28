@@ -1,23 +1,24 @@
 import { ScrollView } from "std-widgets.slint";
 import { Mac, Fx, ThemeCardItem } from "theme.slint";
+import { NavIcon, IconMinimize, IconCloseTitle } from "icons.slint";
 import { Tr, LanguageItem } from "i18n.slint";
-import { KbdCap, MacBtn, MacDivider, MacSegmented, MacSwitch } from "widgets.slint";
+import { KbdCap, MacBtn, MacDivider, MacSegmented, MacSwitch, Press } from "widgets.slint";
 
 // Unslopped flat vector Relay cursor silhouette (matches assets/relay_icon.png with no square seam)
 component RelayMark inherits Rectangle {
     in property <length> box-size: 48px;
     width: root.box-size;
     height: root.box-size;
-    border-radius: 12px;
+    border-radius: root.box-size / 4;
     background: #19191B;
     border-width: 1px;
     border-color: #EDEDED18;
 
     Path {
-        x: (parent.width - 24px) / 2;
-        y: (parent.height - 24px) / 2;
-        width: 24px;
-        height: 24px;
+        x: parent.width / 4;
+        y: parent.height / 4;
+        width: parent.width / 2;
+        height: parent.height / 2;
         viewbox-width: 100;
         viewbox-height: 100;
         fill: #EDEDED;
@@ -44,7 +45,7 @@ component GuideRow inherits Rectangle {
     background: root.active ? #232325 : (ta.has-hover ? #1F1F22 : transparent);
     animate background { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
-    ta := TouchArea {
+    ta := Press { label: root.title;
         mouse-cursor: pointer;
         pointer-event(ev) => {
             if ev.kind == PointerEventKind.move {
@@ -176,6 +177,47 @@ component GuideRow inherits Rectangle {
     }
 }
 
+// One sidebar row of the small Relay window in the background preview.
+component PreviewNavRow inherits Rectangle {
+    in property <string> label;
+    in property <int> icon-kind;
+    in property <bool> active: false;
+
+    height: 24px;
+    border-radius: 7px;
+    background: root.active ? #EDEDED1F : transparent;
+    border-width: root.active ? 1px : 0px;
+    border-color: #EDEDED1A;
+
+    if root.active : Rectangle {
+        x: 3px;
+        y: (parent.height - self.height) / 2;
+        width: 2px;
+        height: 12px;
+        border-radius: 1px;
+        background: #FFFFFF;
+    }
+
+    NavIcon {
+        x: 11px;
+        y: (parent.height - self.height) / 2;
+        icon-kind: root.icon-kind;
+        tint: root.active ? #FFFFFF : #C9C9CE;
+    }
+
+    Text {
+        x: 35px;
+        width: max(0px, parent.width - self.x - 6px);
+        height: parent.height;
+        text: root.label;
+        font-size: 12px;
+        font-weight: root.active ? 600 : 500;
+        color: root.active ? #FFFFFF : #C9C9CE;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
 component BackdropPickCard inherits Rectangle {
     in property <string> name;
     in property <brush> swatch;
@@ -186,13 +228,16 @@ component BackdropPickCard inherits Rectangle {
     callback clicked();
 
     height: 56px;
+    // Equal columns whatever the name length.
+    min-width: 0px;
+    preferred-width: 0px;
     border-radius: 10px;
     background: root.selected ? #232325 : (ta.has-hover ? #1F1F22 : #19191B);
     border-width: root.selected ? 1.5px : 1px;
     border-color: root.selected ? #EDEDED : (ta.has-hover ? #EDEDED30 : #EDEDED14);
     animate background, border-color { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
-    ta := TouchArea {
+    ta := Press { label: root.name; checkable: true; checked: root.selected; ring-radius: 10px;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -245,6 +290,7 @@ component PluginTile inherits Rectangle {
     in property <string> title;
     in property <string> desc;
     in property <bool> checked: false;
+    in property <bool> installing: false;
     callback toggled();
 
     height: 96px;
@@ -276,7 +322,7 @@ component PluginTile inherits Rectangle {
                 overflow: elide;
             }
             Text {
-                text: root.desc;
+                text: root.installing ? Tr.plugins-installing : root.desc;
                 font-size: 12px;
                 font-weight: 400;
                 color: Mac.label-ter;
@@ -289,6 +335,7 @@ component PluginTile inherits Rectangle {
             width: 36px;
             MacSwitch {
                 y: (parent.height - self.height) / 2;
+                label: root.title;
                 checked: root.checked;
                 toggled => { root.toggled(); }
             }
@@ -304,12 +351,11 @@ export component WelcomeOverlay inherits Rectangle {
     in property <string> hotkey-clicker-text: "F6";
     in property <string> hotkey-macro-rec-text: "F7";
     in property <string> hotkey-macro-play-text: "F8";
-    in-out property <bool> live-mode: false;
     in property <float> anim-t: 0.0;
     in property <int> enabled-plugins-count: 0;
+    in property <[bool]> installing: [];
     in property <string> detected-lang: "English";
-    in property <image> detected-lang-flag;
-    in property <float> bg-dim-opacity: 0.35;
+    in property <image> detected-lang-flag;
     in property <[LanguageItem]> filtered-languages: [];
     in-out property <bool> lang-menu-open: false;
     in-out property <string> lang-search-text: "";
@@ -322,7 +368,6 @@ export component WelcomeOverlay inherits Rectangle {
     in-out property <bool> opt-scheduler: false;
 
     callback select-theme(int);
-    callback set-live-mode(bool);
     callback preload-themes();
     callback open-lang-picker();
     callback search-languages(string);
@@ -415,7 +460,7 @@ export component WelcomeOverlay inherits Rectangle {
                             border-color: root.lang-menu-open ? #FFFFFF40 : (lang-pill-ta.has-hover ? #EDEDED24 : #EDEDED14);
                             animate background, border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
-                            lang-pill-ta := TouchArea {
+                            lang-pill-ta := Press { label: Tr.settings-app-language; ring-radius: 8px;
                                 mouse-cursor: pointer;
                                 clicked => { root.open-lang-picker(); }
                             }
@@ -488,7 +533,7 @@ export component WelcomeOverlay inherits Rectangle {
                             background: start-ta.pressed ? #D4D4D8 : start-ta.has-hover ? #FFFFFF : #EDEDED;
                             animate background { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
-                            start-ta := TouchArea {
+                            start-ta := Press { label: Tr.welcome-get-started; ring-radius: 10px;
                                 mouse-cursor: pointer;
                                 clicked => { root.step = 1; }
                             }
@@ -514,7 +559,7 @@ export component WelcomeOverlay inherits Rectangle {
                             border-color: #EDEDED14;
                             animate background { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
-                            skip-ta := TouchArea {
+                            skip-ta := Press { label: Tr.welcome-skip; ring-radius: 10px;
                                 mouse-cursor: pointer;
                                 clicked => { root.skip(); }
                             }
@@ -909,7 +954,7 @@ export component WelcomeOverlay inherits Rectangle {
                                         height: 32px;
                                         border-radius: 6px;
                                         background: lang.active ? #FFFFFF18 : (wl-ta.has-hover ? #FFFFFF10 : transparent);
-                                        wl-ta := TouchArea {
+                                        wl-ta := Press { label: lang.name; checkable: true; checked: lang.active;
                                             mouse-cursor: pointer;
                                             clicked => { root.select-language(lang.code); }
                                         }
@@ -1107,14 +1152,31 @@ export component WelcomeOverlay inherits Rectangle {
                         }
                     }
 
-                    if root.selected-theme > 0 : MacSegmented {
-                        width: 192px;
-                        height: 28px;
-                        y: (parent.height - self.height) / 2;
-                        a: Tr.welcome-mode-static;
-                        b: Tr.welcome-mode-live;
-                        current: root.live-mode ? 1 : 0;
-                        select(i) => { root.set-live-mode(i == 1); }
+                    // Names the picked backdrop, so the header stays balanced.
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        for card in root.welcome-theme-cards : Rectangle {
+                            visible: card.effect-id == root.selected-theme;
+                            x: parent.width - self.width;
+                            y: (parent.height - self.height) / 2;
+                            width: picked.preferred-width + 24px;
+                            height: 28px;
+                            border-radius: 8px;
+                            background: #19191B;
+                            border-width: 1px;
+                            border-color: #EDEDED22;
+                            picked := Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: card.name;
+                                font-size: 13px;
+                                font-weight: 500;
+                                color: #EDEDED;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
                     }
                 }
 
@@ -1143,12 +1205,6 @@ export component WelcomeOverlay inherits Rectangle {
                         image-rendering: pixelated;
                     }
 
-                    Rectangle {
-                        width: parent.width;
-                        height: parent.height;
-                        background: root.selected-theme == 0 ? transparent : #000000;
-                        opacity: root.selected-theme == 0 ? 0.0 : root.bg-dim-opacity;
-                    }
 
                     VerticalLayout {
                         width: parent.width;
@@ -1166,19 +1222,40 @@ export component WelcomeOverlay inherits Rectangle {
                                 padding-left: 12px;
                                 padding-right: 12px;
                                 alignment: space-between;
-                                Text {
-                                    text: "Relay v3";
-                                    font-size: 12px;
-                                    font-weight: 500;
-                                    color: #EDEDED;
-                                    vertical-alignment: center;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Rectangle {
+                                        width: 18px;
+                                        RelayMark {
+                                            y: (parent.height - self.height) / 2;
+                                            box-size: 18px;
+                                        }
+                                    }
+                                    Text {
+                                        text: "Relay";
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        color: #EDEDED;
+                                        vertical-alignment: center;
+                                    }
                                 }
-                                Text {
-                                    text: root.selected-theme == 0 ? Tr.welcome-theme-stock : (root.live-mode ? Tr.welcome-mode-live : Tr.welcome-mode-static);
+                                HorizontalLayout {
+                                spacing: 18px;
+                                if root.selected-theme == 0 : Text {
+                                    text: Tr.welcome-theme-stock;
                                     font-family: "Cascadia Mono";
                                     font-size: 12px;
                                     color: #A1A1A6;
                                     vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    width: 12px;
+                                    IconMinimize { y: (parent.height - 12px) / 2; tint: #C9C9CE; }
+                                }
+                                Rectangle {
+                                    width: 12px;
+                                    IconCloseTitle { y: (parent.height - 12px) / 2; tint: #C9C9CE; }
+                                }
                                 }
                             }
                         }
@@ -1186,7 +1263,7 @@ export component WelcomeOverlay inherits Rectangle {
                         HorizontalLayout {
                             vertical-stretch: 1;
                             Rectangle {
-                                width: 140px;
+                                width: 152px;
                                 background: root.selected-theme == 0 ? #0F0F10 : #0B0B0ED4;
                                 Rectangle {
                                     x: parent.width - 1px;
@@ -1195,46 +1272,16 @@ export component WelcomeOverlay inherits Rectangle {
                                     background: #EDEDED14;
                                 }
                                 VerticalLayout {
-                                    padding: 12px;
-                                    spacing: 4px;
-                                    Rectangle {
-                                        height: 28px;
-                                        border-radius: 6px;
-                                        background: #EDEDED1A;
-                                        HorizontalLayout {
-                                            padding-left: 12px;
-                                            Text { text: Tr.welcome-mouse-label; font-size: 12px; font-weight: 500; color: #EDEDED; vertical-alignment: center; overflow: elide; }
-                                        }
-                                    }
-                                    Rectangle {
-                                        height: 28px;
-                                        HorizontalLayout {
-                                            padding-left: 12px;
-                                            Text { text: Tr.nav-macro; font-size: 12px; color: #A1A1A6; vertical-alignment: center; overflow: elide; }
-                                        }
-                                    }
-                                    if root.opt-trigger : Rectangle {
-                                        height: 28px;
-                                        HorizontalLayout {
-                                            padding-left: 12px;
-                                            Text { text: Tr.nav-trigger; font-size: 12px; color: #A1A1A6; vertical-alignment: center; overflow: elide; }
-                                        }
-                                    }
-                                    Rectangle {
-                                        height: 28px;
-                                        HorizontalLayout {
-                                            padding-left: 12px;
-                                            Text { text: Tr.nav-plugins; font-size: 12px; color: #A1A1A6; vertical-alignment: center; overflow: elide; }
-                                        }
-                                    }
-                                    Rectangle { vertical-stretch: 1; }
-                                    Rectangle {
-                                        height: 28px;
-                                        HorizontalLayout {
-                                            padding-left: 12px;
-                                            Text { text: Tr.nav-settings; font-size: 12px; color: #A1A1A6; vertical-alignment: center; overflow: elide; }
-                                        }
-                                    }
+                                    padding: 8px;
+                                    spacing: 1px;
+                                    alignment: start;
+                                    PreviewNavRow { label: Tr.welcome-mouse-label; icon-kind: 0; active: true; }
+                                    PreviewNavRow { label: Tr.nav-macro; icon-kind: 1; }
+                                    if root.opt-trigger : PreviewNavRow { label: Tr.nav-trigger; icon-kind: 3; }
+                                    if root.selected-theme != 0 : PreviewNavRow { label: Tr.nav-themes; icon-kind: 5; }
+                                    if root.opt-scheduler : PreviewNavRow { label: Tr.nav-scheduler; icon-kind: 6; }
+                                    PreviewNavRow { label: Tr.nav-plugins; icon-kind: 4; }
+                                    PreviewNavRow { label: Tr.nav-settings; icon-kind: 2; }
                                 }
                             }
 
@@ -1401,15 +1448,17 @@ export component WelcomeOverlay inherits Rectangle {
                             width: (parent.width - 12px) / 2;
                             title: Tr.plugin-screen-trigger-name;
                             desc: Tr.plugin-screen-trigger-desc;
-                            checked: root.opt-trigger;
-                            toggled => { root.opt-trigger = !root.opt-trigger; root.toggle-plugin("screen_trigger"); }
+                            checked: root.opt-trigger || root.installing[0];
+                            installing: root.installing[0];
+                            toggled => { root.toggle-plugin("screen_trigger"); }
                         }
                         PluginTile {
                             width: (parent.width - 12px) / 2;
                             title: Tr.plugin-floating-bar-name;
                             desc: Tr.plugin-floating-bar-desc;
-                            checked: root.opt-hud;
-                            toggled => { root.opt-hud = !root.opt-hud; root.toggle-plugin("floating_bar"); }
+                            checked: root.opt-hud || root.installing[1];
+                            installing: root.installing[1];
+                            toggled => { root.toggle-plugin("floating_bar"); }
                         }
                     }
                     HorizontalLayout {
@@ -1418,15 +1467,17 @@ export component WelcomeOverlay inherits Rectangle {
                             width: (parent.width - 12px) / 2;
                             title: Tr.plugin-multi-spot-name;
                             desc: Tr.plugin-multi-spot-desc;
-                            checked: root.opt-multi;
-                            toggled => { root.opt-multi = !root.opt-multi; root.toggle-plugin("multi_spot"); }
+                            checked: root.opt-multi || root.installing[2];
+                            installing: root.installing[2];
+                            toggled => { root.toggle-plugin("multi_spot"); }
                         }
                         PluginTile {
                             width: (parent.width - 12px) / 2;
                             title: Tr.plugin-humanize-name;
                             desc: Tr.plugin-humanize-desc;
-                            checked: root.opt-humanize;
-                            toggled => { root.opt-humanize = !root.opt-humanize; root.toggle-plugin("humanize"); }
+                            checked: root.opt-humanize || root.installing[3];
+                            installing: root.installing[3];
+                            toggled => { root.toggle-plugin("humanize"); }
                         }
                     }
                     HorizontalLayout {
@@ -1435,15 +1486,17 @@ export component WelcomeOverlay inherits Rectangle {
                             width: (parent.width - 12px) / 2;
                             title: Tr.plugin-themes-name;
                             desc: Tr.plugin-themes-desc;
-                            checked: root.opt-themes;
-                            toggled => { root.opt-themes = !root.opt-themes; root.toggle-plugin("themes"); }
+                            checked: root.opt-themes || root.installing[4];
+                            installing: root.installing[4];
+                            toggled => { root.toggle-plugin("themes"); }
                         }
                         PluginTile {
                             width: (parent.width - 12px) / 2;
                             title: Tr.plugin-scheduler-name;
                             desc: Tr.plugin-scheduler-desc;
-                            checked: root.opt-scheduler;
-                            toggled => { root.opt-scheduler = !root.opt-scheduler; root.toggle-plugin("scheduler"); }
+                            checked: root.opt-scheduler || root.installing[5];
+                            installing: root.installing[5];
+                            toggled => { root.toggle-plugin("scheduler"); }
                         }
                     }
                 }
@@ -1509,7 +1562,7 @@ export component WelcomeOverlay inherits Rectangle {
                     background: next-ta.pressed ? #D4D4D8 : next-ta.has-hover ? #FFFFFF : #EDEDED;
                     animate background { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
-                    next-ta := TouchArea {
+                    next-ta := Press { label: root.step < 3 ? Tr.welcome-continue : Tr.welcome-open-relay; ring-radius: 8px;
                         mouse-cursor: pointer;
                         clicked => {
                             if root.step < 3 {

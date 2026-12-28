@@ -37,12 +37,9 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                     s.pick_hid_main = true;
                     s.pick_minimized = false;
                     let hud_was_visible = s.hud.as_ref().is_some_and(|h| {
-                        if h.window().is_visible() {
-                            let _ = h.hide();
-                            true
-                        } else {
-                            false
-                        }
+                        let visible = h.is_visible();
+                        h.hide();
+                        visible
                     });
                     s.pick_hid_hud = hud_was_visible;
                     s.capture_gen

@@ -1,6 +1,44 @@
 import { Mac, Fx } from "theme.slint";
 import { Tr } from "i18n.slint";
 
+// Clickable area that also works with the keyboard and screen readers.
+export component Press inherits TouchArea {
+    in property <string> label;
+    in property <bool> checkable: false;
+    in property <bool> checked: false;
+    in property <length> ring-radius: 6px;
+
+    mouse-cursor: self.enabled ? pointer : default;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.clicked(); }
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(ev) => {
+            if (ev.text == Key.Return || ev.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    if fs.has-focus : Rectangle {
+        x: 1px;
+        y: 1px;
+        width: max(0px, parent.width - 2px);
+        height: max(0px, parent.height - 2px);
+        border-radius: root.ring-radius;
+        border-width: 1px;
+        border-color: #FFFFFF99;
+    }
+}
+
 export component SectionLabel inherits HorizontalLayout {
     in property <string> text;
     in property <TextVerticalAlignment> vertical-alignment: center;
@@ -77,12 +115,34 @@ export component KbdCap inherits Rectangle {
     }
 }
 
+// Frosted glass for a panel: the piece of the blurred background that lies behind it.
+// Goes in as the first child of the panel.
+export component GlassFill inherits Rectangle {
+    property <length> top: max(0px, -root.absolute-position.y);
+    property <length> bottom: min(root.height, Mac.glass.height * 1px / Mac.glass-scale - root.absolute-position.y);
+
+    if Mac.glass.width > 0 && root.bottom > root.top : Image {
+        x: 0px;
+        y: root.top;
+        width: root.width;
+        height: root.bottom - root.top;
+        source: Mac.glass;
+        image-fit: fill;
+        source-clip-x: Math.round(root.absolute-position.x / 1px * Mac.glass-scale);
+        source-clip-y: Math.round((root.absolute-position.y + root.top) / 1px * Mac.glass-scale);
+        source-clip-width: Math.round(self.width / 1px * Mac.glass-scale);
+        source-clip-height: Math.round(self.height / 1px * Mac.glass-scale);
+    }
+}
+
 export component MacGroup inherits Rectangle {
     background: Mac.group;
     border-radius: 12px;
     border-width: 1px;
     border-color: Mac.group-border;
     clip: true;
+
+    GlassFill { }
 
     @children
 
@@ -126,6 +186,13 @@ export component MacBtn inherits Rectangle {
     in property <length> font-sz: 13px;
     in property <bool> mono: false;
     callback clicked();
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: !root.disabled;
+    accessible-checkable: root.toggle-dot || root.selected || root.chip-active;
+    accessible-checked: root.selected || root.chip-active;
+    accessible-action-default => { if !root.disabled { root.clicked(); } }
 
     height: 28px;
     vertical-stretch: 0;
@@ -303,6 +370,7 @@ export component MacInput inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder: "";
     in property <bool> mono: true;
+    in property <string> label: "";
     callback edited(string);
     callback accepted(string);
 
@@ -339,6 +407,7 @@ export component MacInput inherits Rectangle {
             width: parent.width - 18px;
             height: parent.height;
             text <=> root.text;
+            accessible-label: root.label != "" ? root.label : root.placeholder;
             font-family: root.mono ? "Cascadia Mono" : "";
             font-size: 13px;
             font-weight: 500;
@@ -356,7 +425,15 @@ export component MacInput inherits Rectangle {
 export component MacSwitch inherits Rectangle {
     in property <bool> checked: false;
     in property <bool> enabled-switch: true;
+    in property <string> label: "";
     callback toggled();
+
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled-switch;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { if root.enabled-switch { root.toggled(); } }
 
     width: 36px;
     height: 20px;
@@ -414,7 +491,11 @@ export component MacSegmented inherits Rectangle {
     in property <string> d-badge: "";
     in property <int> current: 0;
     in property <bool> disabled: false;
+    in property <string> label: "";
     callback select(int);
+
+    accessible-role: groupbox;
+    accessible-label: root.label;
 
     height: 28px;
     border-radius: 7px;
@@ -462,6 +543,12 @@ export component MacSegmented inherits Rectangle {
         border-radius: 5px;
         background: (current != 0 && !root.disabled && ta0.has-hover) ? #FFFFFF0C : transparent;
         animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        accessible-role: button;
+        accessible-label: root.a;
+        accessible-enabled: !root.disabled;
+        accessible-checkable: true;
+        accessible-checked: root.current == 0;
+        accessible-action-default => { if !root.disabled { root.select(0); } }
         ta0 := TouchArea {
             enabled: !root.disabled;
             mouse-cursor: root.disabled ? default : pointer;
@@ -492,6 +579,12 @@ export component MacSegmented inherits Rectangle {
         border-radius: 5px;
         background: (current != 1 && !root.disabled && ta1.has-hover) ? #FFFFFF0C : transparent;
         animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        accessible-role: button;
+        accessible-label: root.b;
+        accessible-enabled: !root.disabled;
+        accessible-checkable: true;
+        accessible-checked: root.current == 1;
+        accessible-action-default => { if !root.disabled { root.select(1); } }
         ta1 := TouchArea {
             enabled: !root.disabled;
             mouse-cursor: root.disabled ? default : pointer;
@@ -545,6 +638,12 @@ export component MacSegmented inherits Rectangle {
         border-radius: 5px;
         background: (current != 2 && !root.disabled && ta2.has-hover) ? #FFFFFF0C : transparent;
         animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        accessible-role: button;
+        accessible-label: root.c;
+        accessible-enabled: !root.disabled;
+        accessible-checkable: true;
+        accessible-checked: root.current == 2;
+        accessible-action-default => { if !root.disabled { root.select(2); } }
         ta2 := TouchArea {
             enabled: !root.disabled;
             mouse-cursor: root.disabled ? default : pointer;
@@ -575,6 +674,12 @@ export component MacSegmented inherits Rectangle {
         border-radius: 5px;
         background: (current != 3 && !root.disabled && ta3.has-hover) ? #FFFFFF0C : transparent;
         animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        accessible-role: button;
+        accessible-label: root.d;
+        accessible-enabled: !root.disabled;
+        accessible-checkable: true;
+        accessible-checked: root.current == 3;
+        accessible-action-default => { if !root.disabled { root.select(3); } }
         ta3 := TouchArea {
             enabled: !root.disabled;
             mouse-cursor: root.disabled ? default : pointer;

@@ -1,0 +1,125 @@
+{
+    "schema_version":  2,
+    "plugins":  [
+                    {
+                        "id":  "screen_trigger",
+                        "name":  "Screen Trigger",
+                        "version":  "2.0.0",
+                        "description":  "Image matching and Windows OCR text detection.",
+                        "author":  "Relay",
+                        "abi_version":  2,
+                        "assets":  {
+                                       "x64":  {
+                                                   "url":  "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_screen_trigger-x64.dll",
+                                                   "sha256":  "8c6323253ce3b64ff783d94a7aa69cc4817e0222baceb61cdf003876718c3e77",
+                                                   "size_bytes":  196096
+                                               },
+                                       "arm64":  {
+                                                     "url":  "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_screen_trigger-arm64.dll",
+                                                     "sha256":  "e2d7cf802a892cf881974552c0c26be87a2f5e552b92f5f3ad561b36ef101fc8",
+                                                     "size_bytes":  189440
+                                                 }
+                                   }
+                    },
+                    {
+                        "id":  "floating_bar",
+                        "name":  "Floating Mini Bar",
+                        "version":  "2.0.0",
+                        "description":  "Compact always-on-top controls overlay.",
+                        "author":  "Relay",
+                        "abi_version":  2,
+                        "assets":  {
+                                       "x64":  {
+                                                   "url":  "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_floating_bar-x64.dll",
+                                                   "sha256":  "72dad69900805bde0d1d60bc811dca7d09e197a87020355b23f71eb1d0d61378",
+                                                   "size_bytes":  5990400
+                                               },
+                                       "arm64":  {
+                                                     "url":  "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_floating_bar-arm64.dll",
+                                                     "sha256":  "d11f3b9d984456f1f2a596ff8ac4b7bcbcbeb754e61f5cdee8251b3b8560f64e",
+                                                     "size_bytes":  5829632
+                                                 }
+                                   }
+                    },
+                    {
+                        "id":  "multi_spot",
+                        "name":  "Multi-Spot",
+                        "version":  "2.0.0",
+                        "description":  "Click multiple saved screen spots in sequence.",
+                        "author":  "Relay",
+                        "abi_version":  2,
+                        "assets":  {
+                                       "x64":  {
+                                                   "url":  "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_multi_spot-x64.dll",
+                                                   "sha256":  "a7bde2b58368b70ed0530b82f40be8fbada00c0ee30cefed7b22f12bab82f10e",
+                                                   "size_bytes":  116736
+                                               },
+                                       "arm64":  {
+                                                     "url":  "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_multi_spot-arm64.dll",
+                                                     "sha256":  "e5041e254aabd95fb479f240553c63d4b148594b1fb17164fb6e551d41de2c4f",
+                                                     "size_bytes":  114176
+                                                 }
+                                   }
+                    },
+                    {
+                        "id":  "humanize",
+                        "name":  "Humanize",
+                        "version":  "2.0.0",
+                        "description":  "Natural random timing variation for Mouse.",
+                        "author":  "Relay",
+                        "abi_version":  2,
+                        "assets":  {
+                                       "x64":  {
+                                                   "url":  "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_humanize-x64.dll",
+                                                   "sha256":  "66cb22a938b1f3609fe6e7b15c63933cf07fc6d06d4d4e8a6d184cdcbc041336",
+                                                   "size_bytes":  10752
+                                               },
+                                       "arm64":  {
+                                                     "url":  "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_humanize-arm64.dll",
+                                                     "sha256":  "dd7620e7060120070d2be86d5260f5015608bb81673e62b7a1de178c22f2cfa9",
+                                                     "size_bytes":  11264
+                                                 }
+                                   }
+                    },
+                    {
+                        "id":  "themes",
+                        "name":  "Themes \u0026 Backgrounds",
+                        "version":  "2.0.0",
+                        "description":  "Presets, live weather/pixel scenes, and custom media.",
+                        "author":  "Relay",
+                        "abi_version":  2,
+                        "assets":  {
+                                       "x64":  {
+                                                   "url":  "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_themes-x64.dll",
+                                                   "sha256":  "f43ea596991d512fd4acb31835bdd44cf598149370d478d1cc689dd890650913",
+                                                   "size_bytes":  1304064
+                                               },
+                                       "arm64":  {
+                                                     "url":  "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_themes-arm64.dll",
+                                                     "sha256":  "3612b87af883fee155373b5351815bcbc62ba9d0a84aaf2a617e4e68ceb89137",
+                                                     "size_bytes":  1184768
+                                                 }
+                                   }
+                    },
+                    {
+                        "id":  "scheduler",
+                        "name":  "Scheduler",
+                        "version":  "2.0.0",
+                        "description":  "Run Mouse, Macro, or Trigger on a countdown or clock time.",
+                        "author":  "Relay",
+                        "abi_version":  2,
+                        "assets":  {
+                                       "x64":  {
+                                                   "url":  "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_scheduler-x64.dll",
+                                                   "sha256":  "6930cad17bf258b659331aee8549b65e37e206b361a9de3c848e71dcb7d4bd7e",
+                                                   "size_bytes":  138240
+                                               },
+                                       "arm64":  {
+                                                     "url":  "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_scheduler-arm64.dll",
+                                                     "sha256":  "5cd2ffac8e64c9039a5e3f8ef9e971dfa035470ecb826d07fcf840f528b6fcfb",
+                                                     "size_bytes":  138240
+                                                 }
+                                   }
+                    }
+                ]
+}

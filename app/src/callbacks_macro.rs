@@ -18,6 +18,22 @@ fn resolve_select_step(current: Option<usize>, idx: i32, len: usize) -> Option<O
     Some(if current == Some(i) { None } else { Some(i) })
 }
 
+/// Moves one step to another slot; the selection stays on the same step.
+pub(crate) fn move_step<T>(steps: &mut Vec<T>, selected: &mut Option<usize>, from: usize, to: usize) -> bool {
+    if from == to || from >= steps.len() || to >= steps.len() {
+        return false;
+    }
+    let step = steps.remove(from);
+    steps.insert(to, step);
+    *selected = selected.map(|i| match i {
+        i if i == from => to,
+        i if from < i && i <= to => i - 1,
+        i if to <= i && i < from => i + 1,
+        i => i,
+    });
+    true
+}
+
 /// Cancels any active key-capture or rebind mode and re-enables global hotkeys.
 pub(crate) fn cancel_capture(s: &mut UiState, e: &Engine) {
     s.capture_keys = false;
@@ -247,6 +263,31 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
+        ui.on_undo_macro(move || {
+            if e.state.load(Ordering::Relaxed) != STATE_IDLE {
+                return;
+            }
+            let undone = {
+                let s = st.borrow();
+                let mut history = s.undo.borrow_mut();
+                history.undo(&mut lock_or_recover(&e.macro_doc))
+            };
+            if !undone {
+                return;
+            }
+            sfx::play(sfx::Sound::Tap);
+            let mut s = st.borrow_mut();
+            s.selected_step = None;
+            cancel_capture(&mut s, &e);
+            if let Some(u) = uw.upgrade() {
+                sync_all(&u, &e, &s, true);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
         ui.on_clear_macro(move || {
             if e.state.load(Ordering::Relaxed) == STATE_RECORDING {
                 return;
@@ -350,63 +391,39 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             }
         });
     }
-    {
+    // Up, down and drag-and-drop are the same move; `to` of None means off the list.
+    let reorder = {
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
-        ui.on_move_step_up(move |idx| {
-            if idx < 0 || e.state.load(Ordering::Relaxed) == STATE_RECORDING {
+        move |from: i32, to: Option<i32>| {
+            let (Ok(from), Some(Ok(to))) = (usize::try_from(from), to.map(usize::try_from)) else {
+                return;
+            };
+            if e.state.load(Ordering::Relaxed) == STATE_RECORDING {
                 return;
             }
-            sfx::play(sfx::Sound::Tap);
-            let i = idx as usize;
-            if i > 0 {
-                let mut d = lock_or_recover(&e.macro_doc);
-                if i < d.steps.len() {
-                    d.steps.swap(i, i - 1);
-
-                    let mut s = st.borrow_mut();
-                    if s.selected_step == Some(i) {
-                        s.selected_step = Some(i - 1);
-                    } else if s.selected_step == Some(i - 1) {
-                        s.selected_step = Some(i);
-                    }
-                }
-            }
-            if let Some(u) = uw.upgrade() {
-                sync_all(&u, &e, &st.borrow(), true);
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
-        ui.on_move_step_down(move |idx| {
-            if idx < 0 || e.state.load(Ordering::Relaxed) == STATE_RECORDING {
-                return;
-            }
-            sfx::play(sfx::Sound::Tap);
-            let i = idx as usize;
             {
+                let mut s = st.borrow_mut();
                 let mut d = lock_or_recover(&e.macro_doc);
-                if i.checked_add(1).is_some_and(|next| next < d.steps.len()) {
-                    let next = i + 1;
-                    d.steps.swap(i, next);
-
-                    let mut s = st.borrow_mut();
-                    if s.selected_step == Some(i) {
-                        s.selected_step = Some(next);
-                    } else if s.selected_step == Some(next) {
-                        s.selected_step = Some(i);
-                    }
+                if !move_step(&mut d.steps, &mut s.selected_step, from, to) {
+                    return;
                 }
             }
+            sfx::play(sfx::Sound::Tap);
+            // Sealed on both sides so Ctrl+Z reverts this move alone, not a recent edit too.
+            st.borrow().undo.borrow_mut().seal();
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), true);
             }
-        });
-    }
+            st.borrow().undo.borrow_mut().seal();
+        }
+    };
+    let up = reorder.clone();
+    ui.on_move_step_up(move |idx| up(idx, idx.checked_sub(1)));
+    let down = reorder.clone();
+    ui.on_move_step_down(move |idx| down(idx, idx.checked_add(1)));
+    ui.on_move_step(move |from, to| reorder(from, Some(to)));
     {
         let uw = ui.as_weak();
         let e = eng.clone();
@@ -726,6 +743,27 @@ mod tests {
         assert_eq!(clamp_gap_preset_ms(0), 0);
         assert_eq!(clamp_gap_preset_ms(120), 120);
         assert_eq!(clamp_gap_preset_ms(999_999), 60_000);
+    }
+
+    #[test]
+    fn move_step_reorders_and_keeps_the_selected_step() {
+        for from in 0..4 {
+            for to in 0..4 {
+                for sel in 0..4 {
+                    let mut v = vec![0, 1, 2, 3];
+                    let mut selected = Some(sel);
+                    assert_eq!(move_step(&mut v, &mut selected, from, to), from != to);
+                    assert_eq!(v[to], from);
+                    assert_eq!(v[selected.unwrap()], sel);
+                }
+            }
+        }
+        let mut v = vec![0, 1];
+        let mut selected = None;
+        assert!(!move_step(&mut v, &mut selected, 2, 0));
+        assert!(!move_step(&mut v, &mut selected, 0, 2));
+        assert!(!move_step(&mut Vec::<u8>::new(), &mut selected, 0, 0));
+        assert_eq!((v, selected), (vec![0, 1], None));
     }
 
     #[test]

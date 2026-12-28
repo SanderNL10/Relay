@@ -53,7 +53,7 @@ export component SchedulerTab inherits VerticalLayout {
             HorizontalLayout {
                 spacing: 12px;
 
-                MacSegmented {
+                MacSegmented { label: Tr.scheduler-add-section;
                     width: 224px;
                     height: 28px;
                     y: (parent.height - self.height) / 2;
@@ -68,7 +68,7 @@ export component SchedulerTab inherits VerticalLayout {
                     }
                 }
 
-                MacInput {
+                MacInput { label: Tr.scheduler-countdown;
                     horizontal-stretch: 1;
                     height: 28px;
                     y: (parent.height - self.height) / 2;
@@ -121,7 +121,7 @@ export component SchedulerTab inherits VerticalLayout {
                 HorizontalLayout {
                     horizontal-stretch: 0;
                     spacing: 8px;
-                    MacSwitch {
+                    MacSwitch { label: Tr.scheduler-repeat;
                         y: (parent.height - self.height) / 2;
                         checked: root.repeat;
                         toggled => { root.repeat = !root.repeat; }
@@ -134,7 +134,7 @@ export component SchedulerTab inherits VerticalLayout {
                     }
                 }
 
-                if root.repeat : MacInput {
+                if root.repeat : MacInput { label: Tr.scheduler-repeat;
                     width: 88px;
                     height: 28px;
                     y: (parent.height - self.height) / 2;
@@ -224,7 +224,7 @@ export component SchedulerTab inherits VerticalLayout {
 
                         HorizontalLayout {
                             spacing: 8px;
-                            MacSwitch {
+                            MacSwitch { label: row.label;
                                 y: (parent.height - self.height) / 2;
                                 checked: row.enabled;
                                 toggled => { root.toggle-schedule(row.id); }

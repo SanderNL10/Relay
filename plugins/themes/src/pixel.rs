@@ -4,7 +4,7 @@
 //! with 4x4 Bayer ordered dithering. Display with Slint `image-rendering: pixelated`
 //! (or nearest-neighbor upscaling when rendering into a larger target buffer).
 
-use super::hash_u32;
+use crate::render::{fbm2, hash_u32};
 
 const BAYER_4X4: [[u8; 4]; 4] = [
     [0, 8, 2, 10],
@@ -659,16 +659,27 @@ fn draw_space_station(c: &mut PxCanvas, time: f32) {
             let dx = x - ex;
             let d2 = dx * dx + dy2;
             if d2 <= er_sq {
-                let n = hash_u32((((x + drift) / 6) as u32).wrapping_mul(73) ^ ((y / 5) as u32).wrapping_mul(131));
-                let cloud = (n % 10) < 3;
-                let land = (n % 7) < 2;
-                let col = if cloud {
-                    (220, 236, 250)
-                } else if land {
-                    (46, 128, 104)
+                // Longitude spreads out towards the edge, which makes it look round.
+                let depth = (((er_sq - d2) as f32).sqrt() / er as f32).max(0.12);
+                let (u, v) = ((dx as f32 / depth * 0.030) + drift as f32 * 0.030, dy as f32 * 0.075);
+                let dither = BAYER_4X4[(y & 3) as usize][(x & 3) as usize] as f32 / 16.0 - 0.5;
+                let land = fbm2(u, v, 0x17A, 3) + dither * 0.05;
+                let cloud = fbm2(u * 1.5 + 9.0, v * 2.3, 0x17B, 2) + dither * 0.12;
+                let mut col = if cloud > 0.66 {
+                    (214, 232, 248)
+                } else if land > 0.60 {
+                    (118, 134, 84)
+                } else if land > 0.51 {
+                    (46, 128, 92)
+                } else if land > 0.47 {
+                    (52, 140, 196)
                 } else {
-                    (28, 86, 178)
+                    (24, 78, 164)
                 };
+                // Night side on the left.
+                let shade = (dx as f32 / w as f32 + 0.62 + dither * 0.16) * 1.9;
+                let k = if shade > 1.0 { 1.0 } else if shade > 0.62 { 0.72 } else if shade > 0.3 { 0.46 } else { 0.26 };
+                col = ((col.0 as f32 * k) as u8, (col.1 as f32 * k) as u8, (col.2 as f32 * k) as u8);
                 c.set(x, y, col.0, col.1, col.2);
             } else if d2 <= atm_sq {
                 c.set(x, y, 96, 198, 255);

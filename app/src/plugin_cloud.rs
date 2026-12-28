@@ -24,8 +24,9 @@ use crate::updater::{
     resolve_redirect_url, sha256_file, CURRENT_VERSION,
 };
 
+/// Relay 3.0.0 reads `catalog.json`; its plugins use an older interface, so this list is separate.
 pub const DEFAULT_CATALOG_URL: &str =
-    "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/catalog.json";
+    "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/catalog-v2.json";
 
 const MAX_REDIRECTS: usize = 5;
 const MAX_CATALOG_BYTES: usize = 256 * 1024;
@@ -367,42 +368,60 @@ fn select_asset<'a>(entry: &'a CloudPluginEntry, arch_key: &str) -> Result<&'a C
         .ok_or_else(|| format!("Plugin '{}' has no build for {arch_key}", entry.id))
 }
 
-/// Verifies `part_path` SHA-256 against `expected_sha256` (fail closed & removes `.part` on mismatch),
-/// then atomically renames `part_path` -> `final_path`.
-fn verify_and_finalize_dll(
-    part_path: &Path,
-    final_path: &Path,
-    expected_sha256: &str,
-) -> Result<String, String> {
+/// Checks a download against `expected_sha256`; a file that does not match is deleted.
+fn verify_download(path: &Path, expected_sha256: &str) -> Result<String, String> {
     let expected = normalize_sha256(expected_sha256)
         .ok_or_else(|| "Plugin asset is missing a valid 64-char hex SHA-256".to_string())?;
-    let actual = match sha256_file(part_path) {
-        Ok(h) => h,
-        Err(e) => {
-            let _ = fs::remove_file(part_path);
-            return Err(e);
+    let checked = sha256_file(path).and_then(|actual| {
+        if actual == expected {
+            Ok(actual)
+        } else {
+            Err(format!("SHA-256 mismatch (expected {expected}, got {actual})"))
         }
-    };
-    if actual != expected {
-        let _ = fs::remove_file(part_path);
-        return Err(format!(
-            "SHA-256 mismatch (expected {expected}, got {actual})"
-        ));
+    });
+    if checked.is_err() {
+        let _ = fs::remove_file(path);
     }
-    if final_path.exists() {
-        let _ = fs::remove_file(final_path);
-    }
-    fs::rename(part_path, final_path).map_err(|e| {
-        let _ = fs::remove_file(part_path);
-        format!("Could not install plugin DLL: {e}")
-    })?;
-    Ok(actual)
+    checked
 }
 
-pub fn download_and_install_plugin(
-    entry: &CloudPluginEntry,
-    mut progress: impl FnMut(u64, u64),
+fn staged_path(id: &str) -> Result<PathBuf, String> {
+    Ok(plugin_dir(id)?.join(format!("{id}.dll.part")))
+}
+
+/// Puts a downloaded plugin in place. The old version must be unloaded first, because Windows
+/// locks a DLL that is in use. Settings and the on/off choice of the old version are kept.
+pub fn install_staged_plugin(
+    mut meta: InstalledPluginMeta,
+    previous: Option<&InstalledPluginMeta>,
 ) -> Result<InstalledPluginMeta, String> {
+    let staged = staged_path(&meta.id)?;
+    // `rename` replaces the old file in one step, so a failure leaves the old version working.
+    fs::rename(&staged, plugin_dll_path(&meta.id)?).map_err(|e| {
+        let _ = fs::remove_file(&staged);
+        format!("Could not install plugin DLL: {e}")
+    })?;
+    if let Some(old) = previous {
+        meta.settings = old.settings.clone();
+        meta.enabled = old.enabled;
+    }
+    save_installed_meta(&meta)?;
+    Ok(meta)
+}
+
+/// Throws away a download that is no longer wanted.
+pub fn discard_staged_plugin(id: &str) {
+    if let Ok(path) = staged_path(id) {
+        let _ = fs::remove_file(path);
+    }
+    if let Ok(dir) = plugin_dir(id) {
+        // Only succeeds when the folder is empty, so an installed version is safe.
+        let _ = fs::remove_dir(dir);
+    }
+}
+
+/// Downloads and verifies a plugin next to the installed one, ready for [`install_staged_plugin`].
+pub fn download_plugin(entry: &CloudPluginEntry) -> Result<InstalledPluginMeta, String> {
     validate_plugin_id(&entry.id)?;
     if entry.abi_version != RELAY_PLUGIN_ABI_VERSION {
         return Err(format!(
@@ -421,8 +440,7 @@ pub fn download_and_install_plugin(
     let dir = plugin_dir(&entry.id)?;
     fs::create_dir_all(&dir).map_err(|e| format!("Could not create plugin folder: {e}"))?;
     let dll_file = format!("{}.dll", entry.id);
-    let final_path = dir.join(&dll_file);
-    let part_path = dir.join(format!("{dll_file}.part"));
+    let part_path = staged_path(&entry.id)?;
     let _ = fs::remove_file(&part_path);
 
     let (_sess, _conn, req, content_len) =
@@ -430,12 +448,6 @@ pub fn download_and_install_plugin(
     if content_len > MAX_DLL_BYTES {
         return Err("Plugin download exceeded maximum safe size (25 MB)".to_string());
     }
-    let total_hint = if content_len > 0 {
-        content_len
-    } else {
-        asset.size_bytes
-    };
-
     let mut file =
         fs::File::create(&part_path).map_err(|e| format!("Could not create temp plugin file: {e}"))?;
     let mut downloaded: u64 = 0;
@@ -472,7 +484,6 @@ pub fn download_and_install_plugin(
             file.write_all(&buf[..read as usize])
                 .map_err(|e| format!("Could not write plugin file: {e}"))?;
             downloaded = downloaded.saturating_add(read as u64);
-            progress(downloaded, total_hint);
         }
         file.sync_all()
             .map_err(|e| format!("Could not flush plugin file: {e}"))?;
@@ -485,8 +496,8 @@ pub fn download_and_install_plugin(
         return Err(e);
     }
 
-    let verified_sha = verify_and_finalize_dll(&part_path, &final_path, &expected_sha)?;
-    let meta = InstalledPluginMeta {
+    let verified_sha = verify_download(&part_path, &expected_sha)?;
+    Ok(InstalledPluginMeta {
         id: entry.id.clone(),
         name: entry.name.clone(),
         version: entry.version.clone(),
@@ -497,11 +508,9 @@ pub fn download_and_install_plugin(
         sha256: verified_sha,
         size_bytes: downloaded,
         dll_file,
-        enabled: false,
+        enabled: true,
         settings: BTreeMap::new(),
-    };
-    save_installed_meta(&meta)?;
-    Ok(meta)
+    })
 }
 
 pub fn save_installed_meta(meta: &InstalledPluginMeta) -> Result<(), String> {
@@ -625,17 +634,37 @@ mod tests {
         fs::write(&part, b"corrupt-bytes").expect("write part");
 
         let wrong = "0".repeat(64);
-        let err = verify_and_finalize_dll(&part, &final_dll, &wrong);
-        assert!(err.is_err());
+        assert!(verify_download(&part, &wrong).is_err());
         assert!(!part.exists(), ".part file must be deleted on mismatch");
         assert!(!final_dll.exists(), "final DLL must not exist on mismatch");
 
-        // Matching hash succeeds and renames atomically.
+        // An update keeps the settings and the on/off choice of the version it replaces.
+        fs::write(&final_dll, b"old-bytes").expect("write old version");
         fs::write(&part, b"good-bytes").expect("write good part");
         let good_sha = sha256_file(&part).expect("hash");
-        let ok = verify_and_finalize_dll(&part, &final_dll, &good_sha).expect("verify ok");
-        assert_eq!(ok, good_sha);
+        verify_download(&part, &good_sha).expect("verify ok");
+        let meta = |version: &str| InstalledPluginMeta {
+            id: "anti_afk".into(),
+            name: "Anti AFK".into(),
+            version: version.into(),
+            description: String::new(),
+            author: String::new(),
+            abi_version: RELAY_PLUGIN_ABI_VERSION,
+            arch: current_arch_key().into(),
+            sha256: good_sha.clone(),
+            size_bytes: 10,
+            dll_file: "anti_afk.dll".into(),
+            enabled: true,
+            settings: BTreeMap::new(),
+        };
+        let mut old = meta("1.0.0");
+        old.enabled = false;
+        old.settings.insert("speed".into(), "7".into());
+        let new = install_staged_plugin(meta("2.0.0"), Some(&old)).expect("install");
         assert!(!part.exists());
-        assert!(final_dll.exists());
+        assert_eq!(fs::read(&final_dll).unwrap(), b"good-bytes");
+        assert_eq!((new.version.as_str(), new.enabled), ("2.0.0", false));
+        let saved = list_installed_plugins();
+        assert_eq!(saved.iter().find(|m| m.id == "anti_afk").unwrap().settings["speed"], "7");
     }
 }

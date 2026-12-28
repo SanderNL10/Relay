@@ -1,53 +1,47 @@
-﻿use relay_plugin_sdk::{
-    slice_from_static, RelayHostApi, RelayPluginVTable, RelaySlice, RELAY_PLUGIN_ABI_VERSION,
-};
-use std::sync::atomic::{AtomicBool, Ordering};
+//! Multi-Spot: decides which saved spot is clicked next.
 
-static ACTIVE: AtomicBool = AtomicBool::new(false);
-static MANIFEST: &str = r#"{"id":"multi_spot","name":"Multi-Spot","version":"1.0.0","description":"Click multiple saved screen spots in sequence.","author":"Relay","settings":[]}"#;
+use relay_plugin_sdk::{relay_plugin, MultiSpotService};
 
-unsafe extern "C" fn manifest_json() -> RelaySlice {
-    slice_from_static(MANIFEST)
-}
-
-unsafe extern "C" fn init(host: *const RelayHostApi) -> i32 {
-    if host.is_null() {
-        return -1;
+unsafe extern "C" fn plan(orders: *const u32, len: usize, out: *mut usize) {
+    if len == 0 {
+        return;
     }
-    if (*host).abi_version != RELAY_PLUGIN_ABI_VERSION {
-        return -2;
+    let orders = std::slice::from_raw_parts(orders, len);
+    let out = std::slice::from_raw_parts_mut(out, len);
+    for (i, slot) in out.iter_mut().enumerate() {
+        *slot = i;
     }
-    ACTIVE.store(true, Ordering::SeqCst);
-    0
+    // Stable, so spots that share a number keep the order they were placed in.
+    out.sort_by_key(|&i| orders[i]);
 }
 
-unsafe extern "C" fn shutdown() {
-    ACTIVE.store(false, Ordering::SeqCst);
+unsafe extern "C" fn next(len: usize, cursor: *mut usize) -> usize {
+    let at = *cursor % len.max(1);
+    *cursor = (at + 1) % len.max(1);
+    at
 }
 
-unsafe extern "C" fn on_setting_changed(
-    _key_ptr: *const u8,
-    _key_len: usize,
-    _val_ptr: *const u8,
-    _val_len: usize,
-) -> i32 {
-    0
+relay_plugin! {
+    id: "multi_spot",
+    name: "Multi-Spot",
+    description: "Click multiple saved screen spots in sequence.",
+    service: MultiSpotService = MultiSpotService { plan, next },
 }
 
-unsafe extern "C" fn on_action(_key_ptr: *const u8, _key_len: usize) -> i32 {
-    0
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-static VTABLE: RelayPluginVTable = RelayPluginVTable {
-    abi_version: RELAY_PLUGIN_ABI_VERSION,
-    manifest_json,
-    init,
-    shutdown,
-    on_setting_changed,
-    on_action,
-};
+    #[test]
+    fn plans_by_order_and_cycles() {
+        let orders = [3u32, 1, 2, 1];
+        let mut out = [0usize; 4];
+        unsafe { plan(orders.as_ptr(), 4, out.as_mut_ptr()) };
+        assert_eq!(out, [1, 3, 2, 0]);
 
-#[no_mangle]
-pub extern "C" fn relay_plugin_entry() -> *const RelayPluginVTable {
-    &VTABLE
+        let mut cursor = 0;
+        let seq: Vec<usize> = (0..5).map(|_| unsafe { next(4, &mut cursor) }).collect();
+        assert_eq!(seq, [0, 1, 2, 3, 0]);
+        assert_eq!(unsafe { next(0, &mut cursor) }, 0);
+    }
 }

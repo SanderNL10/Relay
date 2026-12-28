@@ -36,15 +36,6 @@ export struct ChangelogItem {
     detail: string,
 }
 
-export struct PluginSettingItem {
-    key: string,
-    label: string,
-    kind: int, // 0 = numeric/text input, 1 = info/summary + action button
-    value: string,
-    placeholder: string,
-    action-label: string,
-}
-
 export struct PluginItem {
     id: string,
     name: string,
@@ -57,23 +48,9 @@ export struct PluginItem {
     enabled: bool,
     installed: bool,
     downloading: bool,
-    settings: [PluginSettingItem],
-}
-
-export struct CloudPluginItem {
-    id: string,
-    name: string,
-    version: string,
-    installed-version: string,
-    desc: string,
-    author: string,
-    size-label: string,
-    installed: bool,
-    enabled: bool,
-    downloading: bool,
     has-update: bool,
-    offline-only: bool,
-    settings: [PluginSettingItem],
+    info-label: string,
+    remove-title: string,
 }
 
 export struct NavTabItem {
@@ -122,6 +99,10 @@ export global Mac {
     in-out property <color> group: #1E1E1E;
     in-out property <color> well: #131313;
     in-out property <color> surface-overlay: #202020;
+
+    /// Blurred, tinted copy of the background, as large as the window. Empty without a background.
+    in-out property <image> glass;
+    in-out property <float> glass-scale: 1.0;
 
     in-out property <color> seam: #FFFFFF0E;
     in-out property <color> group-border: #FFFFFF0E;

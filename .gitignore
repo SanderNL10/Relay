@@ -1,6 +1,7 @@
 # Rust build artifacts & binaries (distributed via GitHub Releases)
 target/
 app/target-arm64/
+plugins/target-*/
 *.exe
 *.dll
 *.lib
@@ -10,6 +11,9 @@ app/target-arm64/
 *.res
 *.log
 *.tmp
+
+# Ready-made plugins that Relay downloads from this repo
+!plugins/dist/*.dll
 
 # IDE / Editor
 .vs/
@@ -21,7 +25,7 @@ app/target-arm64/
 brag-output/
 
 # Local release builds
-dist/
+/dist/
 
 # Local tooling
 .antigravityignore

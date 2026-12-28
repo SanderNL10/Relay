@@ -199,7 +199,7 @@ pub fn format_interval_ms(cps: f64) -> String {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MacroStep {
     pub step_type: u8, // 0=Delay, 1=MouseClick, 2=KeyPress, 3=TextType, 4=MouseScroll, 5=WaitForScreen
@@ -210,6 +210,9 @@ pub struct MacroStep {
     pub button: u8,
     pub x: i32,
     pub y: i32,
+    /// For clicks: the button is held from `(x, y)` to here, then released.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drag_to: Option<(i32, i32)>,
     pub scroll_delta: i32,
     pub vk_code: u32,
     pub modifiers: u32, // bit 0=Ctrl, 1=Shift, 2=Alt
@@ -235,6 +238,7 @@ impl Default for MacroStep {
             button: 0,
             x: 0,
             y: 0,
+            drag_to: None,
             scroll_delta: 0,
             vk_code: 0x41, // 'A'
             modifiers: 0,
@@ -668,7 +672,6 @@ impl Default for ThemeColors {
 pub struct ThemeConfig {
     pub active_id: String,
     pub custom_colors: ThemeColors,
-    pub live_enabled: bool,
     /// 0 = None, 1 = Rain, 2 = Snow, 3 = Thunder, 4 = Sunset
     pub live_effect: u8,
     pub bg_media_path: String,
@@ -689,7 +692,6 @@ impl Default for ThemeConfig {
         Self {
             active_id: "stock".to_string(),
             custom_colors: ThemeColors::default(),
-            live_enabled: false,
             live_effect: 0,
             bg_media_path: String::new(),
             bg_fit_mode: 0,
@@ -768,6 +770,8 @@ pub struct LiveStats {
     pub click_count: u64,
     pub actual_cps: f64,
     pub current_macro_step: i32,
+    /// Step count of a scheduled macro that plays without being open in the editor, else 0.
+    pub unopened_macro_steps: usize,
     pub countdown_sec: u32,
     pub countdown_is_macro: bool,
 }
@@ -966,5 +970,12 @@ mod tests {
         let (cycle, segs) = compute_macro_cycle_ms(&doc);
         assert!(cycle >= 5000);
         assert!(segs.len() <= 81, "expected <= 81 segs, got {}", segs.len());
+    }
+
+    #[test]
+    fn old_theme_config_with_live_enabled_still_loads() {
+        // Configs written before 3.0.1 carry the removed Static/Live switch.
+        let c: ThemeConfig = serde_json::from_str(r#"{"active_id":"aurora","live_enabled":false}"#).unwrap();
+        assert_eq!(c.active_id, "aurora");
     }
 }

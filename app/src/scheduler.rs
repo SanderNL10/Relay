@@ -1,357 +1,189 @@
-//! Scheduler plugin backend supporting countdown and local clock-time triggers.
-//!
-//! Spawns a single sleeping `Condvar` thread only when at least one schedule is enabled.
-//! Stopping or disabling all schedules joins the thread immediately, leaving 0 active plugin threads.
+//! Relay's side of the Scheduler: starts the plugin's timer and runs what a schedule asks for.
 
-use crate::plugins;
-use crate::types::{ScheduleItem, SchedulerConfig};
-use std::sync::{Arc, Condvar, Mutex};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::SYSTEMTIME;
-use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+use crate::engine::{lock_or_recover, Engine};
+use crate::plugin_abi::{ScheduleEntry, SchedulerService};
+use crate::plugin_host::Handle;
+use crate::types::{ScheduleItem, SchedulerConfig, STATE_IDLE};
+use crate::{i18n, storage};
+use std::ffi::c_void;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ScheduleAction {
-    StartMouse(String),
-    StopAll,
-    StartMacro(String),
-    StartTrigger,
-    OneShotFired(u64),
+type OnFire = Box<dyn Fn(u64, bool) + Send + Sync>;
+
+pub struct SchedulerHandle {
+    // Dropped first: that joins the timer thread, which still uses `_on_fire`.
+    timer: Handle<SchedulerService>,
+    _on_fire: Box<OnFire>,
 }
 
-/// Computes seconds from `(now_h, now_m, now_s)` until the next occurrence of `(target_h, target_m):00`.
-/// Wraps cleanly into the next day when the target minute is already reached or has passed.
-pub fn next_clock_delay_secs(now_h: u8, now_m: u8, now_s: u8, target_h: u8, target_m: u8) -> u64 {
-    const DAY_SECS: u64 = 86_400;
-    let now_total =
-        (now_h as u64 % 24) * 3600 + (now_m as u64 % 60) * 60 + (now_s as u64 % 60);
-    let target_total = (target_h as u64 % 24) * 3600 + (target_m as u64 % 60) * 60;
-    if target_total > now_total {
-        target_total - now_total
-    } else {
-        DAY_SECS - now_total + target_total
-    }
-}
-
-/// Returns the current local wall-clock `(hour, minute, second)` via Win32 `GetLocalTime`.
-pub fn current_local_hms() -> (u8, u8, u8) {
-    unsafe {
-        let mut st: SYSTEMTIME = std::mem::zeroed();
-        GetLocalTime(&mut st);
-        (st.wHour as u8, st.wMinute as u8, st.wSecond as u8)
-    }
-}
-
-#[derive(Clone)]
-struct PendingSchedule {
-    item: ScheduleItem,
-    next_fire: Instant,
-}
-
-fn action_from_item(item: &ScheduleItem) -> Option<ScheduleAction> {
-    match item.action {
-        0 => Some(ScheduleAction::StartMouse(item.slot_name.clone())),
-        1 => Some(ScheduleAction::StopAll),
-        2 => Some(ScheduleAction::StartMacro(item.slot_name.clone())),
-        3 => Some(ScheduleAction::StartTrigger),
-        _ => None,
-    }
-}
-
-fn compute_initial_fire(item: &ScheduleItem, now: Instant) -> Instant {
-    if item.kind == 1 {
-        let (h, m, s) = current_local_hms();
-        let delay = next_clock_delay_secs(h, m, s, item.clock_hour, item.clock_min);
-        now + Duration::from_secs(delay)
-    } else {
-        now + Duration::from_secs(item.countdown_sec.max(1) as u64)
-    }
-}
-
-fn build_pending(cfg: &SchedulerConfig, now: Instant) -> Vec<PendingSchedule> {
+fn entries(cfg: &SchedulerConfig) -> Vec<ScheduleEntry> {
     cfg.items
         .iter()
         .filter(|item| item.enabled)
-        .map(|item| PendingSchedule {
-            item: item.clone(),
-            next_fire: compute_initial_fire(item, now),
+        .map(|item| ScheduleEntry {
+            id: item.id,
+            kind: item.kind,
+            countdown_sec: item.countdown_sec,
+            clock_hour: item.clock_hour,
+            clock_min: item.clock_min,
+            repeat: item.repeat,
+            repeat_interval_sec: item.repeat_interval_sec,
         })
         .collect()
 }
 
-struct SharedState {
-    inner: Mutex<InnerState>,
-    cvar: Condvar,
-}
-
-struct InnerState {
-    stopped: bool,
-    pending: Vec<PendingSchedule>,
-}
-
-struct PluginThreadGuard;
-
-impl PluginThreadGuard {
-    fn enter() -> Self {
-        plugins::register_plugin_thread();
-        Self
-    }
-}
-
-impl Drop for PluginThreadGuard {
-    fn drop(&mut self) {
-        plugins::unregister_plugin_thread();
-    }
-}
-
-type FireCallback = Arc<Mutex<Box<dyn Fn(ScheduleAction) + Send + 'static>>>;
-
-pub struct SchedulerHandle {
-    state: Arc<SharedState>,
-    on_fire: FireCallback,
-    thread: Option<JoinHandle<()>>,
-}
-
 impl SchedulerHandle {
-    pub fn start(cfg: &SchedulerConfig, on_fire: impl Fn(ScheduleAction) + Send + 'static) -> Self {
-        let pending = build_pending(cfg, Instant::now());
-        let has_enabled = !pending.is_empty();
-        let state = Arc::new(SharedState {
-            inner: Mutex::new(InnerState {
-                stopped: !has_enabled,
-                pending,
-            }),
-            cvar: Condvar::new(),
-        });
-        let cb: FireCallback = Arc::new(Mutex::new(Box::new(on_fire)));
-
-        let mut handle = Self {
-            state,
-            on_fire: cb,
-            thread: None,
-        };
-        if has_enabled {
-            handle.spawn_worker();
+    /// `on_fire` gets the schedule id, and whether it will not fire again.
+    pub fn start(cfg: &SchedulerConfig, on_fire: impl Fn(u64, bool) + Send + Sync + 'static) -> Option<Self> {
+        unsafe extern "C" fn fired(ctx: *mut c_void, id: u64, finished: bool) {
+            (*(ctx as *const OnFire))(id, finished);
         }
-        handle
+        // Boxed twice so the plugin gets a thin pointer that stays put.
+        let on_fire: Box<OnFire> = Box::new(Box::new(on_fire));
+        let ctx = &*on_fire as *const OnFire as *mut c_void;
+        let list = entries(cfg);
+        let timer = Handle::new(
+            |s: &SchedulerService| unsafe { (s.start)(list.as_ptr(), list.len(), ctx, fired) },
+            |s, p| unsafe { (s.stop)(p) },
+        )?;
+        Some(Self { timer, _on_fire: on_fire })
     }
 
-    fn spawn_worker(&mut self) {
-        let state = Arc::clone(&self.state);
-        let on_fire = Arc::clone(&self.on_fire);
-        let handle = std::thread::Builder::new()
-            .name("relay-scheduler".to_string())
-            .spawn(move || {
-                let _guard = PluginThreadGuard::enter();
-                loop {
-                    let mut actions_to_fire: Vec<ScheduleAction> = Vec::new();
-                    {
-                        let mut guard = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-                        if guard.stopped || guard.pending.is_empty() {
-                            break;
-                        }
-
-                        let now = Instant::now();
-                        let mut next_due: Option<Instant> = None;
-                        let mut i = 0;
-                        while i < guard.pending.len() {
-                            if guard.pending[i].next_fire <= now {
-                                if let Some(act) = action_from_item(&guard.pending[i].item) {
-                                    actions_to_fire.push(act);
-                                }
-                                if guard.pending[i].item.repeat {
-                                    if guard.pending[i].item.kind == 1 {
-                                        let (h, m, s) = current_local_hms();
-                                        let delay = next_clock_delay_secs(
-                                            h,
-                                            m,
-                                            s,
-                                            guard.pending[i].item.clock_hour,
-                                            guard.pending[i].item.clock_min,
-                                        );
-                                        guard.pending[i].next_fire =
-                                            now + Duration::from_secs(delay);
-                                    } else {
-                                        let interval =
-                                            if guard.pending[i].item.repeat_interval_sec > 0 {
-                                                guard.pending[i].item.repeat_interval_sec
-                                            } else {
-                                                guard.pending[i].item.countdown_sec.max(1)
-                                            };
-                                        guard.pending[i].next_fire =
-                                            now + Duration::from_secs(interval as u64);
-                                    }
-                                    let due = guard.pending[i].next_fire;
-                                    next_due = Some(match next_due {
-                                        Some(cur) => cur.min(due),
-                                        None => due,
-                                    });
-                                    i += 1;
-                                } else {
-                                    let fired_id = guard.pending[i].item.id;
-                                    actions_to_fire.push(ScheduleAction::OneShotFired(fired_id));
-                                    guard.pending.remove(i);
-                                }
-                            } else {
-                                let due = guard.pending[i].next_fire;
-                                next_due = Some(match next_due {
-                                    Some(cur) => cur.min(due),
-                                    None => due,
-                                });
-                                i += 1;
-                            }
-                        }
-
-                        if actions_to_fire.is_empty() {
-                            let Some(due) = next_due else {
-                                break;
-                            };
-                            let wait = due
-                                .saturating_duration_since(Instant::now())
-                                .min(Duration::from_secs(60));
-                            let (after, _) = state
-                                .cvar
-                                .wait_timeout(guard, wait)
-                                .unwrap_or_else(|e| e.into_inner());
-                            if after.stopped || after.pending.is_empty() {
-                                break;
-                            }
-                        }
-                    }
-
-                    if !actions_to_fire.is_empty() {
-                        if let Ok(cb) = on_fire.lock() {
-                            for act in actions_to_fire {
-                                cb(act);
-                            }
-                        }
-                    }
-                }
-            })
-            .ok();
-        self.thread = handle;
-    }
-
-    pub fn update(&mut self, cfg: &SchedulerConfig) {
-        let now = Instant::now();
-        if !cfg.items.iter().any(|item| item.enabled) {
-            self.stop();
-            return;
-        }
-
-        let needs_spawn = {
-            let mut guard = self.state.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let old_pending = std::mem::take(&mut guard.pending);
-            guard.pending = cfg
-                .items
-                .iter()
-                .filter(|item| item.enabled)
-                .map(|item| {
-                    let preserved = old_pending.iter().find(|p| {
-                        p.item.id == item.id
-                            && p.item.kind == item.kind
-                            && p.item.countdown_sec == item.countdown_sec
-                            && p.item.clock_hour == item.clock_hour
-                            && p.item.clock_min == item.clock_min
-                            && p.item.action == item.action
-                            && p.item.repeat == item.repeat
-                    });
-                    PendingSchedule {
-                        item: item.clone(),
-                        next_fire: preserved
-                            .map(|p| p.next_fire)
-                            .unwrap_or_else(|| compute_initial_fire(item, now)),
-                    }
-                })
-                .collect();
-            let running = self
-                .thread
-                .as_ref()
-                .map(|h| !h.is_finished())
-                .unwrap_or(false);
-            if running && !guard.stopped {
-                self.state.cvar.notify_all();
-                false
-            } else {
-                guard.stopped = false;
-                true
-            }
-        };
-
-        if needs_spawn {
-            if let Some(old) = self.thread.take() {
-                let _ = old.join();
-            }
-            self.spawn_worker();
-        }
-    }
-
-    pub fn stop(&mut self) {
-        {
-            let mut guard = self.state.inner.lock().unwrap_or_else(|e| e.into_inner());
-            guard.stopped = true;
-            guard.pending.clear();
-            self.state.cvar.notify_all();
-        }
-        if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
-        }
+    pub fn update(&self, cfg: &SchedulerConfig) {
+        let list = entries(cfg);
+        self.timer.call(|s, p| unsafe { (s.update)(p, list.as_ptr(), list.len()) });
     }
 }
 
-impl Drop for SchedulerHandle {
-    fn drop(&mut self) {
-        self.stop();
+/// Runs the schedule with this id. Never touches the macro or Mouse setup open in the editor.
+pub fn fire(eng: &Arc<Engine>, id: u64, finished: bool) {
+    let (item, snapshot) = {
+        let mut cfg = lock_or_recover(&eng.config);
+        let Some(item) = cfg.scheduler.items.iter_mut().find(|i| i.id == id && i.enabled) else {
+            return;
+        };
+        let fired = item.clone();
+        if finished {
+            item.enabled = false;
+        }
+        (fired, finished.then(|| cfg.clone()))
+    };
+    if let Some(cfg) = snapshot {
+        storage::save_config(&cfg);
     }
+    if let Err(problem) = run(eng, &item) {
+        eng.notify(problem);
+    }
+    eng.dirty_ui.store(true, Ordering::Relaxed);
+}
+
+fn run(eng: &Arc<Engine>, item: &ScheduleItem) -> Result<(), String> {
+    if item.action == 1 {
+        eng.stop_all();
+        return Ok(());
+    }
+    if eng.state.load(Ordering::SeqCst) != STATE_IDLE {
+        return Err(i18n::tf("scheduler_skipped_busy", &[&item.label]));
+    }
+    let missing = || i18n::tf("scheduler_skipped_missing", &[&item.slot_name]);
+    let named = !item.slot_name.is_empty();
+    match item.action {
+        0 if named => {
+            let slot = storage::load_mouse_slot(&item.slot_name).ok_or_else(missing)?;
+            eng.start_clicker_with(slot.config);
+        }
+        0 => eng.toggle_clicker(),
+        2 if named => {
+            let doc = storage::load_named_macro(&item.slot_name).ok_or_else(missing)?;
+            if !eng.play_saved_macro(doc) {
+                return Err(i18n::tf("scheduler_skipped_empty", &[&item.slot_name]));
+            }
+        }
+        2 => {
+            if !eng.toggle_macro_play_with_delay(0) {
+                return Err(i18n::t("scheduler_skipped_no_steps").to_string());
+            }
+        }
+        _ => {
+            eng.toggle_color_watch();
+            if eng.state.load(Ordering::SeqCst) == STATE_IDLE {
+                return Err(i18n::t("scheduler_skipped_trigger").to_string());
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugin_host::DevPlugins;
+    use crate::types::{AppConfig, MacroDoc, MacroStep};
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
 
-    #[test]
-    fn next_clock_delay_secs_cases() {
-        // Same minute next day (exact second and later in same minute).
-        assert_eq!(next_clock_delay_secs(9, 0, 0, 9, 0), 86_400);
-        assert_eq!(next_clock_delay_secs(9, 0, 30, 9, 0), 86_370);
-
-        // Later today.
-        assert_eq!(next_clock_delay_secs(9, 0, 0, 10, 30), 5_400);
-        assert_eq!(next_clock_delay_secs(9, 0, 15, 9, 1), 45);
-
-        // Midnight rollover.
-        assert_eq!(next_clock_delay_secs(23, 59, 0, 0, 1), 120);
-        assert_eq!(next_clock_delay_secs(23, 59, 59, 0, 0), 1);
+    fn engine_with(item: ScheduleItem) -> Arc<Engine> {
+        let mut cfg = AppConfig::default();
+        cfg.scheduler.items.push(item);
+        let mut doc = MacroDoc { name: "open in editor".into(), ..Default::default() };
+        doc.steps.push(MacroStep { step_type: 0, delay_ms: 5, ..Default::default() });
+        Engine::new(cfg, doc)
     }
 
     #[test]
-    fn scheduler_handle_stops_cleanly_with_zero_threads() {
-        let before = plugins::active_plugin_thread_count();
+    fn plugin_fires_enabled_schedules_only() {
+        let _dev = DevPlugins::all();
+        let mut cfg = SchedulerConfig::default();
+        cfg.items.push(ScheduleItem { id: 4, enabled: true, countdown_sec: 1, ..Default::default() });
+        cfg.items.push(ScheduleItem { id: 5, enabled: false, countdown_sec: 1, ..Default::default() });
+        let (tx, rx) = channel();
+        let tx = std::sync::Mutex::new(tx);
+        let timer = SchedulerHandle::start(&cfg, move |id, finished| {
+            let _ = tx.lock().unwrap().send((id, finished));
+        })
+        .unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok((4, true)));
+        assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
+        drop(timer);
+        assert!(rx.recv().is_err(), "stopping must release the callback");
+    }
 
-        // Disabled config spawns 0 threads.
-        let empty_cfg = SchedulerConfig::default();
-        let mut handle = SchedulerHandle::start(&empty_cfg, |_| {});
-        assert_eq!(plugins::active_plugin_thread_count(), before);
-
-        // Enabling a long countdown spawns 1 thread, then stop joins cleanly.
-        let mut active_cfg = SchedulerConfig::default();
-        active_cfg.items.push(ScheduleItem {
+    #[test]
+    fn missing_macro_is_skipped_with_a_notice() {
+        let _data = storage::TestDataDirGuard::new("scheduler_missing");
+        let eng = engine_with(ScheduleItem {
             id: 1,
-            label: "Test".to_string(),
             enabled: true,
-            kind: 0,
-            countdown_sec: 3600,
-            clock_hour: 9,
-            clock_min: 0,
-            repeat: false,
-            repeat_interval_sec: 0,
-            action: 1,
-            slot_name: String::new(),
+            action: 2,
+            slot_name: "deleted macro".into(),
+            ..Default::default()
         });
+        fire(&eng, 1, true);
+        assert_eq!(eng.state.load(Ordering::SeqCst), STATE_IDLE, "nothing else may run instead");
+        assert!(eng.take_notice().unwrap().contains("deleted macro"));
+        assert!(!lock_or_recover(&eng.config).scheduler.items[0].enabled);
+        eng.shutdown();
+    }
 
-        handle.update(&active_cfg);
-        handle.stop();
-        assert_eq!(plugins::active_plugin_thread_count(), before);
+    #[test]
+    fn scheduled_macro_leaves_the_open_macro_alone() {
+        let _data = storage::TestDataDirGuard::new("scheduler_macro");
+        let mut saved = MacroDoc { name: "nightly".into(), ..Default::default() };
+        saved.steps.push(MacroStep { step_type: 0, delay_ms: 5, ..Default::default() });
+        storage::try_save_named_macro("nightly", &saved).unwrap();
+        let eng = engine_with(ScheduleItem {
+            id: 1,
+            enabled: true,
+            action: 2,
+            slot_name: "nightly".into(),
+            repeat: true,
+            ..Default::default()
+        });
+        fire(&eng, 1, false);
+        assert!(eng.take_notice().is_none());
+        assert_eq!(lock_or_recover(&eng.macro_doc).name, "open in editor");
+        assert!(lock_or_recover(&eng.config).scheduler.items[0].enabled);
+        eng.shutdown();
     }
 }

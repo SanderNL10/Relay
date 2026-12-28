@@ -1,16 +1,14 @@
 import { ScrollView } from "std-widgets.slint";
 import {
     StepRow, MultiPointItem, SavedMacroItem, WindowItem, TimelineSegItem, ChangelogItem,
-    PluginSettingItem, PluginItem, CloudPluginItem, NavTabItem, RelayImportFileItem, ScheduleRowItem,
+    PluginItem, NavTabItem, RelayImportFileItem, ScheduleRowItem,
     ThemeCardItem, Mac, Fx
 } from "theme.slint";
 import { LanguageItem, Tr } from "i18n.slint";
 import {
-    SectionLabel, ChangelogRow, KbdCap, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented
-} from "widgets.slint";
+    SectionLabel, ChangelogRow, GlassFill, KbdCap, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented, Press } from "widgets.slint";
 import { SubTabPane, SidebarItem, FloatingBarEditor } from "nav.slint";
 import { IconCloseTitle, IconMinimize } from "icons.slint";
-import { FloatingBarWindow } from "floating_bar.slint";
 import { SpotGearWindow } from "spot_gear.slint";
 import { ClickerTab } from "clicker_tab.slint";
 import { MacroTab } from "macro_tab.slint";
@@ -24,8 +22,8 @@ import { RelayImportModal } from "relay_import_modal.slint";
 import { ResetDataModal } from "reset_modal.slint";
 export {
     StepRow, MultiPointItem, SavedMacroItem, WindowItem, TimelineSegItem, ChangelogItem,
-    PluginSettingItem, PluginItem, CloudPluginItem, NavTabItem, RelayImportFileItem, ScheduleRowItem,
-    ThemeCardItem, LanguageItem, Tr, Fx, Mac, FloatingBarWindow, SpotGearWindow
+    PluginItem, NavTabItem, RelayImportFileItem, ScheduleRowItem,
+    ThemeCardItem, LanguageItem, Tr, Fx, Mac, SpotGearWindow
 }
 
 export component MainWindow inherits Window {
@@ -48,13 +46,10 @@ export component MainWindow inherits Window {
     in-out property <bool> plugin-themes-on: false;
     in-out property <bool> plugin-scheduler-on: false;
     in-out property <image> bg-image;
-    in-out property <bool> bg-is-pixel: false;
-    in-out property <float> bg-dim-opacity: 0.0;
     in-out property <bool> welcome-open: false;
     in-out property <int> welcome-step: 0;
     in-out property <int> welcome-theme: 0;
     in-out property <image> welcome-bg-preview;
-    in-out property <bool> welcome-live-mode: false;
     in-out property <float> welcome-anim-t: 0.0;
     in-out property <float> demo-anim-t: 0.0;
     in-out property <bool> plugins-detail-open: false;
@@ -213,17 +208,15 @@ export component MainWindow inherits Window {
     in-out property <string> plugins-status-text: "0 active";
     in-out property <string> plugin-search-text: "";
     in-out property <[PluginItem]> plugins: [];
-    in-out property <[CloudPluginItem]> cloud-plugins: [];
-    in-out property <string> cloud-status-text: "Not checked";
-    in-out property <bool> cloud-loading: false;
-    in-out property <bool> cloud-offline: false;
+    in-out property <[bool]> plugins-installing: [];
+    in-out property <bool> plugins-offline: false;
+    in-out property <bool> plugins-checking: false;
     in-out property <string> remove-plugin-id: "";
-    in-out property <string> remove-plugin-name: "";
+    in-out property <string> remove-plugin-title: "";
 
     // Themes Properties (full-window backgrounds)
     in-out property <int> theme-selected-preset: 0;
     in-out property <int> theme-category: 0;
-    in-out property <bool> theme-live-mode: false;
     in-out property <string> theme-bg-path: "";
     in-out property <bool> theme-bg-auto-fit: true;
     in-out property <float> theme-bg-zoom: 100.0;
@@ -250,7 +243,6 @@ export component MainWindow inherits Window {
     callback relay-confirm-import(bool);
     callback relay-cancel-import();
     callback welcome-select-theme(int);
-    callback welcome-set-live(bool);
     callback welcome-preload-themes();
     callback welcome-skip();
     callback welcome-finish();
@@ -259,7 +251,6 @@ export component MainWindow inherits Window {
     callback set-plugin-filter(int);
     callback theme-export-json();
     callback theme-import-json();
-    callback theme-set-live(bool);
     callback theme-pick-bg();
     callback theme-set-autofit(bool);
     callback theme-set-zoom(float);
@@ -310,10 +301,13 @@ export component MainWindow inherits Window {
     callback add-macro-wait();
     callback add-macro-text();
     callback clear-macro();
+    callback undo-macro();
+    in-out property <bool> macro-can-undo: false;
     callback toggle-step-enabled(int);
     callback select-step(int);
     callback move-step-up(int);
     callback move-step-down(int);
+    callback move-step(int, int);
     callback delete-step(int);
     callback duplicate-selected-step();
     callback set-step-hold-preset(int);
@@ -400,14 +394,10 @@ export component MainWindow inherits Window {
     // Plugins Callbacks
     callback search-plugins(string);
     callback toggle-plugin(string);
-    callback plugin-setting-action(string, string);
-    callback refresh-cloud-plugins();
-    callback install-cloud-plugin(string);
-    callback toggle-cloud-plugin(string);
-    callback uninstall-cloud-plugin(string);
+    callback refresh-plugin-catalog();
+    callback install-plugin(string);
+    callback open-plugin-page(string);
     callback remove-plugin-confirm(string, bool);
-    callback cloud-plugin-setting-changed(string, string, string);
-    callback cloud-plugin-action(string, string);
 
     // Frameless True-Dark Shell: Custom Topbar + Split-View Workspace
     Rectangle {
@@ -429,18 +419,19 @@ export component MainWindow inherits Window {
             height: parent.height;
             source: root.bg-image;
             image-fit: cover;
-            image-rendering: root.bg-is-pixel ? pixelated : smooth;
         }
 
-        // Live dimming scrim for readability behind frosted glass surfaces
-        Rectangle {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
-            height: parent.height;
-            visible: root.bg-dim-opacity > 0.0;
-            background: root.bg-dim-opacity > 0.0 ? #000000 : transparent;
-            opacity: root.bg-dim-opacity;
+        // Takes keyboard focus after a click in the step list, so Ctrl+Z works there.
+        macro-keys := FocusScope {
+            width: 0px;
+            height: 0px;
+            key-pressed(ev) => {
+                if ev.modifiers.control && ev.text == "z" && root.active-tab == 1 {
+                    root.undo-macro();
+                    return accept;
+                }
+                return reject;
+            }
         }
 
         VerticalLayout {
@@ -448,6 +439,7 @@ export component MainWindow inherits Window {
             Rectangle {
                 height: 40px;
                 background: Mac.sidebar;
+                GlassFill { }
 
                 TouchArea {
                     property <length> press-x;
@@ -496,7 +488,7 @@ export component MainWindow inherits Window {
                             height: 40px;
                             background: min-ta.pressed ? #FFFFFF18 : min-ta.has-hover ? #FFFFFF10 : transparent;
                             animate background { duration: Fx.on ? 100ms : 0ms; }
-                            min-ta := TouchArea {
+                            min-ta := Press { label: Tr.a11y-minimize;
                                 mouse-cursor: pointer;
                                 clicked => { root.window-minimize(); }
                             }
@@ -511,7 +503,7 @@ export component MainWindow inherits Window {
                             height: 40px;
                             background: close-ta.pressed ? Mac.red-bot : close-ta.has-hover ? Mac.red : transparent;
                             animate background { duration: Fx.on ? 100ms : 0ms; }
-                            close-ta := TouchArea {
+                            close-ta := Press { label: Tr.common-close;
                                 mouse-cursor: pointer;
                                 clicked => { root.window-close(); }
                             }
@@ -540,6 +532,7 @@ export component MainWindow inherits Window {
         Rectangle {
             width: 196px;
             background: Mac.sidebar;
+            GlassFill { }
 
             // Gliding rounded active tab surface pill behind rows (elastic spring)
             Rectangle {
@@ -754,15 +747,18 @@ export component MainWindow inherits Window {
                 export-current-macro() => { root.export-current-macro(); }
                 export-saved-macro(a0) => { root.export-saved-macro(a0); }
                 import-macro() => { root.import-macro(); }
-                clear-macro() => { root.clear-macro(); }
+                clear-macro() => { macro-keys.focus(); root.clear-macro(); }
+                undo-macro() => { macro-keys.focus(); root.undo-macro(); }
+                macro-can-undo: root.macro-can-undo;
                 close-inspector() => { root.close-inspector(); }
                 cycle-step-btn() => { root.cycle-step-btn(); }
                 delete-saved-macro(a0) => { root.delete-saved-macro(a0); }
-                delete-step(a0) => { root.delete-step(a0); }
-                duplicate-selected-step() => { root.duplicate-selected-step(); }
+                delete-step(a0) => { macro-keys.focus(); root.delete-step(a0); }
+                duplicate-selected-step() => { macro-keys.focus(); root.duplicate-selected-step(); }
                 load-macro(a0) => { root.load-macro(a0); }
-                move-step-down(a0) => { root.move-step-down(a0); }
-                move-step-up(a0) => { root.move-step-up(a0); }
+                move-step(a0, a1) => { macro-keys.focus(); root.move-step(a0, a1); }
+                move-step-down(a0) => { macro-keys.focus(); root.move-step-down(a0); }
+                move-step-up(a0) => { macro-keys.focus(); root.move-step-up(a0); }
                 normalize-inputs() => { root.normalize-inputs(); }
                 pick-macro-click() => { root.pick-macro-click(); }
                 pick-step-click() => { root.pick-step-click(); }
@@ -770,7 +766,7 @@ export component MainWindow inherits Window {
                 rename-step(a0) => { root.rename-step(a0); }
                 save-macro(a0) => { root.save-macro(a0); }
                 save-macro-as-new(a0) => { root.save-macro-as-new(a0); }
-                select-step(a0) => { root.select-step(a0); }
+                select-step(a0) => { macro-keys.focus(); root.select-step(a0); }
                 set-macro-gap-preset(a0) => { root.set-macro-gap-preset(a0); }
                 set-macro-rep-mode(a0) => { root.set-macro-rep-mode(a0); }
                 set-macro-timing(a0, a1, a2, a3, a4, a5, a6) => { root.set-macro-timing(a0, a1, a2, a3, a4, a5, a6); }
@@ -780,7 +776,7 @@ export component MainWindow inherits Window {
                 toggle-macro-humanize() => { root.toggle-macro-humanize(); }
                 toggle-macro-play() => { root.toggle-macro-play(); }
                 toggle-macro-record() => { root.toggle-macro-record(); }
-                toggle-step-enabled(a0) => { root.toggle-step-enabled(a0); }
+                toggle-step-enabled(a0) => { macro-keys.focus(); root.toggle-step-enabled(a0); }
                 update-saved-macro() => { root.update-saved-macro(); }
                 tab-changed() => { root.tab-changed(); }
             }
@@ -826,7 +822,6 @@ export component MainWindow inherits Window {
                 width: parent.width;
                 height: parent.height;
                 selected-preset: root.theme-selected-preset;
-                live-mode: root.theme-live-mode;
                 bg-path: root.theme-bg-path;
                 bg-auto-fit: root.theme-bg-auto-fit;
                 bg-zoom <=> root.theme-bg-zoom;
@@ -840,7 +835,6 @@ export component MainWindow inherits Window {
                 select-category(c) => { root.select-theme-category(c); }
                 export-theme-json() => { root.theme-export-json(); }
                 import-theme-json() => { root.theme-import-json(); }
-                set-live-mode(on) => { root.theme-set-live(on); }
                 pick-background() => { root.theme-pick-bg(); }
                 set-bg-auto-fit(af) => { root.theme-set-autofit(af); }
                 set-bg-zoom(z) => { root.theme-set-zoom(z); }
@@ -877,21 +871,15 @@ export component MainWindow inherits Window {
                     root.active-tab = tid;
                     root.tab-changed();
                 }
-                plugin-setting-action(pid, key) => { root.plugin-setting-action(pid, key); }
-                cloud-plugins: root.cloud-plugins;
-                cloud-status-text: root.cloud-status-text;
-                cloud-loading: root.cloud-loading;
-                cloud-offline: root.cloud-offline;
-                refresh-cloud-plugins => { root.refresh-cloud-plugins(); }
-                install-cloud-plugin(id) => { root.install-cloud-plugin(id); }
-                toggle-cloud-plugin(id) => { root.toggle-cloud-plugin(id); }
-                uninstall-cloud-plugin(id) => { root.uninstall-cloud-plugin(id); }
-                request-remove-plugin(id, name) => {
+                offline: root.plugins-offline;
+                checking: root.plugins-checking;
+                refresh-catalog => { root.refresh-plugin-catalog(); }
+                install-plugin(id) => { root.install-plugin(id); }
+                open-page(id) => { root.open-plugin-page(id); }
+                request-remove-plugin(id, title) => {
                     root.remove-plugin-id = id;
-                    root.remove-plugin-name = name;
+                    root.remove-plugin-title = title;
                 }
-                cloud-plugin-setting-changed(pid, k, v) => { root.cloud-plugin-setting-changed(pid, k, v); }
-                cloud-plugin-action(pid, k) => { root.cloud-plugin-action(pid, k); }
             }
 
             if root.active-tab == 3 : SettingsTab {
@@ -1016,7 +1004,7 @@ export component MainWindow inherits Window {
             height: min((root.color-macro-options.length + 2) * 31px + 18px, max(96px, parent.height - (root.color-macro-anchor-y + root.color-macro-anchor-h + 4px) - 16px));
             opacity: root.color-macro-dd-vis ? 1.0 : 0.0;
             border-radius: 8px;
-            background: #222222;
+            background: Mac.surface-overlay;
             border-width: 1px;
             border-color: #FFFFFF24;
             drop-shadow-blur: 18px;
@@ -1036,7 +1024,7 @@ export component MainWindow inherits Window {
                         height: 28px;
                         border-radius: 6px;
                         background: root.color-macro-is-current ? Mac.chip-active-bg : (cmcur-ta.has-hover ? #FFFFFF10 : transparent);
-                        cmcur-ta := TouchArea {
+                        cmcur-ta := Press { label: Tr.trigger-current-macro; checkable: true; checked: root.color-macro-is-current;
                             mouse-cursor: pointer;
                             clicked => {
                                 root.color-macro-menu-open = false;
@@ -1061,7 +1049,7 @@ export component MainWindow inherits Window {
                         height: 28px;
                         border-radius: 6px;
                         background: m.active ? Mac.chip-active-bg : (cmopt-ta.has-hover ? #FFFFFF10 : transparent);
-                        cmopt-ta := TouchArea {
+                        cmopt-ta := Press { label: m.title; checkable: true; checked: m.active;
                             mouse-cursor: pointer;
                             clicked => {
                                 root.color-macro-menu-open = false;
@@ -1088,7 +1076,7 @@ export component MainWindow inherits Window {
                         height: 28px;
                         border-radius: 6px;
                         background: cmfile-ta.has-hover ? #FFFFFF10 : transparent;
-                        cmfile-ta := TouchArea {
+                        cmfile-ta := Press { label: Tr.trigger-browse-json;
                             mouse-cursor: pointer;
                             clicked => {
                                 root.color-macro-menu-open = false;
@@ -1146,7 +1134,7 @@ export component MainWindow inherits Window {
             height: 430px;
             opacity: parent.mounted ? 1.0 : 0.0;
             border-radius: 12px;
-            background: #202020;
+            background: Mac.surface-overlay;
             border-width: 1px;
             border-color: #FFFFFF26;
             drop-shadow-blur: 24px;
@@ -1186,7 +1174,7 @@ export component MainWindow inherits Window {
                         border-width: 1px;
                         border-color: wn-close-ta.has-hover ? #FFFFFF18 : transparent;
                         animate background, border-color { duration: Fx.on ? 140ms : 0ms; }
-                        wn-close-ta := TouchArea {
+                        wn-close-ta := Press { label: Tr.common-close;
                             mouse-cursor: pointer;
                             clicked => { root.close-whats-new(); }
                         }
@@ -1259,6 +1247,17 @@ export component MainWindow inherits Window {
         height: parent.height - 40px;
         background: #00000099;
 
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(ev) => {
+                if ev.text == Key.Escape {
+                    root.remove-plugin-id = "";
+                    return accept;
+                }
+                return reject;
+            }
+        }
+
         TouchArea { }
 
         Rectangle {
@@ -1279,14 +1278,14 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     spacing: 6px;
                     Text {
-                        text: "Remove " + root.remove-plugin-name + "?";
+                        text: root.remove-plugin-title;
                         font-family: Tr.font-family;
                         font-size: 16px;
                         font-weight: 600;
                         color: Mac.label;
                     }
                     Text {
-                        text: "Keep its saved settings and data for later, or delete everything for this plugin.";
+                        text: Tr.plugins-remove-body;
                         font-size: Tr.fs-12;
                         color: Mac.label-sec;
                         wrap: word-wrap;
@@ -1301,31 +1300,28 @@ export component MainWindow inherits Window {
                         height: 30px;
                         ghost: true;
                         compact: true;
-                        text: "Cancel";
+                        text: Tr.common-cancel;
                         clicked => {
                             root.remove-plugin-id = "";
-                            root.remove-plugin-name = "";
                         }
                     }
                     MacBtn {
                         height: 30px;
                         compact: true;
-                        text: "Keep data";
+                        text: Tr.plugins-keep-data;
                         clicked => {
                             root.remove-plugin-confirm(root.remove-plugin-id, false);
                             root.remove-plugin-id = "";
-                            root.remove-plugin-name = "";
                         }
                     }
                     MacBtn {
                         height: 30px;
                         danger: true;
                         compact: true;
-                        text: "Delete data";
+                        text: Tr.plugins-delete-data;
                         clicked => {
                             root.remove-plugin-confirm(root.remove-plugin-id, true);
                             root.remove-plugin-id = "";
-                            root.remove-plugin-name = "";
                         }
                     }
                 }
@@ -1357,9 +1353,9 @@ export component MainWindow inherits Window {
         hotkey-clicker-text: root.hotkey-clicker-text;
         hotkey-macro-rec-text: root.hotkey-macro-rec-text;
         hotkey-macro-play-text: root.hotkey-macro-play-text;
-        live-mode <=> root.welcome-live-mode;
         anim-t: root.welcome-anim-t;
         enabled-plugins-count: root.plugins-enabled-count;
+        installing: root.plugins-installing;
         opt-trigger: root.plugin-screen-trigger-on;
         opt-hud: root.plugin-floating-bar-on;
         opt-multi: root.plugin-multi-spot-on;
@@ -1368,12 +1364,10 @@ export component MainWindow inherits Window {
         opt-scheduler: root.plugin-scheduler-on;
         detected-lang: root.welcome-lang;
         detected-lang-flag: root.welcome-lang-flag;
-        bg-dim-opacity: root.bg-dim-opacity;
         filtered-languages: root.filtered-languages;
         lang-menu-open <=> root.lang-menu-open;
         lang-search-text <=> root.lang-search-text;
         select-theme(i) => { root.welcome-select-theme(i); }
-        set-live-mode(b) => { root.welcome-set-live(b); }
         preload-themes() => { root.welcome-preload-themes(); }
         open-lang-picker() => { root.open-language-picker(); }
         search-languages(q) => { root.search-languages(q); }

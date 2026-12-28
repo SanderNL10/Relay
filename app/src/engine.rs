@@ -1,15 +1,16 @@
 use crate::clicker_engine::{ClickerRuntime, ClickerSettings, StopEvent};
 use crate::types::{
-    AppConfig, HotkeyBind, LiveStats, MacroDoc, MacroStep, STATE_BURST, STATE_CLICKING,
+    AppConfig, ClickerConfig, HotkeyBind, LiveStats, MacroDoc, MacroStep, STATE_BURST, STATE_CLICKING,
     STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING, STATE_WATCHING,
 };
 use crate::win32_input::{
     current_modifiers, get_cursor_pos, in_failsafe_corner, is_point_in_own_window, is_vk_down,
-    mouse_click_checked, mouse_scroll, move_mouse_abs, post_bg_click, post_bg_key_combo,
-    post_bg_scroll, post_bg_text, press_key_combo_checked, sleep_interruptible,
+    mouse_click_checked, mouse_drag_checked, mouse_scroll, move_mouse_abs, post_bg_click,
+    post_bg_drag, post_bg_key_combo, post_bg_scroll, post_bg_text, press_key_combo_checked, sleep_interruptible,
     sleep_interruptible_checked, system_cpu_times, type_unicode_text, HighResTimerGuard,
+    VirtualScreen, WheelListener,
 };
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -27,6 +28,7 @@ fn apply_recorded_hold(
     expected_type: u8,
     expected_code: u32,
     held_ms: u32,
+    drag_to: Option<(i32, i32)>,
 ) -> bool {
     let Some(step) = steps.get_mut(step_idx) else {
         return false;
@@ -40,7 +42,39 @@ fn apply_recorded_hold(
         return false;
     }
     step.hold_ms = held_ms.min(60_000);
+    step.drag_to = drag_to;
     true
+}
+
+/// Moving less than this between press and release is an unsteady hand, not a drag.
+const DRAG_MIN_PX: u32 = 8;
+/// Wheel turns closer together than this become one scroll step.
+const SCROLL_MERGE_MS: u32 = 150;
+
+/// Adds a recorded step after a wait for the time since the previous one. Returns its index, or
+/// `None` when the macro is full.
+fn push_recorded_step(steps: &mut Vec<MacroStep>, step: MacroStep, gap_ms: u32) -> Option<usize> {
+    let wait = !steps.is_empty() && gap_ms >= 40;
+    if steps.len() + 1 + usize::from(wait) > crate::storage::MAX_IMPORT_STEPS {
+        return None;
+    }
+    if wait {
+        steps.push(MacroStep { step_type: 0, delay_ms: gap_ms.min(60_000), ..Default::default() });
+    }
+    steps.push(step);
+    Some(steps.len() - 1)
+}
+
+/// Adds a wheel turn, merged into the previous step while the wheel keeps turning the same way.
+fn push_recorded_scroll(steps: &mut Vec<MacroStep>, delta: i32, at: (i32, i32), gap_ms: u32) -> bool {
+    if let Some(last) = steps.last_mut() {
+        if last.step_type == 4 && gap_ms < SCROLL_MERGE_MS && last.scroll_delta.signum() == delta.signum() {
+            last.scroll_delta = (last.scroll_delta + delta).clamp(-12_000, 12_000);
+            return true;
+        }
+    }
+    let step = MacroStep { step_type: 4, scroll_delta: delta, x: at.0, y: at.1, ..Default::default() };
+    push_recorded_step(steps, step, gap_ms).is_some()
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -77,6 +111,9 @@ pub struct Engine {
     pub click_count: Arc<AtomicU64>,
     pub actual_cps_x10: Arc<AtomicU32>,
     pub current_macro_step: Arc<AtomicI32>,
+    unopened_macro_steps: AtomicUsize,
+    /// Message for the user from a background thread.
+    notice: Mutex<Option<String>>,
     pub countdown_sec: Arc<AtomicU32>,
     pub countdown_is_macro: Arc<AtomicBool>,
     pub color_hits: Arc<AtomicU64>,
@@ -121,6 +158,8 @@ impl Engine {
             click_count: Arc::new(AtomicU64::new(0)),
             actual_cps_x10: Arc::new(AtomicU32::new(0)),
             current_macro_step: Arc::new(AtomicI32::new(-1)),
+            unopened_macro_steps: AtomicUsize::new(0),
+            notice: Mutex::new(None),
             countdown_sec: Arc::new(AtomicU32::new(0)),
             countdown_is_macro: Arc::new(AtomicBool::new(false)),
             color_hits: Arc::new(AtomicU64::new(0)),
@@ -141,9 +180,21 @@ impl Engine {
             click_count: self.click_count.load(Ordering::Relaxed),
             actual_cps: self.actual_cps_x10.load(Ordering::Relaxed) as f64 / 10.0,
             current_macro_step: self.current_macro_step.load(Ordering::Relaxed),
+            unopened_macro_steps: self.unopened_macro_steps.load(Ordering::Relaxed),
             countdown_sec: self.countdown_sec.load(Ordering::Relaxed),
             countdown_is_macro: self.countdown_is_macro.load(Ordering::Relaxed),
         }
+    }
+
+    /// Shows `message` to the user the next time they look at Relay.
+    pub fn notify(&self, message: String) {
+        *lock_or_recover(&self.notice) = Some(message);
+        crate::sfx::play(crate::sfx::Sound::Stop);
+        self.dirty_ui.store(true, Ordering::Relaxed);
+    }
+
+    pub fn take_notice(&self) -> Option<String> {
+        lock_or_recover(&self.notice).take()
     }
 
     pub fn stop_all(&self) {
@@ -250,7 +301,19 @@ impl Engine {
             return;
         }
         self.stop_all();
-        self.start_clicker_worker(min_delay_sec);
+        let clicker = lock_or_recover(&self.config).clicker.clone();
+        self.start_clicker_worker(clicker, min_delay_sec);
+    }
+
+    /// Runs a saved Mouse setup without changing the one shown in Relay.
+    pub fn start_clicker_with(self: &Arc<Self>, clicker: ClickerConfig) {
+        self.start_clicker_worker(clicker, 0);
+    }
+
+    /// Plays a saved macro without opening it. Returns whether it started.
+    pub fn play_saved_macro(self: &Arc<Self>, doc: MacroDoc) -> bool {
+        let steps = doc.steps.len();
+        self.start_macro_worker(doc, steps, 0)
     }
 
     pub fn toggle_macro_play(self: &Arc<Self>) {
@@ -268,7 +331,8 @@ impl Engine {
             return false;
         }
         self.stop_all();
-        self.start_macro_worker(min_delay_sec)
+        let doc = lock_or_recover(&self.macro_doc).clone();
+        self.start_macro_worker(doc, 0, min_delay_sec)
     }
 
     pub fn toggle_macro_record(self: &Arc<Self>) {
@@ -281,10 +345,9 @@ impl Engine {
         self.start_record_worker();
     }
 
-    fn start_clicker_worker(self: &Arc<Self>, min_delay_sec: u32) {
+    fn start_clicker_worker(self: &Arc<Self>, mut clicker: ClickerConfig, min_delay_sec: u32) {
         crate::win32_input::disable_power_throttling_once();
         let cfg = lock_or_recover(&self.config).clone();
-        let mut clicker = cfg.clicker.clone();
         if min_delay_sec > 0 && clicker.target_mode == 0 && !cfg.safety.background_window_mode {
             clicker.start_delay_sec = clicker.start_delay_sec.max(min_delay_sec);
         }
@@ -340,8 +403,8 @@ impl Engine {
         };
     }
 
-    fn start_macro_worker(self: &Arc<Self>, min_delay_sec: u32) -> bool {
-        let doc = lock_or_recover(&self.macro_doc).clone();
+    /// `unopened_steps` is 0 for the macro in the editor, else the step count of the saved one.
+    fn start_macro_worker(self: &Arc<Self>, doc: MacroDoc, unopened_steps: usize, min_delay_sec: u32) -> bool {
         if doc.steps.iter().all(|s| !s.enabled) {
             return false;
         }
@@ -357,6 +420,7 @@ impl Engine {
         if let Some(ev) = &self.stop_event {
             ev.reset();
         }
+        self.unopened_macro_steps.store(unopened_steps, Ordering::Relaxed);
         self.countdown_is_macro.store(min_delay_sec > 0, Ordering::Relaxed);
         self.state.store(
             if min_delay_sec > 0 {
@@ -443,6 +507,7 @@ impl Engine {
                 };
                 let mut prev_down = [false; 256];
                 let mut down_at: [Option<(Instant, usize, u8, u32)>; 256] = [None; 256];
+                let wheel = WheelListener::new();
                 // Snapshot currently held keys so hotkey release isn't recorded
                 for (vk, prev) in prev_down.iter_mut().enumerate().take(255).skip(1) {
                     *prev = is_vk_down(vk as i32);
@@ -466,7 +531,15 @@ impl Engine {
                                 down_at[vk as usize].take()
                             {
                                 let held_ms = t0.elapsed().as_millis() as u32;
-                                if held_ms >= 40 {
+                                let pos = get_cursor_pos();
+                                let drag_to = (expected_type == 1 && {
+                                    let doc = lock_or_recover(&eng.macro_doc);
+                                    doc.steps.get(step_idx).is_some_and(|s| {
+                                        pos.0.abs_diff(s.x).max(pos.1.abs_diff(s.y)) >= DRAG_MIN_PX
+                                    })
+                                })
+                                .then_some(pos);
+                                if held_ms >= 40 || drag_to.is_some() {
                                     let mut doc = lock_or_recover(&eng.macro_doc);
                                     if apply_recorded_hold(
                                         &mut doc.steps,
@@ -474,6 +547,7 @@ impl Engine {
                                         expected_type,
                                         expected_code,
                                         held_ms,
+                                        drag_to,
                                     ) {
                                         eng.dirty_ui.store(true, Ordering::Relaxed);
                                     }
@@ -489,7 +563,7 @@ impl Engine {
                             let gap_ms = last_event.elapsed().as_millis() as u32;
 
                             let (step, expected_type, expected_code) =
-                                if matches!(vk, 0x01 | 0x02 | 0x04) {
+                                if matches!(vk, 0x01 | 0x02 | 0x04..=0x06) {
                                     let (x, y) = get_cursor_pos();
                                     // Ignore clicks inside Relay's own windows so clicking Stop isn't recorded
                                     if is_point_in_own_window(x, y) {
@@ -499,6 +573,8 @@ impl Engine {
                                     let btn = match vk {
                                         0x02 => 1,
                                         0x04 => 2,
+                                        0x05 => 3,
+                                        0x06 => 4,
                                         _ => 0,
                                     };
                                     (
@@ -534,29 +610,26 @@ impl Engine {
 
                             {
                                 let mut doc = lock_or_recover(&eng.macro_doc);
-                                if doc.steps.len() >= crate::storage::MAX_IMPORT_STEPS {
+                                let Some(step_idx) = push_recorded_step(&mut doc.steps, step, gap_ms) else {
                                     continue;
-                                }
-                                if !doc.steps.is_empty() && gap_ms >= 40 {
-                                    doc.steps.push(MacroStep {
-                                        step_type: 0,
-                                        enabled: true,
-                                        delay_ms: gap_ms.min(60_000),
-                                        ..Default::default()
-                                    });
-                                }
-                                if doc.steps.len() >= crate::storage::MAX_IMPORT_STEPS {
-                                    continue;
-                                }
-                                let step_idx = doc.steps.len();
-                                doc.steps.push(step);
+                                };
                                 down_at[vk as usize] =
                                     Some((Instant::now(), step_idx, expected_type, expected_code));
                             }
                             eng.dirty_ui.store(true, Ordering::Relaxed);
                         }
                     }
-                    std::thread::sleep(Duration::from_millis(8));
+                    for turn in wheel.wait(8) {
+                        if turn.delta == 0 || is_point_in_own_window(turn.x, turn.y) {
+                            continue;
+                        }
+                        let gap_ms = last_event.elapsed().as_millis() as u32;
+                        let mut doc = lock_or_recover(&eng.macro_doc);
+                        if push_recorded_scroll(&mut doc.steps, turn.delta, (turn.x, turn.y), gap_ms) {
+                            last_event = Instant::now();
+                            eng.dirty_ui.store(true, Ordering::Relaxed);
+                        }
+                    }
                 }
                 eng.state.store(STATE_IDLE, Ordering::SeqCst);
                 eng.dirty_ui.store(true, Ordering::Relaxed);
@@ -670,7 +743,7 @@ impl Engine {
         let handle = std::thread::Builder::new()
             .spawn(move || {
                 let _timer_guard = HighResTimerGuard::new();
-                let Some(mut scanner) = crate::color_scan::PixelScanner::new() else {
+                let Some(scanner) = crate::color_scan::Scanner::new() else {
                     eng.state.store(STATE_IDLE, Ordering::SeqCst);
                     eng.dirty_ui.store(true, Ordering::Relaxed);
                     return;
@@ -685,51 +758,18 @@ impl Engine {
                         break;
                     }
 
-                    let (sx, sy, sw, sh) = if color_cfg.search_scope == 1 {
-                        (
-                            color_cfg.area_x,
-                            color_cfg.area_y,
-                            color_cfg.area_w,
-                            color_cfg.area_h,
-                        )
+                    let area = if color_cfg.search_scope == 1 {
+                        (color_cfg.area_x, color_cfg.area_y, color_cfg.area_w, color_cfg.area_h)
                     } else {
-                        crate::color_scan::virtual_screen_bounds()
+                        whole_screen()
                     };
                     let matched_pos = if is_ocr {
-                        scanner.capture_region(sx, sy, sw, sh).and_then(
-                            |(pixels, ox, oy, roi_w, roi_h)| {
-                                match crate::ocr::ocr_find_text(
-                                    pixels,
-                                    roi_w,
-                                    roi_h,
-                                    color_cfg.ocr_text.trim(),
-                                    color_cfg.ocr_case_sensitive,
-                                ) {
-                                    Ok(hit) => {
-                                        last_ocr_err = None;
-                                        hit.map(|(rx, ry, _)| (ox + rx, oy + ry))
-                                    }
-                                    Err(err) => {
-                                        if last_ocr_err.as_deref() != Some(err.as_str()) {
-                                            eprintln!("[relay-ocr] {}", err);
-                                            last_ocr_err = Some(err);
-                                        }
-                                        None
-                                    }
-                                }
-                            },
-                        )
-                    } else if let Some(ref tmpl) = tmpl {
-                        scanner.find_template(
-                            sx,
-                            sy,
-                            sw,
-                            sh,
-                            tmpl,
-                            color_cfg.template_tolerance_value(),
-                        )
+                        let needle = color_cfg.ocr_text.trim();
+                        find_text_logged(&scanner, area, needle, color_cfg.ocr_case_sensitive, &mut last_ocr_err)
                     } else {
-                        None
+                        tmpl.as_ref().and_then(|t| {
+                            scanner.find_template(area, t, color_cfg.template_tolerance_value())
+                        })
                     };
 
                     if let Some((hx, hy)) = matched_pos {
@@ -881,7 +921,7 @@ impl Engine {
                         if clicker_trig == 1 {
                             if d_click && !prev_click {
                                 if eng.state.load(Ordering::SeqCst) == STATE_IDLE {
-                                    eng.start_clicker_worker(0);
+                                    eng.toggle_clicker();
                                     hold_active = true;
                                 }
                             } else if !d_click && prev_click && hold_active {
@@ -915,6 +955,34 @@ impl Engine {
                     std::thread::sleep(Duration::from_millis(15));
                 }
             });
+    }
+}
+
+fn whole_screen() -> crate::color_scan::Area {
+    let vs = VirtualScreen::current();
+    (vs.x, vs.y, vs.w, vs.h)
+}
+
+/// Finds text on screen, logging each new OCR problem once.
+fn find_text_logged(
+    scanner: &crate::color_scan::Scanner,
+    area: crate::color_scan::Area,
+    needle: &str,
+    case_sensitive: bool,
+    last_err: &mut Option<String>,
+) -> Option<(i32, i32)> {
+    match scanner.find_text(area, needle, case_sensitive) {
+        Ok(hit) => {
+            *last_err = None;
+            hit
+        }
+        Err(err) => {
+            if last_err.as_deref() != Some(err.as_str()) {
+                eprintln!("[relay-ocr] {err}");
+                *last_err = Some(err);
+            }
+            None
+        }
     }
 }
 
@@ -1033,50 +1101,22 @@ pub fn run_macro_loop_with_trigger(
                     } else {
                         None
                     };
-                    let mut ocr_scanner = if s.wait_screen_mode == 1 && !needle.is_empty() {
-                        crate::color_scan::PixelScanner::new()
-                    } else {
-                        None
-                    };
+                    let scanner = crate::color_scan::Scanner::new();
                     let mut last_wait_ocr_err: Option<String> = None;
                     while Instant::now() < deadline && !stop.load(Ordering::Relaxed) {
                         if corner_failsafe && in_failsafe_corner() {
                             stop.store(true, Ordering::SeqCst);
                             break;
                         }
-                        let matched = if s.wait_screen_mode == 1 && !needle.is_empty() {
-                            let (vx, vy, vw, vh) = crate::color_scan::virtual_screen_bounds();
-                            ocr_scanner
-                                .as_mut()
-                                .and_then(|sc| sc.capture_region(vx, vy, vw, vh))
-                                .and_then(|(pixels, _ox, _oy, cw, ch)| {
-                                    match crate::ocr::ocr_find_text(
-                                        pixels, cw, ch, &needle, false,
-                                    ) {
-                                        Ok(hit) => {
-                                            last_wait_ocr_err = None;
-                                            hit
-                                        }
-                                        Err(err) => {
-                                            if last_wait_ocr_err.as_deref() != Some(err.as_str()) {
-                                                eprintln!("[relay-ocr] {}", err);
-                                                last_wait_ocr_err = Some(err);
-                                            }
-                                            None
-                                        }
-                                    }
-                                })
-                                .is_some()
-                        } else if let Some(ref t) = tmpl {
-                            crate::color_scan::PixelScanner::new()
-                                .and_then(|mut sc| {
-                                    let (vx, vy, vw, vh) = crate::color_scan::virtual_screen_bounds();
-                                    sc.find_template(vx, vy, vw, vh, t, 26)
-                                })
-                                .is_some()
-                        } else {
-                            false
-                        };
+                        let matched = scanner.as_ref().is_some_and(|sc| {
+                            if s.wait_screen_mode == 1 && !needle.is_empty() {
+                                find_text_logged(sc, whole_screen(), &needle, false, &mut last_wait_ocr_err)
+                                    .is_some()
+                            } else {
+                                tmpl.as_ref()
+                                    .is_some_and(|t| sc.find_template(whole_screen(), t, 26).is_some())
+                            }
+                        });
                         if matched {
                             break;
                         }
@@ -1121,6 +1161,14 @@ pub fn run_macro_loop_with_trigger(
                 }
                 if emit_input {
                     match s.step_type {
+                        1 if s.drag_to.is_some() => {
+                            let (from, to) = ((s.x, s.y), s.drag_to.unwrap_or((s.x, s.y)));
+                            if let Some(hwnd) = bg_hwnd {
+                                post_bg_drag(hwnd, s.button, from, to, hold_scaled, stop);
+                            } else {
+                                mouse_drag_checked(s.button, from, to, hold_scaled, stop, corner_failsafe);
+                            }
+                        }
                         1 => {
                             if let Some(hwnd) = bg_hwnd {
                                 post_bg_click(hwnd, s.button, s.x, s.y);
@@ -1150,10 +1198,15 @@ pub fn run_macro_loop_with_trigger(
                             }
                         }
                         4 => {
+                            // Recorded scrolls know where they happened; (0, 0) means "at the cursor".
+                            let at = ((s.x, s.y) != (0, 0)).then_some((s.x, s.y));
                             if let Some(hwnd) = bg_hwnd {
-                                let (sx, sy) = get_cursor_pos();
+                                let (sx, sy) = at.unwrap_or_else(get_cursor_pos);
                                 post_bg_scroll(hwnd, s.scroll_delta, sx, sy);
                             } else {
+                                if let Some((x, y)) = at {
+                                    move_mouse_abs(x, y);
+                                }
                                 mouse_scroll(s.scroll_delta);
                             }
                         }
@@ -1626,7 +1679,7 @@ mod tests {
         ];
         // Simulate deleting step 0 while key A was held: Wait shifts to index 0.
         steps.remove(0);
-        assert!(!apply_recorded_hold(&mut steps, 0, 2, 0x41, 250));
+        assert!(!apply_recorded_hold(&mut steps, 0, 2, 0x41, 250, None));
         assert_eq!(steps[0].hold_ms, 0);
 
         // Matching key step still updates hold_ms.
@@ -1637,8 +1690,25 @@ mod tests {
             hold_ms: 0,
             ..Default::default()
         }];
-        assert!(apply_recorded_hold(&mut ok_steps, 0, 2, 0x42, 180));
+        assert!(apply_recorded_hold(&mut ok_steps, 0, 2, 0x42, 180, None));
         assert_eq!(ok_steps[0].hold_ms, 180);
+    }
+
+    #[test]
+    fn recorder_merges_scrolls_and_keeps_waits_and_limits() {
+        let mut steps = Vec::new();
+        assert!(push_recorded_scroll(&mut steps, -120, (5, 6), 900));
+        assert!(push_recorded_scroll(&mut steps, -120, (5, 7), 60));
+        assert!(push_recorded_scroll(&mut steps, 120, (5, 7), 60));
+        let kinds: Vec<_> = steps.iter().map(|s| (s.step_type, s.scroll_delta, s.delay_ms)).collect();
+        assert_eq!(kinds, [(4, -240, 100), (0, 0, 60), (4, 120, 100)]);
+        assert_eq!((steps[0].x, steps[0].y), (5, 6));
+
+        let max = crate::storage::MAX_IMPORT_STEPS;
+        let mut full = vec![MacroStep::default(); max - 1];
+        assert_eq!(push_recorded_step(&mut full, MacroStep::default(), 500), None);
+        assert_eq!(push_recorded_step(&mut full, MacroStep::default(), 0), Some(max - 1));
+        assert_eq!(full.len(), max);
     }
 
     #[test]

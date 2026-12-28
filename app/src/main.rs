@@ -2,8 +2,8 @@
 
 mod color_scan;
 mod engine;
+mod hud;
 mod i18n;
-mod ocr;
 mod overlay;
 mod plugin_abi;
 mod plugin_cloud;
@@ -16,6 +16,7 @@ mod storage;
 mod themes;
 mod tray;
 mod types;
+mod undo;
 mod updater;
 mod win32_input;
 mod callbacks_clicker;
@@ -37,7 +38,7 @@ slint::include_modules!();
 
 use engine::Engine;
 use slint::{
-    CloseRequestResponse, ComponentHandle, LogicalSize, ModelRc, PhysicalPosition, SharedString,
+    CloseRequestResponse, ComponentHandle, ModelRc, PhysicalPosition, SharedString,
     Timer, TimerMode, VecModel,
 };
 use std::cell::RefCell;
@@ -85,6 +86,7 @@ pub(crate) struct UiState {
     pub(crate) toast_until: Option<Instant>,
     pub(crate) clear_confirm_until: Option<Instant>,
     pub(crate) delete_preset_confirm: Option<(usize, Instant)>,
+    pub(crate) undo: RefCell<undo::UndoHistory>,
     pub(crate) macro_baseline: Option<String>,
     pub(crate) pending_macro_load: Option<(i32, Instant)>,
     pub(crate) pick_minimized: bool,
@@ -98,7 +100,7 @@ pub(crate) struct UiState {
     pub(crate) color_hover_pt: Option<(i32, i32)>,
     pub(crate) color_hover_rect: Option<(i32, i32, i32, i32)>,
     pub(crate) preview_tmpl: RefCell<Option<Arc<color_scan::ImageTemplate>>>,
-    pub(crate) hud: Option<FloatingBarWindow>,
+    pub(crate) hud: Option<hud::FloatingBar>,
     pub(crate) spot_gear: Option<SpotGearWindow>,
     pub(crate) copied_spot: Option<types::MultiSpot>,
     pub(crate) selected_spot: Option<usize>,
@@ -127,7 +129,9 @@ pub(crate) struct UiState {
     pub(crate) cloud_loading: bool,
     pub(crate) cloud_offline: bool,
     pub(crate) cloud_downloading_id: Option<String>,
-    pub(crate) cloud_status: String,
+    pub(crate) cloud_queue: std::collections::VecDeque<String>,
+    /// The running download is no longer wanted.
+    pub(crate) cloud_cancelled: bool,
     pub(crate) cloud_tx: Sender<callbacks_plugins::CloudPluginEvent>,
     pub(crate) cloud_rx: Receiver<callbacks_plugins::CloudPluginEvent>,
 }
@@ -145,21 +149,9 @@ pub(crate) fn load_saved_macro_summaries() -> Vec<(String, usize, Option<String>
 }
 
 impl UiState {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let (update_tx, update_rx) = mpsc::channel();
         let (cloud_tx, cloud_rx) = mpsc::channel();
-        let cloud_installed = plugin_cloud::list_installed_plugins();
-        let mut plugin_host = plugin_host::PluginHost::new();
-        for meta in &cloud_installed {
-            if meta.enabled {
-                if let Ok(dll) = plugin_cloud::plugin_dll_path(&meta.id) {
-                    if dll.exists() {
-                        plugin_host.seed_settings(&meta.id, &meta.settings);
-                        let _ = plugin_host.load_and_enable(&meta.id, &dll);
-                    }
-                }
-            }
-        }
         Self {
             selected_step: None,
             capture_keys: false,
@@ -177,6 +169,7 @@ impl UiState {
             toast_until: None,
             clear_confirm_until: None,
             delete_preset_confirm: None,
+            undo: RefCell::default(),
             macro_baseline: None,
             pending_macro_load: None,
             pick_minimized: false,
@@ -213,13 +206,14 @@ impl UiState {
             update_status: None,
             update_tx,
             update_rx,
-            plugin_host,
+            plugin_host: plugin_host::PluginHost::new(),
             cloud_catalog: Vec::new(),
-            cloud_installed,
+            cloud_installed: Vec::new(),
             cloud_loading: false,
             cloud_offline: false,
             cloud_downloading_id: None,
-            cloud_status: "Not checked".to_string(),
+            cloud_queue: Default::default(),
+            cloud_cancelled: false,
             cloud_tx,
             cloud_rx,
         }
@@ -292,7 +286,6 @@ fn main() {
         }
     }
 
-    let hud_on_start = cfg.safety.hud_enabled && cfg.plugins.is_enabled(plugins::PLUGIN_FLOATING_BAR);
     let notify_updates_on_start = cfg.safety.update_notifications;
     let sounds_on_start = cfg.safety.sounds;
     let doc = types::MacroDoc::default();
@@ -312,22 +305,6 @@ fn main() {
     } else if show_whats_new_now {
         ui.set_whats_new_open(true);
     }
-    {
-        let cfg_snap = eng.config.lock().unwrap().clone();
-        if cfg_snap.plugins.is_enabled(plugins::PLUGIN_THEMES) {
-            callbacks_v3::apply_active_background(&ui, &mut state.borrow_mut(), &cfg_snap);
-        }
-    }
-    if hud_on_start {
-        ensure_hud(ui.as_weak(), eng.clone(), &mut state.borrow_mut(), true);
-        let (bench_running, bench_rem) = eng
-            .bench
-            .lock()
-            .map(|b| (b.running, if b.running { b.live_remaining_sec() } else { 0.0 }))
-            .unwrap_or((false, 0.0));
-        sync_live(&ui, &eng, &state.borrow(), bench_running, bench_rem);
-    }
-
     // Opt-in startup update check (only runs when user has update notifications enabled)
     if notify_updates_on_start {
         let tx = state.borrow().update_tx.clone();
@@ -376,7 +353,7 @@ fn main() {
             }
             if !to_tray {
                 if let Some(h) = st.borrow().hud.as_ref() {
-                    let _ = h.hide();
+                    h.hide();
                 }
                 tr.shutdown();
                 let _ = slint::quit_event_loop();
@@ -398,7 +375,7 @@ fn main() {
                 CloseRequestResponse::HideWindow
             } else {
                 if let Some(h) = st.borrow().hud.as_ref() {
-                    let _ = h.hide();
+                    h.hide();
                 }
                 tr.shutdown();
                 let _ = slint::quit_event_loop();
@@ -520,43 +497,14 @@ fn main() {
     callbacks_macro::wire_macro(&ui, &eng, &state);
     callbacks_settings::wire_settings(&ui, &eng, &state);
     callbacks_plugins::wire_plugins(&ui, &eng, &state);
-    {
-        let installed_ids: std::collections::HashSet<String> = state
-            .borrow()
-            .cloud_installed
-            .iter()
-            .filter(|m| {
-                plugin_cloud::plugin_dll_path(&m.id)
-                    .map(|p| p.is_file())
-                    .unwrap_or(false)
-            })
-            .map(|m| m.id.clone())
-            .collect();
-        let mut changed = false;
-        let snap = {
-            let mut c = eng.config.lock().unwrap();
-            for meta in plugins::REGISTRY {
-                if c.plugins.is_enabled(meta.id) && !installed_ids.contains(meta.id) {
-                    c.plugins.set_enabled(meta.id, false);
-                    changed = true;
-                }
-            }
-            c.clone()
-        };
-        if changed {
-            storage::save_config(&snap);
-        }
-        let s = state.borrow();
-        callbacks_plugins::refresh_plugins_ui_with_state(
-            &ui,
-            &eng,
-            &s.cloud_installed,
-            s.cloud_downloading_id.as_deref(),
-        );
-    }
-    callbacks_plugins::refresh_cloud_plugins_ui(&ui, &state.borrow());
-    callbacks_plugins::start_cloud_catalog_fetch(&ui, &mut state.borrow_mut());
     callbacks_v3::wire_v3(&ui, &eng, &state);
+    {
+        // A plugin only counts as on once its DLL really loads, so start from "all off".
+        eng.config.lock().unwrap().plugins.enabled_ids.clear();
+        callbacks_plugins::reload_installed_plugins(&ui, &eng, &state);
+        storage::save_config(&eng.config.lock().unwrap());
+        callbacks_plugins::start_cloud_catalog_fetch(&mut state.borrow_mut());
+    }
     let _periodic_timer = event_loop::start_periodic_timer(&ui, &eng, &state, &tray);
 
     // Apply rounded corners once the winit event loop has mapped the window
@@ -584,11 +532,8 @@ fn main() {
     });
     // Keep event loop alive when MainWindow hides (for frozen screen capture & minimize-to-tray).
     let _ = slint::run_event_loop_until_quit();
-    callbacks_v3::shutdown_plugins(&state);
-    if let Some(h) = state.borrow().hud.as_ref() {
-        let _ = h.hide();
-    }
     tray.shutdown();
     eng.shutdown();
+    callbacks_v3::shutdown_plugins(&state);
 }
 

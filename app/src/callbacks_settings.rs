@@ -33,7 +33,7 @@ fn apply_selected_language(
     u.set_welcome_lang(meta.native_name.into());
     u.set_welcome_lang_flag(i18n::flags::flag_image(meta.code));
     if let Some(hud) = s.hud.as_ref() {
-        i18n::apply_to_hud(hud);
+        hud.edit(|s| s.text = i18n::hud_text());
     }
     u.set_lang_menu_open(false);
     u.set_lang_search_text("".into());
@@ -52,7 +52,7 @@ fn apply_selected_language(
     );
     callbacks_plugins::refresh_nav_tabs(u, e);
     if u.get_active_tab() == plugins::TAB_PLUGINS {
-        callbacks_plugins::refresh_plugins_ui(u, e);
+        callbacks_plugins::refresh_plugins_ui(u, e, s);
     }
     let theme_cfg = {
         let c = e.config.lock().unwrap();
@@ -444,7 +444,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             // Lazy-load tab-specific plugin UI models/thumbnails only when that tab is opened.
             if let Some(u) = ui.as_ref() {
                 match u.get_active_tab() {
-                    plugins::TAB_PLUGINS => callbacks_plugins::refresh_plugins_ui(u, &e),
+                    plugins::TAB_PLUGINS => callbacks_plugins::refresh_plugins_ui(u, &e, &st.borrow()),
                     plugins::TAB_THEMES => {
                         let cfg = {
                             let c = crate::engine::lock_or_recover(&e.config);
@@ -671,6 +671,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 *e.macro_doc.lock().unwrap() = blank;
                 s.selected_step = None;
                 s.macro_baseline = None;
+                s.undo.borrow_mut().reset();
                 if let Some(u) = uw.upgrade() {
                     u.set_macro_save_name("".into());
                     u.set_macro_subtab(0);
@@ -689,6 +690,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     *e.macro_doc.lock().unwrap() = loaded.clone();
                     s.selected_step = None;
                     s.macro_baseline = Some(sig);
+                    s.undo.borrow_mut().reset();
                     if let Some(u) = uw.upgrade() {
                         u.set_macro_save_name("".into());
                         u.set_macro_subtab(0);
@@ -836,6 +838,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                     let mut s = st.borrow_mut();
                     s.selected_step = None;
                     s.macro_baseline = Some(sig);
+                    s.undo.borrow_mut().reset();
                     s.pending_macro_load = None;
                     s.refresh_saved_macros();
                     sfx::play(sfx::Sound::Success);

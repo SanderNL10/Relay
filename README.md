@@ -1,8 +1,9 @@
 <div align="center">
   <img src="app/assets/logo.svg" width="80" height="80" alt="Relay icon" />
   <h1>Relay v3</h1>
-  <p><strong>Fast portable Windows auto clicker, macro recorder, OCR screen trigger, and task scheduler.</strong><br />
-  Single Rust + Slint executable for Windows 10/11 (<code>Relay.exe</code> x64 and <code>Relay-arm64.exe</code> ARM64).</p>
+  <p><strong>Auto clicker and macro recorder for Windows 10 and 11.</strong><br />
+  One portable <code>.exe</code>, no installer. Optional plugins add screen triggers, scheduling and themes.<br />
+  Free for personal, non-commercial use. Source available.</p>
 
   <p>
     <a href="https://sourceforge.net/projects/relay/files/latest/download"><img src="https://img.shields.io/badge/Download-SourceForge-111111?style=flat-square&logo=sourceforge&logoColor=white" alt="Download Relay from SourceForge" /></a>
@@ -13,7 +14,7 @@
   </p>
 
   <br />
-  <img src="app/assets/clicker.png" width="840" alt="Relay v3 Mouse & Auto Clicker interface" />
+  <img src="app/assets/clicker.png" width="840" alt="Relay auto clicker window with click speed, mouse button and target settings" />
 </div>
 
 ---
@@ -31,26 +32,63 @@ Join the **[Kite Software Discord](https://discord.gg/AxVB3JEEbJ)** for updates,
 
 ---
 
-## What's New in v3
+## Features
 
-- **Modular Plugin System (all off by default):** Screen Trigger (with Windows OCR), Floating Mini Bar, Multi-Spot, Humanize (Mouse only), Themes & Backgrounds, and Scheduler start OFF to keep idle RAM and background threads low.
-- **Downloadable DLL Plugin Host:** Versioned C ABI v1 (`plugins/relay-plugin-sdk`) with HTTPS catalog fetching, mandatory `BCrypt` SHA-256 verification, atomic install into `%APPDATA%\Relay\plugins\<id>\`, and `LoadLibraryW` / `FreeLibrary` lifecycle. `Relay.exe` keeps 0 loose DLLs in its own folder.
-- **Themes & Live Backgrounds:** Built-in presets, weather scenes, pixel art, JSON theme import, and custom image/GIF/video backgrounds rendered at monitor refresh rate (30–360 Hz).
-- **Task Scheduler:** Run a Mouse slot, Macro, or Trigger on a countdown timer or at a clock time, with optional repeat.
-- **Safe `.relay` Format:** Export and import Mouse slots, Macro slots, or full backups with canonical JSON SHA-256 checksums and Replace / Keep both / Skip conflict handling.
-- **Mouse & Auto-Scroll:** Uncapped click rate, hybrid waitable-timer pacing, Auto-Scroll mode, and the Smooth Speed Test benchmark.
-- **29 Languages:** Searchable picker with pure-Rust flag icons and per-script Windows font scaling.
+**Auto clicker**
+- Left, right or middle button; single, double or hold
+- Click speed in clicks per second, with quick presets, an optional speed cap and a speed test
+- Click at the mouse pointer or at a fixed screen spot
+- Stop after a number of clicks or a time, with a start delay and burst option
+- Start and stop with a hotkey, or click only while a key is held
+
+**Macro recorder**
+- Record mouse and keyboard input, including drags, scrolling and the back and forward buttons
+- Edit, add, disable, undo and drag to reorder steps; add waits and typed text
+- Repeat, change playback speed, and save, export or import macros
+
+**Control and safety**
+- Emergency stop hotkey and corner emergency stop
+- Target one window, or run in the background (not every app accepts background input)
+- System tray, optional sounds, 29 languages
+
+**Optional plugins** (downloaded inside Relay; installing needs internet)
+
+| Plugin | What it does |
+| :--- | :--- |
+| [Auto-Trigger](plugins/screen_trigger/README.md) | Click or run a macro when a chosen image or text appears on screen |
+| [Mini Bar](plugins/floating_bar/README.md) | Click counter and quick buttons that stay on top of other apps |
+| [Multi-Spot](plugins/multi_spot/README.md) | Click or press keys at several numbered spots in order |
+| [Natural Timing](plugins/humanize/README.md) | Small random changes to click timing and position |
+| [Themes](plugins/themes/README.md) | Live scenes, weather, pixel art, or your own picture, GIF or video |
+| [Timer](plugins/scheduler/README.md) | Start or stop actions after a countdown or at a set time |
+
+The source code of every plugin is in [`plugins`](plugins/README.md), and the files Relay downloads are in [`plugins/dist`](plugins/dist).
 
 ---
 
-## Architecture Summary
+## What's new in v3.0.1
 
-Built as a single portable Rust binary (Slint `winit` backend + software renderer + direct `windows-sys` and `windows` bindings):
+- **Plugins are downloads:** Relay comes without plugins inside. Install only what you want; it needs internet once and works offline after that.
+- **Cozier themes** with redrawn scenes, frosted glass panels and about half the CPU use.
+- **Drag to reorder** macro steps.
+- **Undo** in the macro editor, with a button and Ctrl+Z.
+- **Recording** picks up drags, scrolling, and the back and forward mouse buttons.
+- **Scheduler** leaves your open macro alone, and tells you when it skips something.
+- **Admin app warning** when Windows blocks clicks in an app that runs as administrator.
+- **Keyboard and screen reader support** for most buttons.
 
-- **Clicker pacing (`clicker_engine.rs`):** `CreateWaitableTimerExW` (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`) with 150 µs final spin loop and RAII state guards.
-- **Screen Trigger & OCR (`color_scan.rs`, `ocr.rs`):** `CreateDIBSection` + `BitBlt` virtual-screen capture, 3D border-flood background cutout, multi-scale anchor matching (`78%`–`124%`), and `Windows.Media.Ocr` text detection with thread-local engine caching.
-- **Plugin Loader (`plugin_abi.rs`, `plugin_cloud.rs`, `plugin_host.rs`):** Strict HTTPS allowlist (GitHub / SourceForge), HTML rejection, 256 KB catalog / 25 MB DLL caps, fail-closed SHA-256 verification, and safe Win32 host callbacks.
-- **Verified Updater (`updater.rs`):** Checks SourceForge `best_release.json` over `WinHttp`, verifies `BCrypt` SHA-256 against `SHA256SUMS.txt` (ARM64 fails closed without a hash), and swaps binaries via `--apply-update` / `--cleanup-update` with rollback.
+Full list: [release notes](docs/release-notes.md).
+
+---
+
+## How it is built
+
+One portable Rust program with a [Slint](https://slint.dev) window. Plugins are separate DLLs that it downloads and loads.
+
+- **Clicking (`clicker_engine.rs`):** High-resolution Windows timers with a short final spin for accurate speeds.
+- **Macros (`engine.rs`, `undo.rs`):** Recording, playback, editing and undo.
+- **Plugins (`plugin_cloud.rs`, `plugin_host.rs`):** Downloads over HTTPS from an allowlist of hosts, checks SHA-256, then loads the DLL. The shared interface is in `plugins/relay-plugin-sdk`.
+- **Updates (`updater.rs`):** Checks SourceForge, verifies SHA-256, and rolls back if the new version does not start.
 
 <div align="center">
   <table>
@@ -62,6 +100,10 @@ Built as a single portable Rust binary (Slint `winit` backend + software rendere
       <td align="center"><img src="app/assets/settings_languages.png" width="420" alt="Relay Settings with 29-language picker" /><br /><sub>Settings &amp; 29 Languages</sub></td>
       <td align="center"><img src="app/assets/plugins.png" width="420" alt="Relay Plugins tab" /><br /><sub>Plugins</sub></td>
     </tr>
+    <tr>
+      <td align="center"><img src="app/assets/themes.png" width="420" alt="Relay Themes tab with the Aurora scene" /><br /><sub>Themes</sub></td>
+      <td align="center"><img src="app/assets/scheduler.png" width="420" alt="Relay Scheduler tab" /><br /><sub>Scheduler</sub></td>
+    </tr>
   </table>
 </div>
 
@@ -71,7 +113,7 @@ Built as a single portable Rust binary (Slint `winit` backend + software rendere
 
 1. Download `Relay.exe` (x64) or `Relay-arm64.exe` (ARM64) from **[SourceForge](https://sourceforge.net/projects/relay/files/latest/download)** or **[GitHub Releases](https://github.com/SanderNL10/Relay/releases/latest)**.
 2. Run it directly. No installer required.
-3. Enable only the plugins you need, pick a speed preset, record a macro, or set a screen trigger.
+3. Install only the plugins you need, pick a speed preset, record a macro, or set a screen trigger.
 
 > **Use at your own risk:** games with anti-cheat may detect auto clickers, macros, or screen triggers.
 
@@ -89,17 +131,19 @@ Build.bat arm64
 Build.bat both
 ```
 
-Tests:
+Tests (the plugins have to be built first):
 
 ```bat
-cd app
+cd plugins
+cargo build --release
+cd ..\app
 cargo test --profile release-fast
 ```
 
 Release helper (tags, pushes GitHub Release, uploads to SourceForge, sets Windows default):
 
 ```powershell
-.\release.ps1 v3.0.0
+.\release.ps1 v3.0.1
 ```
 
 ---

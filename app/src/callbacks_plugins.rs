@@ -2,7 +2,7 @@
 
 use crate::engine::lock_or_recover;
 use crate::plugins::{
-    build_plugin_items, clean_disk_cache, format_cache_size, plugin_status_text, visible_tab_ids,
+    build_plugin_items, plugin_status_text, visible_tab_ids,
     PLUGIN_FLOATING_BAR, PLUGIN_HUMANIZE, PLUGIN_MULTI_SPOT, PLUGIN_SCHEDULER,
     PLUGIN_SCREEN_TRIGGER, PLUGIN_THEMES, REGISTRY, TAB_MACRO, TAB_MOUSE, TAB_PLUGINS,
     TAB_SCHEDULER, TAB_SETTINGS, TAB_THEMES, TAB_TRIGGER,
@@ -100,31 +100,34 @@ pub(crate) fn refresh_plugin_flags_and_nav(ui: &MainWindow, eng: &Engine) {
     refresh_nav_tabs(ui, eng);
 }
 
-pub(crate) fn refresh_plugins_ui(ui: &MainWindow, eng: &Engine) {
-    let installed = plugin_cloud::list_installed_plugins();
-    refresh_plugins_ui_with_state(ui, eng, &installed, None);
-}
-
-pub(crate) fn refresh_plugins_ui_with_state(
-    ui: &MainWindow,
-    eng: &Engine,
-    installed_list: &[plugin_cloud::InstalledPluginMeta],
-    downloading_id: Option<&str>,
-) {
-    let cfg = lock_or_recover(&eng.config).plugins.clone();
+/// Rebuilds the plugin list from what is installed, loaded and downloading right now.
+pub(crate) fn refresh_plugins_ui(ui: &MainWindow, eng: &Engine, s: &UiState) {
     let query = ui.get_plugin_search_text().to_string();
     let filter = ui.get_plugin_filter();
-    let items: Vec<PluginItem> = build_plugin_items(&cfg, &query)
+    let busy = |id: &str| {
+        (s.cloud_downloading_id.as_deref() == Some(id) && !s.cloud_cancelled)
+            || s.cloud_queue.iter().any(|q| q == id)
+    };
+    let items: Vec<PluginItem> = build_plugin_items(&query)
         .into_iter()
         .map(|mut it| {
-            let is_installed = installed_list.iter().any(|m| m.id == it.id.as_str())
-                && plugin_cloud::plugin_dll_path(it.id.as_str())
-                    .map(|p| p.is_file())
-                    .unwrap_or(false);
-            it.installed = is_installed;
-            it.downloading = downloading_id == Some(it.id.as_str());
-            if !is_installed {
-                it.enabled = false;
+            let id = it.id.to_string();
+            let installed = s.cloud_installed.iter().find(|m| m.id == id);
+            let entry = s.cloud_catalog.iter().find(|p| p.id == id);
+            it.installed = installed.is_some();
+            it.enabled = s.plugin_host.is_loaded(&id);
+            it.downloading = busy(&id);
+            it.remove_title = i18n::tf("plugins_remove_title", &[&it.name]).into();
+            it.has_update = installed.is_some_and(|m| {
+                needs_replacing(m) || entry.is_some_and(|e| updater::is_newer(&e.version, &m.version))
+            });
+            let size = entry
+                .and_then(|e| e.assets.get(plugin_cloud::current_arch_key()))
+                .map(|a| a.size_bytes)
+                .or(installed.map(|m| m.size_bytes));
+            if let Some(version) = installed.map(|m| &m.version).or(entry.map(|e| &e.version)) {
+                let size = plugins::format_size(size.unwrap_or(0));
+                it.info_label = i18n::tf("plugins_version_info", &[version, &size]).into();
             }
             it
         })
@@ -134,7 +137,15 @@ pub(crate) fn refresh_plugins_ui_with_state(
             _ => true,
         })
         .collect();
-    ui.set_plugins(ModelRc::new(VecModel::from(items)));
+    use slint::Model;
+    // Replacing an unchanged list would rebuild the cards and drop keyboard focus.
+    if !ui.get_plugins().iter().eq(items.iter().cloned()) {
+        ui.set_plugins(ModelRc::new(VecModel::from(items)));
+    }
+    let installing: Vec<bool> = REGISTRY.iter().map(|m| busy(m.id)).collect();
+    ui.set_plugins_installing(ModelRc::new(VecModel::from(installing)));
+    ui.set_plugins_offline(s.cloud_offline);
+    ui.set_plugins_checking(s.cloud_loading);
     refresh_plugin_flags_and_nav(ui, eng);
 }
 
@@ -143,359 +154,329 @@ fn save_config_snapshot(cfg: crate::types::AppConfig) {
     storage::save_config(&cfg);
 }
 
-pub(crate) fn apply_plugin_toggle_side_effects(
-    id: &str,
-    enabled: bool,
-    ui: &MainWindow,
-    eng: &Arc<Engine>,
-    state: &Rc<RefCell<UiState>>,
-) {
+/// Starts everything that belongs to a plugin that was just loaded.
+fn start_plugin_features(id: &str, ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
     match id {
         PLUGIN_SCREEN_TRIGGER => {
-            if enabled {
-                let mut t = lock_or_recover(&eng.color_template);
-                if t.is_none() {
-                    *t = crate::color_scan::load_template().map(Arc::new);
-                }
-            } else {
-                eng.stop_all();
-                *lock_or_recover(&eng.color_template) = None;
-                *state.borrow().preview_tmpl.borrow_mut() = None;
-                ui.set_color_image_preview(slint::Image::default());
-                ui.set_is_watching(false);
+            let mut t = lock_or_recover(&eng.color_template);
+            if t.is_none() {
+                *t = crate::color_scan::load_template().map(Arc::new);
             }
         }
         PLUGIN_FLOATING_BAR => {
-            let show = enabled && lock_or_recover(&eng.config).safety.hud_enabled;
+            let show = lock_or_recover(&eng.config).safety.hud_enabled;
             ensure_hud(ui.as_weak(), eng.clone(), &mut state.borrow_mut(), show);
         }
-        PLUGIN_HUMANIZE => {
-            if !enabled {
-                let mut changed = false;
-                let snap = {
-                    let mut c = lock_or_recover(&eng.config);
-                    if c.clicker.humanize {
-                        c.clicker.humanize = false;
-                        changed = true;
-                    }
-                    c.clone()
-                };
-                if changed {
-                    save_config_snapshot(snap);
-                }
-                lock_or_recover(&eng.macro_doc).playback.humanize = false;
-                ui.set_click_humanize(false);
-            }
-            sync_all(ui, eng, &state.borrow(), false);
-        }
-        PLUGIN_MULTI_SPOT => {
-            if !enabled {
-                let mut changed = false;
-                let snap = {
-                    let mut c = lock_or_recover(&eng.config);
-                    if c.clicker.target_mode == 2 {
-                        c.clicker.target_mode = 0;
-                        changed = true;
-                    }
-                    c.clone()
-                };
-                if changed {
-                    save_config_snapshot(snap);
-                    ui.set_click_target_mode(0);
-                }
-                let (pick_cleanup, gear) = {
-                    let mut s = state.borrow_mut();
-                    let pick_cleanup = if s.pick_mode == PickMode::MultiClick {
-                        Some(take_pick_cleanup(&mut s))
-                    } else {
-                        None
-                    };
-                    let gear = s.spot_gear.take();
-                    (pick_cleanup, gear)
-                };
-                if let Some(sg) = gear {
-                    let _ = sg.hide();
-                }
-                if let Some(pc) = pick_cleanup {
-                    pc.finish(ui, state);
-                }
-            }
-            sync_all(ui, eng, &state.borrow(), false);
-        }
         PLUGIN_THEMES => {
-            let cfg_snap = lock_or_recover(&eng.config).clone();
-            if enabled {
-                callbacks_v3::ensure_theme_thumbs_loaded_async(ui, false);
-                callbacks_v3::refresh_themes_ui(ui, &cfg_snap.theme);
-            } else if !ui.get_welcome_open() {
-                callbacks_v3::clear_theme_thumbs(ui);
-            }
-            callbacks_v3::apply_active_background(ui, &mut state.borrow_mut(), &cfg_snap);
+            let cfg = lock_or_recover(&eng.config).clone();
+            callbacks_v3::refresh_themes_ui(ui, &cfg.theme);
+            callbacks_v3::apply_active_background(ui, &mut state.borrow_mut(), &cfg);
         }
         PLUGIN_SCHEDULER => {
-            let mut s = state.borrow_mut();
-            if enabled {
-                let sc = lock_or_recover(&eng.config).scheduler.clone();
-                let e = eng.clone();
-                s.scheduler = Some(scheduler::SchedulerHandle::start(&sc, move |act| match act {
-                    scheduler::ScheduleAction::StartMouse(name) => {
-                        if !name.is_empty() {
-                            if let Some(slot) = storage::load_mouse_slot(&name) {
-                                let mut c = lock_or_recover(&e.config);
-                                c.clicker = slot.config;
-                                c.hotkeys.clicker_toggle = slot.hotkey;
-                            }
-                        }
-                        if e.state.load(Ordering::SeqCst) == STATE_IDLE {
-                            e.toggle_clicker();
-                        }
-                        e.dirty_ui.store(true, Ordering::Relaxed);
-                    }
-                    scheduler::ScheduleAction::StopAll => e.stop_all(),
-                    scheduler::ScheduleAction::StartMacro(name) => {
-                        if !name.is_empty() {
-                            if let Some(doc) = storage::load_named_macro(&name) {
-                                *lock_or_recover(&e.macro_doc) = doc;
-                            }
-                        }
-                        if e.state.load(Ordering::SeqCst) == STATE_IDLE {
-                            e.toggle_macro_play();
-                        }
-                        e.dirty_ui.store(true, Ordering::Relaxed);
-                    }
-                    scheduler::ScheduleAction::StartTrigger => {
-                        if lock_or_recover(&e.config)
-                            .plugins
-                            .is_enabled(PLUGIN_SCREEN_TRIGGER)
-                            && e.state.load(Ordering::SeqCst) == STATE_IDLE
-                        {
-                            e.toggle_color_watch();
-                        }
-                    }
-                    scheduler::ScheduleAction::OneShotFired(id) => {
-                        let snap = {
-                            let mut c = lock_or_recover(&e.config);
-                            let mut changed = false;
-                            for item in &mut c.scheduler.items {
-                                if item.id == id && item.enabled {
-                                    item.enabled = false;
-                                    changed = true;
-                                }
-                            }
-                            changed.then(|| c.clone())
-                        };
-                        if let Some(cfg) = snap {
-                            save_config_snapshot(cfg);
-                            e.dirty_ui.store(true, Ordering::Relaxed);
-                        }
-                    }
-                }));
-            } else if let Some(mut h) = s.scheduler.take() {
-                h.stop();
-            }
+            let sc = lock_or_recover(&eng.config).scheduler.clone();
+            callbacks_v3::refresh_scheduler_ui(ui, &sc);
+            let e = eng.clone();
+            state.borrow_mut().scheduler =
+                scheduler::SchedulerHandle::start(&sc, move |id, finished| scheduler::fire(&e, id, finished));
         }
         _ => {}
     }
-    if !enabled {
-        win32_input::trim_working_set();
+}
+
+/// Closes everything that uses a plugin, so its DLL can be unloaded. Saved settings stay.
+fn stop_plugin_features(id: &str, ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
+    match id {
+        PLUGIN_SCREEN_TRIGGER => {
+            eng.stop_all_and_wait(Duration::from_millis(800));
+            let mut s = state.borrow_mut();
+            if matches!(s.pick_mode, PickMode::ColorArea | PickMode::ColorImage) {
+                let cleanup = take_pick_cleanup(&mut s);
+                drop(s);
+                cleanup.finish(ui, state);
+            } else {
+                drop(s);
+            }
+            *lock_or_recover(&eng.color_template) = None;
+            *state.borrow().preview_tmpl.borrow_mut() = None;
+            ui.set_color_image_preview(slint::Image::default());
+            ui.set_is_watching(false);
+        }
+        PLUGIN_FLOATING_BAR => {
+            ensure_hud(ui.as_weak(), eng.clone(), &mut state.borrow_mut(), false);
+        }
+        PLUGIN_MULTI_SPOT => {
+            let (cleanup, gear) = {
+                let mut s = state.borrow_mut();
+                let cleanup = (s.pick_mode == PickMode::MultiClick).then(|| take_pick_cleanup(&mut s));
+                (cleanup, s.spot_gear.take())
+            };
+            if let Some(gear) = gear {
+                let _ = gear.hide();
+            }
+            if let Some(cleanup) = cleanup {
+                cleanup.finish(ui, state);
+            }
+        }
+        PLUGIN_THEMES => {
+            let mut s = state.borrow_mut();
+            s.live_bg = None;
+            callbacks_v3::clear_theme_thumbs(ui);
+        }
+        // Dropping the handle waits for the plugin's timer thread to end.
+        PLUGIN_SCHEDULER => state.borrow_mut().scheduler = None,
+        _ => {}
     }
+}
+
+fn plugin_name(id: &str) -> &str {
+    REGISTRY.iter().find(|m| m.id == id).map_or(id, |m| i18n::t(m.name_key))
+}
+
+/// Made for an older Relay, or for another processor type (x64 and ARM64 share one data folder).
+fn needs_replacing(meta: &plugin_cloud::InstalledPluginMeta) -> bool {
+    meta.abi_version != plugin_abi::RELAY_PLUGIN_ABI_VERSION || meta.arch != plugin_cloud::current_arch_key()
+}
+
+fn sync_plugin_state(id: &str, ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
+    let snap = {
+        let mut c = lock_or_recover(&eng.config);
+        c.plugins.set_enabled(id, state.borrow().plugin_host.is_loaded(id));
+        c.clone()
+    };
+    save_config_snapshot(snap.clone());
+    if id == PLUGIN_THEMES {
+        callbacks_v3::apply_active_background(ui, &mut state.borrow_mut(), &snap);
+    }
+    refresh_plugins_ui(ui, eng, &state.borrow());
+    sync_all(ui, eng, &state.borrow(), false);
+}
+
+/// Loads an installed plugin and turns its features on.
+pub(crate) fn activate_plugin(id: &str, ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) -> bool {
+    let loaded = plugin_cloud::plugin_dll_path(id).and_then(|dll| {
+        let mut s = state.borrow_mut();
+        let settings = s.cloud_installed.iter().find(|m| m.id == id).map(|m| m.settings.clone());
+        s.plugin_host.seed_settings(id, &settings.unwrap_or_default());
+        s.plugin_host.load_and_enable(id, &dll)
+    });
+    if let Err(err) = &loaded {
+        eprintln!("[relay-plugins] {id}: {err}");
+        show_toast(ui, &mut state.borrow_mut(), i18n::tf("plugins_load_failed", &[plugin_name(id)]));
+    }
+    if let Some(m) = state.borrow_mut().cloud_installed.iter_mut().find(|m| m.id == id) {
+        if loaded.is_ok() && !m.enabled {
+            m.enabled = true;
+            let _ = plugin_cloud::save_installed_meta(m);
+        }
+    }
+    sync_plugin_state(id, ui, eng, state);
+    if loaded.is_ok() {
+        start_plugin_features(id, ui, eng, state);
+        sync_all(ui, eng, &state.borrow(), false);
+    }
+    loaded.is_ok()
+}
+
+/// Turns a plugin's features off and unloads its DLL, so Windows releases the file.
+pub(crate) fn deactivate_plugin(id: &str, ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
+    if !state.borrow().plugin_host.is_loaded(id) {
+        return;
+    }
+    stop_plugin_features(id, ui, eng, state);
+    state.borrow_mut().plugin_host.unload(id);
+    sync_plugin_state(id, ui, eng, state);
+    win32_input::trim_working_set();
+}
+
+/// Reads the plugins folder again and loads every plugin that should be on.
+pub(crate) fn reload_installed_plugins(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
+    let installed = plugin_cloud::list_installed_plugins();
+    state.borrow_mut().cloud_installed = installed.clone();
+    for meta in installed.iter().filter(|m| m.enabled && !needs_replacing(m)) {
+        activate_plugin(&meta.id, ui, eng, state);
+    }
+    refresh_plugins_ui(ui, eng, &state.borrow());
+}
+
+/// Makes sure a plugin is on, downloading it first when needed.
+pub(crate) fn want_plugin(id: &str, ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
+    if state.borrow().plugin_host.is_loaded(id) || !REGISTRY.iter().any(|m| m.id == id) {
+        return;
+    }
+    let ready = state.borrow().cloud_installed.iter().any(|m| m.id == id && !needs_replacing(m))
+        && plugin_cloud::plugin_dll_path(id).is_ok_and(|p| p.is_file());
+    if ready {
+        activate_plugin(id, ui, eng, state);
+    } else {
+        request_install(id, ui, eng, state);
+    }
+}
+
+/// Queues a download; plugins are fetched one at a time.
+pub(crate) fn request_install(id: &str, ui: &MainWindow, eng: &Engine, state: &Rc<RefCell<UiState>>) {
+    let mut s = state.borrow_mut();
+    if s.cloud_downloading_id.as_deref() == Some(id) {
+        s.cloud_cancelled = false;
+    } else if !s.cloud_queue.iter().any(|q| q == id) {
+        s.cloud_queue.push_back(id.to_string());
+    }
+    start_next_download(&mut s);
+    refresh_plugins_ui(ui, eng, &s);
+}
+
+/// Returns whether there was a download to cancel.
+fn cancel_install(id: &str, s: &mut UiState) -> bool {
+    if s.cloud_downloading_id.as_deref() == Some(id) && !s.cloud_cancelled {
+        s.cloud_cancelled = true;
+        return true;
+    }
+    let before = s.cloud_queue.len();
+    s.cloud_queue.retain(|q| q != id);
+    s.cloud_queue.len() != before
+}
+
+pub(crate) fn cancel_all_installs(s: &mut UiState) {
+    s.cloud_queue.clear();
+    s.cloud_cancelled = s.cloud_downloading_id.is_some();
+}
+
+fn start_next_download(s: &mut UiState) {
+    if s.cloud_downloading_id.is_some() {
+        return;
+    }
+    let Some(id) = s.cloud_queue.pop_front() else { return };
+    s.cloud_downloading_id = Some(id.clone());
+    s.cloud_cancelled = false;
+    let cached = s.cloud_catalog.iter().find(|p| p.id == id).cloned();
+    let tx = s.cloud_tx.clone();
+    std::thread::spawn(move || {
+        let entry = cached.map_or_else(
+            || {
+                let found = plugin_cloud::fetch_catalog()?.plugins.into_iter().find(|p| p.id == id);
+                found.ok_or_else(|| "not in the plugin catalog".to_string())
+            },
+            Ok,
+        );
+        let result = entry.and_then(|e| plugin_cloud::download_plugin(&e));
+        let _ = tx.send(CloudPluginEvent::DownloadDone { id, result });
+    });
+}
+
+/// Handles a finished catalog check or download. Runs on the UI thread.
+pub(crate) fn on_cloud_event(ev: CloudPluginEvent, ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
+    match ev {
+        CloudPluginEvent::CatalogLoaded(result) => {
+            let outdated: Vec<String> = {
+                let mut s = state.borrow_mut();
+                s.cloud_loading = false;
+                s.cloud_offline = result.is_err();
+                if let Ok(catalog) = result {
+                    s.cloud_catalog = catalog.plugins;
+                }
+                s.cloud_installed.iter().filter(|m| needs_replacing(m)).map(|m| m.id.clone()).collect()
+            };
+            if !outdated.is_empty() {
+                let offline = state.borrow().cloud_offline;
+                let key = if offline { "plugins_update_offline" } else { "plugins_updating" };
+                show_toast(ui, &mut state.borrow_mut(), i18n::t(key));
+                if !offline {
+                    for id in &outdated {
+                        request_install(id, ui, eng, state);
+                    }
+                }
+            }
+        }
+        CloudPluginEvent::DownloadDone { id, result } => {
+            let cancelled = {
+                let mut s = state.borrow_mut();
+                s.cloud_downloading_id = None;
+                std::mem::take(&mut s.cloud_cancelled)
+            };
+            if cancelled {
+                plugin_cloud::discard_staged_plugin(&id);
+            } else if let Err(err) = result.and_then(|meta| finish_install(meta, ui, eng, state)) {
+                eprintln!("[relay-plugins] {id}: {err}");
+                let msg = i18n::tf("plugins_install_failed", &[plugin_name(&id)]);
+                show_toast(ui, &mut state.borrow_mut(), msg);
+            }
+            start_next_download(&mut state.borrow_mut());
+        }
+    }
+    refresh_plugins_ui(ui, eng, &state.borrow());
+}
+
+/// Swaps a downloaded plugin in for the old version, if any, and turns it on.
+fn finish_install(
+    meta: plugin_cloud::InstalledPluginMeta,
+    ui: &MainWindow,
+    eng: &Arc<Engine>,
+    state: &Rc<RefCell<UiState>>,
+) -> Result<(), String> {
+    let id = meta.id.clone();
+    let previous = state.borrow().cloud_installed.iter().find(|m| m.id == id).cloned();
+    let was_loaded = state.borrow().plugin_host.is_loaded(&id);
+    deactivate_plugin(&id, ui, eng, state);
+    let installed = match plugin_cloud::install_staged_plugin(meta, previous.as_ref()) {
+        Ok(installed) => installed,
+        Err(err) => {
+            if was_loaded {
+                activate_plugin(&id, ui, eng, state);
+            }
+            return Err(err);
+        }
+    };
+    let turn_on = installed.enabled;
+    {
+        let mut s = state.borrow_mut();
+        s.cloud_installed.retain(|m| m.id != id);
+        s.cloud_installed.push(installed);
+    }
+    if !turn_on || activate_plugin(&id, ui, eng, state) {
+        let key = if previous.is_some() { "plugins_updated" } else { "plugins_installed" };
+        show_toast(ui, &mut state.borrow_mut(), i18n::tf(key, &[plugin_name(&id)]));
+    }
+    Ok(())
 }
 
 pub(crate) fn wire_plugins(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
     {
         let uw = ui.as_weak();
         let e = eng.clone();
+        let st = state.clone();
         ui.on_search_plugins(move |query| {
             if let Some(u) = uw.upgrade() {
                 u.set_plugin_search_text(query);
-                refresh_plugins_ui(&u, &e);
+                refresh_plugins_ui(&u, &e, &st.borrow());
             }
         });
     }
     {
         let uw = ui.as_weak();
         let e = eng.clone();
+        let st = state.clone();
         ui.on_set_plugin_filter(move |f| {
             sfx::play(sfx::Sound::Tap);
             if let Some(u) = uw.upgrade() {
                 u.set_plugin_filter(f);
-                refresh_plugins_ui(&u, &e);
+                refresh_plugins_ui(&u, &e, &st.borrow());
             }
         });
     }
-
     {
+        // Off to on installs (or loads) the plugin; on to off removes it but keeps its settings.
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_plugin(move |id| {
-            let Some(meta) = REGISTRY.iter().find(|m| m.id == id.as_str()) else {
-                return;
-            };
-            sfx::play(sfx::Sound::Tap);
             let Some(u) = uw.upgrade() else { return };
-            let (next, snapshot) = {
-                let mut cfg = lock_or_recover(&e.config);
-                let next = !cfg.plugins.is_enabled(meta.id);
-                if next {
-                    let dll_ok = plugin_cloud::plugin_dll_path(meta.id)
-                        .map(|p| p.is_file())
-                        .unwrap_or(false);
-                    if !dll_ok {
-                        drop(cfg);
-                        show_toast(&u, &mut st.borrow_mut(), "Install this plugin first.");
-                        return;
-                    }
-                }
-                cfg.plugins.set_enabled(meta.id, next);
-                (next, cfg.clone())
-            };
-            {
-                let mut s = st.borrow_mut();
-                if next {
-                    if let Ok(dll) = plugin_cloud::plugin_dll_path(meta.id) {
-                        let _ = s.plugin_host.load_and_enable(meta.id, &dll);
-                    }
-                } else {
-                    s.plugin_host.unload(meta.id);
-                }
-                if let Some(m) = s.cloud_installed.iter_mut().find(|m| m.id == meta.id) {
-                    m.enabled = next;
-                    let _ = plugin_cloud::save_installed_meta(m);
-                }
-            }
-            save_config_snapshot(snapshot);
-            apply_plugin_toggle_side_effects(meta.id, next, &u, &e, &st);
-            let s = st.borrow();
-            refresh_plugins_ui_with_state(
-                &u,
-                &e,
-                &s.cloud_installed,
-                s.cloud_downloading_id.as_deref(),
-            );
-        });
-    }
-
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
-        ui.on_plugin_setting_action(move |plugin_id, key| {
-            if key.as_str() == "clean_cache" {
-                if let Some(u) = uw.upgrade() {
-                    match clean_disk_cache(plugin_id.as_str()) {
-                        Ok(bytes) => {
-                            show_toast(
-                                &u,
-                                &mut st.borrow_mut(),
-                                i18n::tf("plugins_cache_freed", &[&format_cache_size(bytes)]),
-                            );
-                        }
-                        Err(err) => show_toast(&u, &mut st.borrow_mut(), err),
-                    }
-                    refresh_plugins_ui(&u, &e);
-                }
-            }
-        });
-    }
-
-    // ─── Cloud DLL Plugins ───
-    {
-        let uw = ui.as_weak();
-        let st = state.clone();
-        ui.on_refresh_cloud_plugins(move || {
             sfx::play(sfx::Sound::Tap);
-            if let Some(u) = uw.upgrade() {
-                start_cloud_catalog_fetch(&u, &mut st.borrow_mut());
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
-        ui.on_install_cloud_plugin(move |id| {
-            let id_s = id.to_string();
-            let (cached_entry, tx) = {
-                let mut s = st.borrow_mut();
-                if s.cloud_downloading_id.is_some() {
-                    return;
-                }
-                let entry = s.cloud_catalog.iter().find(|p| p.id == id_s).cloned();
-                s.cloud_downloading_id = Some(id_s.clone());
-                (entry, s.cloud_tx.clone())
-            };
-            sfx::play(sfx::Sound::Tap);
-            if let Some(u) = uw.upgrade() {
-                let s = st.borrow();
-                refresh_plugins_ui_with_state(
-                    &u,
-                    &e,
-                    &s.cloud_installed,
-                    s.cloud_downloading_id.as_deref(),
-                );
-            }
-            std::thread::spawn(move || {
-                let res = match cached_entry {
-                    Some(entry) => plugin_cloud::download_and_install_plugin(&entry, |_g, _t| {}),
-                    None => plugin_cloud::fetch_catalog().and_then(|cat| {
-                        let entry = cat
-                            .plugins
-                            .into_iter()
-                            .find(|p| p.id == id_s)
-                            .ok_or_else(|| format!("Plugin '{id_s}' not found in catalog"))?;
-                        plugin_cloud::download_and_install_plugin(&entry, |_g, _t| {})
-                    }),
-                };
-                let _ = tx.send(CloudPluginEvent::InstallDone {
-                    id: id_s,
-                    result: res,
-                });
-            });
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let st = state.clone();
-        ui.on_toggle_cloud_plugin(move |id| {
-            let id_s = id.to_string();
-            sfx::play(sfx::Sound::Tap);
-            let mut s = st.borrow_mut();
-            let Some(idx) = s.cloud_installed.iter().position(|m| m.id == id_s) else {
-                return;
-            };
-            let next_enabled = !s.cloud_installed[idx].enabled;
-            let mut meta = s.cloud_installed[idx].clone();
-            let toast_msg = if next_enabled {
-                let load_res = plugin_cloud::plugin_dll_path(&id_s).and_then(|dll| {
-                    s.plugin_host.seed_settings(&id_s, &meta.settings);
-                    s.plugin_host.load_and_enable(&id_s, &dll)
-                });
-                match load_res {
-                    Ok(_) => {
-                        meta.enabled = true;
-                        let _ = plugin_cloud::save_installed_meta(&meta);
-                        s.cloud_installed[idx] = meta;
-                        format!("Enabled {}", id_s)
-                    }
-                    Err(err) => {
-                        meta.enabled = false;
-                        let _ = plugin_cloud::save_installed_meta(&meta);
-                        s.cloud_installed[idx] = meta;
-                        format!("Failed to load {id_s}: {err}")
-                    }
-                }
+            let cancelled = cancel_install(&id, &mut st.borrow_mut());
+            if cancelled {
+                refresh_plugins_ui(&u, &e, &st.borrow());
+            } else if st.borrow().plugin_host.is_loaded(&id) {
+                remove_plugin(&id, false, &u, &e, &st);
             } else {
-                s.plugin_host.unload(&id_s);
-                meta.enabled = false;
-                let _ = plugin_cloud::save_installed_meta(&meta);
-                s.cloud_installed[idx] = meta;
-                win32_input::trim_working_set();
-                format!("Disabled {}", id_s)
-            };
-            if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, toast_msg);
-                refresh_cloud_plugins_ui(&u, &s);
+                want_plugin(&id, &u, &e, &st);
             }
         });
     }
@@ -503,8 +484,10 @@ pub(crate) fn wire_plugins(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
-        ui.on_uninstall_cloud_plugin(move |id| {
-            remove_plugin_impl(&id, false, &uw, &e, &st);
+        ui.on_install_plugin(move |id| {
+            let Some(u) = uw.upgrade() else { return };
+            sfx::play(sfx::Sound::Tap);
+            request_install(&id, &u, &e, &st);
         });
     }
     {
@@ -512,56 +495,33 @@ pub(crate) fn wire_plugins(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_remove_plugin_confirm(move |id, delete_data| {
-            remove_plugin_impl(&id, delete_data, &uw, &e, &st);
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let st = state.clone();
-        ui.on_cloud_plugin_setting_changed(move |id, key, val| {
-            let id_s = id.to_string();
-            let k_s = key.to_string();
-            let v_s = val.to_string();
-            let mut s = st.borrow_mut();
-            if let Some(meta) = s.cloud_installed.iter_mut().find(|m| m.id == id_s) {
-                meta.settings.insert(k_s.clone(), v_s.clone());
-                let _ = plugin_cloud::save_installed_meta(meta);
-            }
-            let msg = if s.plugin_host.is_loaded(&id_s) {
-                match s.plugin_host.set_setting(&id_s, &k_s, &v_s) {
-                    Ok(()) => format!("Updated {k_s}"),
-                    Err(e) => format!("Setting error: {e}"),
-                }
-            } else {
-                format!("Saved {k_s}")
-            };
-            if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, msg);
-                refresh_cloud_plugins_ui(&u, &s);
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let st = state.clone();
-        ui.on_cloud_plugin_action(move |id, key| {
-            let id_s = id.to_string();
-            let k_s = key.to_string();
+            let Some(u) = uw.upgrade() else { return };
             sfx::play(sfx::Sound::Tap);
-            let mut s = st.borrow_mut();
-            let msg = match s.plugin_host.trigger_action(&id_s, &k_s) {
-                Ok(()) => format!("Ran {k_s}"),
-                Err(e) => format!("Action failed: {e}"),
-            };
+            remove_plugin(&id, delete_data, &u, &e, &st);
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_refresh_plugin_catalog(move || {
+            sfx::play(sfx::Sound::Tap);
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, msg);
+                start_cloud_catalog_fetch(&mut st.borrow_mut());
+                refresh_plugins_ui(&u, &e, &st.borrow());
             }
         });
     }
+    ui.on_open_plugin_page(|id| {
+        sfx::play(sfx::Sound::Tap);
+        if REGISTRY.iter().any(|m| m.id == id.as_str()) {
+            win_app::open_url(&format!("https://github.com/SanderNL10/Relay/tree/main/plugins/{id}"));
+        }
+    });
 }
 
 fn clear_plugin_saved_data(id: &str, eng: &Arc<Engine>, ui: &MainWindow) {
-    let _ = clean_disk_cache(id);
+    let _ = std::fs::remove_dir_all(storage::plugin_cache_dir(id));
     let snap = {
         let mut c = lock_or_recover(&eng.config);
         match id {
@@ -602,177 +562,42 @@ fn clear_plugin_saved_data(id: &str, eng: &Arc<Engine>, ui: &MainWindow) {
     }
 }
 
-fn remove_plugin_impl(
-    id: &str,
-    delete_data: bool,
-    uw: &slint::Weak<MainWindow>,
-    eng: &Arc<Engine>,
-    st: &Rc<RefCell<UiState>>,
-) {
-    let id_s = id.to_string();
-    sfx::play(sfx::Sound::Tap);
-    let snapshot = {
-        let mut cfg = lock_or_recover(&eng.config);
-        cfg.plugins.set_enabled(&id_s, false);
-        cfg.clone()
-    };
-    save_config_snapshot(snapshot);
-    if let Some(u) = uw.upgrade() {
-        apply_plugin_toggle_side_effects(&id_s, false, &u, eng, st);
-        if delete_data {
-            clear_plugin_saved_data(&id_s, eng, &u);
-            sync_all(&u, eng, &st.borrow(), false);
-        }
+fn remove_plugin(id: &str, delete_data: bool, ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
+    cancel_install(id, &mut state.borrow_mut());
+    deactivate_plugin(id, ui, eng, state);
+    if delete_data {
+        clear_plugin_saved_data(id, eng, ui);
     }
-    let mut s = st.borrow_mut();
-    // Always unload DLL first so Windows releases the file lock before deleting.
-    s.plugin_host.unload(&id_s);
-    let toast_msg = match plugin_cloud::remove_installed_files(&id_s) {
+    let key = match plugin_cloud::remove_installed_files(id) {
         Ok(()) => {
-            s.cloud_installed.retain(|m| m.id != id_s);
-            win32_input::trim_working_set();
-            if delete_data {
-                format!("Removed {id_s} and deleted data")
-            } else {
-                format!("Removed {id_s} (kept data)")
-            }
+            state.borrow_mut().cloud_installed.retain(|m| m.id != id);
+            "plugins_removed"
         }
-        Err(err) => format!("Remove failed: {err}"),
+        Err(err) => {
+            eprintln!("[relay-plugins] {id}: {err}");
+            "plugins_remove_failed"
+        }
     };
-    if let Some(u) = uw.upgrade() {
-        show_toast(&u, &mut s, toast_msg);
-        refresh_plugins_ui_with_state(
-            &u,
-            eng,
-            &s.cloud_installed,
-            s.cloud_downloading_id.as_deref(),
-        );
-        refresh_cloud_plugins_ui(&u, &s);
-    }
+    show_toast(ui, &mut state.borrow_mut(), i18n::tf(key, &[plugin_name(id)]));
+    refresh_plugins_ui(ui, eng, &state.borrow());
+    sync_all(ui, eng, &state.borrow(), false);
 }
 
 pub(crate) enum CloudPluginEvent {
     CatalogLoaded(Result<plugin_cloud::CloudCatalog, String>),
-    InstallDone {
+    DownloadDone {
         id: String,
         result: Result<plugin_cloud::InstalledPluginMeta, String>,
     },
 }
 
-pub(crate) fn start_cloud_catalog_fetch(ui: &MainWindow, s: &mut UiState) {
+pub(crate) fn start_cloud_catalog_fetch(s: &mut UiState) {
     if s.cloud_loading {
         return;
     }
     s.cloud_loading = true;
-    s.cloud_status = "Checking...".to_string();
     let tx = s.cloud_tx.clone();
-    refresh_cloud_plugins_ui(ui, s);
     std::thread::spawn(move || {
-        let res = plugin_cloud::fetch_catalog();
-        let _ = tx.send(CloudPluginEvent::CatalogLoaded(res));
+        let _ = tx.send(CloudPluginEvent::CatalogLoaded(plugin_cloud::fetch_catalog()));
     });
-}
-
-fn format_bytes_short(bytes: u64) -> String {
-    if bytes == 0 {
-        String::new()
-    } else if bytes < 1024 * 1024 {
-        format!("{:.0} KB", bytes as f64 / 1024.0)
-    } else {
-        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
-    }
-}
-
-pub(crate) fn refresh_cloud_plugins_ui(ui: &MainWindow, s: &UiState) {
-    let arch = plugin_cloud::current_arch_key();
-    let loaded_manifests = s.plugin_host.list_manifests();
-    let mut items: Vec<CloudPluginItem> = Vec::new();
-    let mut seen_ids = std::collections::HashSet::new();
-
-    for entry in &s.cloud_catalog {
-        seen_ids.insert(entry.id.clone());
-        let inst = s.cloud_installed.iter().find(|m| m.id == entry.id);
-        let asset_size = entry
-            .assets
-            .get(arch)
-            .map(|a| a.size_bytes)
-            .unwrap_or(0);
-        let has_update = inst
-            .map(|m| updater::is_newer(&entry.version, &m.version))
-            .unwrap_or(false);
-        let downloading = s.cloud_downloading_id.as_deref() == Some(entry.id.as_str());
-        let settings = build_cloud_settings(&entry.id, inst, &loaded_manifests);
-
-        items.push(CloudPluginItem {
-            id: entry.id.as_str().into(),
-            name: entry.name.as_str().into(),
-            version: entry.version.as_str().into(),
-            installed_version: inst.map(|m| m.version.as_str()).unwrap_or("").into(),
-            desc: entry.description.as_str().into(),
-            author: entry.author.as_str().into(),
-            size_label: format_bytes_short(asset_size).into(),
-            installed: inst.is_some(),
-            enabled: inst.map(|m| m.enabled).unwrap_or(false),
-            downloading,
-            has_update,
-            offline_only: false,
-            settings: ModelRc::new(VecModel::from(settings)),
-        });
-    }
-
-    // Show already-installed DLL plugins even when offline / catalog unreachable.
-    for inst in &s.cloud_installed {
-        if seen_ids.contains(&inst.id) {
-            continue;
-        }
-        let settings = build_cloud_settings(&inst.id, Some(inst), &loaded_manifests);
-        items.push(CloudPluginItem {
-            id: inst.id.as_str().into(),
-            name: inst.name.as_str().into(),
-            version: inst.version.as_str().into(),
-            installed_version: inst.version.as_str().into(),
-            desc: inst.description.as_str().into(),
-            author: inst.author.as_str().into(),
-            size_label: format_bytes_short(inst.size_bytes).into(),
-            installed: true,
-            enabled: inst.enabled,
-            downloading: false,
-            has_update: false,
-            offline_only: true,
-            settings: ModelRc::new(VecModel::from(settings)),
-        });
-    }
-
-    ui.set_cloud_plugins(ModelRc::new(VecModel::from(items)));
-    ui.set_cloud_status_text(s.cloud_status.as_str().into());
-    ui.set_cloud_loading(s.cloud_loading);
-    ui.set_cloud_offline(s.cloud_offline);
-}
-
-fn build_cloud_settings(
-    id: &str,
-    inst: Option<&plugin_cloud::InstalledPluginMeta>,
-    manifests: &[plugin_abi::PluginManifest],
-) -> Vec<PluginSettingItem> {
-    let Some(manifest) = manifests.iter().find(|m| m.id == id) else {
-        return Vec::new();
-    };
-    manifest
-        .settings
-        .iter()
-        .map(|st| {
-            let value = inst
-                .and_then(|m| m.settings.get(&st.key))
-                .cloned()
-                .unwrap_or_else(|| st.default.clone());
-            PluginSettingItem {
-                key: st.key.as_str().into(),
-                label: st.label.as_str().into(),
-                kind: st.kind,
-                value: value.into(),
-                placeholder: st.placeholder.as_str().into(),
-                action_label: st.action_label.as_str().into(),
-            }
-        })
-        .collect()
 }

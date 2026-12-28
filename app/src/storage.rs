@@ -148,25 +148,6 @@ pub fn wipe_selected_data(
     )
 }
 
-/// Returns total disk usage in bytes for a directory tree (0 if missing).
-pub fn dir_size_bytes(dir: &Path) -> u64 {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return 0;
-    };
-    let mut total: u64 = 0;
-    for e in entries.flatten() {
-        let p = e.path();
-        if let Ok(meta) = e.metadata() {
-            if meta.is_dir() {
-                total = total.saturating_add(dir_size_bytes(&p));
-            } else {
-                total = total.saturating_add(meta.len());
-            }
-        }
-    }
-    total
-}
-
 /// Writes bytes to a sibling temp file, then renames it over `path` so a crash
 /// or power loss mid-write never leaves a truncated file behind.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -260,6 +241,9 @@ fn sanitize_macro_doc(doc: &mut MacroDoc) {
         step.button = step.button.min(4);
         step.vk_code = step.vk_code.min(0xFF);
         step.modifiers &= 0x7;
+        if step.step_type != 1 {
+            step.drag_to = None;
+        }
         step.scroll_delta = step.scroll_delta.clamp(-12_000, 12_000);
         if step.step_type == 2 && step.vk_code == 0 {
             step.enabled = false;

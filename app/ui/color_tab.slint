@@ -1,6 +1,6 @@
 import { Mac, Fx } from "theme.slint";
 import { Tr } from "i18n.slint";
-import { KbdCap, MacBtn, MacDivider, MacGroup, MacInput, MacSegmented } from "widgets.slint";
+import { GlassFill, KbdCap, MacBtn, MacDivider, MacGroup, MacInput, MacSegmented } from "widgets.slint";
 
 export component ColorTab inherits VerticalLayout {
     in property <string> color-area-text;
@@ -148,7 +148,7 @@ export component ColorTab inherits VerticalLayout {
                     padding-right: 16px;
                     alignment: space-between;
                     Text { text: Tr.trigger-match; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                    MacSegmented {
+                    MacSegmented { label: Tr.trigger-match;
                         width: 210px;
                         height: 28px;
                         y: (parent.height - self.height) / 2;
@@ -169,7 +169,7 @@ export component ColorTab inherits VerticalLayout {
                     padding-right: 16px;
                     alignment: space-between;
                     Text { text: Tr.trigger-search; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                    MacSegmented {
+                    MacSegmented { label: Tr.trigger-search;
                         width: 210px;
                         height: 28px;
                         y: (parent.height - self.height) / 2;
@@ -218,7 +218,7 @@ export component ColorTab inherits VerticalLayout {
                     padding-right: 16px;
                     alignment: space-between;
                     Text { text: Tr.trigger-when-matched; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                    MacSegmented {
+                    MacSegmented { label: Tr.trigger-when-matched;
                         width: 210px;
                         height: 28px;
                         y: (parent.height - self.height) / 2;
@@ -236,7 +236,7 @@ export component ColorTab inherits VerticalLayout {
                     padding-right: 16px;
                     alignment: space-between;
                     Text { text: Tr.clicker-mouse-button; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                    MacSegmented {
+                    MacSegmented { label: Tr.clicker-mouse-button;
                         width: 210px;
                         height: 28px;
                         y: (parent.height - self.height) / 2;
@@ -283,7 +283,7 @@ export component ColorTab inherits VerticalLayout {
                     padding-right: 16px;
                     alignment: space-between;
                     Text { text: Tr.trigger-after-match; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                    MacSegmented {
+                    MacSegmented { label: Tr.trigger-after-match;
                         width: 210px;
                         height: 28px;
                         y: (parent.height - self.height) / 2;
@@ -304,7 +304,7 @@ export component ColorTab inherits VerticalLayout {
                     HorizontalLayout {
                         spacing: 6px;
                         alignment: end;
-                        MacInput {
+                        MacInput { label: Tr.trigger-cooldown;
                             width: 68px;
                             height: 28px;
                             y: (parent.height - self.height) / 2;
@@ -377,6 +377,7 @@ export component ColorTab inherits VerticalLayout {
     Rectangle {
         height: 56px;
         background: Mac.footer;
+        GlassFill { }
         Rectangle { y: 0; width: parent.width; height: 1px; background: Mac.seam; }
 
         HorizontalLayout {

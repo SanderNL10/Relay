@@ -15,3 +15,7 @@ opt-level = "z"
 lto = "thin"
 strip = true
 panic = "abort"
+
+# Themes draws every frame, so speed matters more than size.
+[profile.release.package.relay_themes]
+opt-level = 3
