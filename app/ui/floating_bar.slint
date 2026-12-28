@@ -1,6 +1,7 @@
 import { Mac, Fx } from "theme.slint";
 import { Tr } from "i18n.slint";
 import { MacBtn } from "widgets.slint";
+import { DragGrip, IconClose } from "icons.slint";
 
 export component FloatingBarWindow inherits Window {
     default-font-family: Tr.font-family;
@@ -40,9 +41,9 @@ export component FloatingBarWindow inherits Window {
     Rectangle {
         width: parent.width;
         height: parent.height;
-        border-radius: 12px;
+        border-radius: 8px;
         clip: true;
-        background: #171717;
+        background: Mac.window;
 
         drag-ta := TouchArea {
             mouse-cursor: move;
@@ -64,30 +65,23 @@ export component FloatingBarWindow inherits Window {
         }
 
         HorizontalLayout {
-            padding-left: 10px;
-            padding-right: 6px;
+            padding-left: 8px;
+            padding-right: 8px;
             spacing: 8px;
 
             // 2x3 drag grip cue
-            Rectangle {
-                width: 8px;
-                height: 14px;
+            DragGrip {
                 y: (parent.height - self.height) / 2;
-                Rectangle { x: 1px; y: 1px; width: 2px; height: 2px; border-radius: 1px; background: drag-ta.has-hover ? #FFFFFFAA : #FFFFFF66; }
-                Rectangle { x: 5px; y: 1px; width: 2px; height: 2px; border-radius: 1px; background: drag-ta.has-hover ? #FFFFFFAA : #FFFFFF66; }
-                Rectangle { x: 1px; y: 6px; width: 2px; height: 2px; border-radius: 1px; background: drag-ta.has-hover ? #FFFFFFAA : #FFFFFF66; }
-                Rectangle { x: 5px; y: 6px; width: 2px; height: 2px; border-radius: 1px; background: drag-ta.has-hover ? #FFFFFFAA : #FFFFFF66; }
-                Rectangle { x: 1px; y: 11px; width: 2px; height: 2px; border-radius: 1px; background: drag-ta.has-hover ? #FFFFFFAA : #FFFFFF66; }
-                Rectangle { x: 5px; y: 11px; width: 2px; height: 2px; border-radius: 1px; background: drag-ta.has-hover ? #FFFFFFAA : #FFFFFF66; }
+                tint: drag-ta.has-hover ? Mac.label : Mac.label-ter;
             }
 
             if root.show-status : Rectangle {
                 width: 8px; height: 8px;
                 y: (parent.height - self.height) / 2;
                 border-radius: 4px;
-                background: status-kind == 1 ? #FFFFFF
+                background: status-kind == 1 ? Mac.accent
                     : status-kind == 2 ? Mac.red
-                    : status-kind == 3 ? Mac.label-sec
+                    : status-kind == 3 ? Mac.accent
                     : Mac.label-ter;
                 animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             }
@@ -103,10 +97,10 @@ export component FloatingBarWindow inherits Window {
                 overflow: elide;
             }
 
-            if root.show-clicker-btn : MacBtn { min-width: 72px; height: 28px; compact: true; y: (parent.height - self.height) / 2; text: root.is-running ? Tr.stop : Tr.click; shortcut: root.hk-clicker; primary: true; running: root.is-running; disabled: root.is-recording || root.is-playing; font-sz: 12px; clicked => { root.toggle-clicker(); } }
-            if root.show-play-btn : MacBtn { min-width: 68px; height: 28px; compact: true; y: (parent.height - self.height) / 2; text: root.is-playing ? Tr.stop : Tr.play; shortcut: root.hk-play; running: root.is-playing; disabled: root.is-recording || root.is-running; font-sz: 12px; clicked => { root.toggle-play(); } }
-            if root.show-rec-btn : MacBtn { min-width: 72px; height: 28px; compact: true; y: (parent.height - self.height) / 2; text: root.is-recording ? Tr.stop : Tr.rec; shortcut: root.hk-record; record-dot: true; running: root.is-recording; disabled: root.is-running || root.is-playing; font-sz: 12px; clicked => { root.toggle-record(); } }
-            if root.show-open-btn : MacBtn { min-width: 54px; height: 28px; compact: true; y: (parent.height - self.height) / 2; text: Tr.open; font-sz: 12px; clicked => { root.open-main(); } }
+            if root.show-clicker-btn : MacBtn { horizontal-stretch: 0; min-width: 72px; height: 28px; compact: true; y: (parent.height - self.height) / 2; text: root.is-running ? Tr.stop : Tr.click; shortcut: root.hk-clicker; primary: true; running: root.is-running; disabled: root.is-recording || root.is-playing; font-sz: 12px; clicked => { root.toggle-clicker(); } }
+            if root.show-play-btn : MacBtn { horizontal-stretch: 0; min-width: 68px; height: 28px; compact: true; y: (parent.height - self.height) / 2; text: root.is-playing ? Tr.stop : Tr.play; shortcut: root.hk-play; running: root.is-playing; disabled: root.is-recording || root.is-running; font-sz: 12px; clicked => { root.toggle-play(); } }
+            if root.show-rec-btn : MacBtn { horizontal-stretch: 0; min-width: 72px; height: 28px; compact: true; y: (parent.height - self.height) / 2; text: root.is-recording ? Tr.stop : Tr.rec; shortcut: root.hk-record; record-dot: true; running: root.is-recording; disabled: root.is-running || root.is-playing; font-sz: 12px; clicked => { root.toggle-record(); } }
+            if root.show-open-btn : MacBtn { horizontal-stretch: 0; min-width: 54px; height: 28px; compact: true; y: (parent.height - self.height) / 2; text: Tr.open; font-sz: 12px; clicked => { root.open-main(); } }
 
             // Dismiss button to hide floating bar without returning to Settings
             Rectangle {
@@ -115,27 +109,17 @@ export component FloatingBarWindow inherits Window {
                 y: (parent.height - self.height) / 2;
                 border-radius: 6px;
                 border-width: 1px;
-                border-color: hcta.has-hover ? Mac.red.with-alpha(0.55) : #FFFFFF14;
-                background: hcta.pressed ? Mac.red-bot : hcta.has-hover ? Mac.red.with-alpha(0.24) : #222222;
+                border-color: hcta.has-hover ? Mac.red.with-alpha(0.55) : Mac.group-border;
+                background: hcta.pressed ? Mac.red-bot : hcta.has-hover ? Mac.danger-soft : Mac.btn-top;
                 animate background, border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 hcta := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { root.close-hud(); }
                 }
-                Path {
+                IconClose {
                     x: (parent.width - 10px) / 2;
                     y: (parent.height - 10px) / 2;
-                    width: 10px;
-                    height: 10px;
-                    viewbox-width: 10;
-                    viewbox-height: 10;
-                    stroke: hcta.has-hover ? Mac.red : Mac.label-sec;
-                    stroke-width: 1.5px;
-                    animate stroke { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    MoveTo { x: 1.5; y: 1.5; }
-                    LineTo { x: 8.5; y: 8.5; }
-                    MoveTo { x: 8.5; y: 1.5; }
-                    LineTo { x: 1.5; y: 8.5; }
+                    tint: hcta.has-hover ? Mac.red : Mac.label-sec;
                 }
             }
         }
@@ -143,7 +127,7 @@ export component FloatingBarWindow inherits Window {
         Rectangle {
             width: parent.width;
             height: parent.height;
-            border-radius: 12px;
+            border-radius: 8px;
             background: transparent;
             border-width: 1px;
             border-color: #FFFFFF14;

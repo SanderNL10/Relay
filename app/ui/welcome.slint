@@ -1,0 +1,1540 @@
+import { ScrollView } from "std-widgets.slint";
+import { Mac, Fx, ThemeCardItem } from "theme.slint";
+import { Tr, LanguageItem } from "i18n.slint";
+import { KbdCap, MacBtn, MacDivider, MacSegmented, MacSwitch } from "widgets.slint";
+
+// Unslopped flat vector Relay cursor silhouette (matches assets/relay_icon.png with no square seam)
+component RelayMark inherits Rectangle {
+    in property <length> box-size: 48px;
+    width: root.box-size;
+    height: root.box-size;
+    border-radius: 12px;
+    background: #19191B;
+    border-width: 1px;
+    border-color: #EDEDED18;
+
+    Path {
+        x: (parent.width - 24px) / 2;
+        y: (parent.height - 24px) / 2;
+        width: 24px;
+        height: 24px;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: #EDEDED;
+        MoveTo { x: 26; y: 16; }
+        LineTo { x: 82; y: 54; }
+        CubicTo { control-1-x: 84; control-1-y: 56; control-2-x: 83; control-2-y: 60; x: 78; y: 60; }
+        LineTo { x: 54; y: 60; }
+        LineTo { x: 34; y: 84; }
+        CubicTo { control-1-x: 31; control-1-y: 87; control-2-x: 26; control-2-y: 85; x: 26; y: 80; }
+        Close {}
+    }
+}
+
+component GuideRow inherits Rectangle {
+    in property <string> title;
+    in property <string> desc;
+    in property <string> keycap;
+    in property <int> icon-kind: 0; // 0=Mouse, 1=Macro, 2=Stop
+    in property <bool> active: false;
+    callback hovered();
+    callback clicked();
+
+    height: 72px;
+    background: root.active ? #232325 : (ta.has-hover ? #1F1F22 : transparent);
+    animate background { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.move {
+                root.hovered();
+            }
+        }
+        clicked => { root.clicked(); }
+    }
+
+    // Active left accent bar
+    Rectangle {
+        x: 0px;
+        y: 20px;
+        width: 2px;
+        height: 32px;
+        border-radius: 1px;
+        background: root.active ? #EDEDED : transparent;
+        animate background { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
+
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 12px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 12px;
+            alignment: start;
+
+            // Fixed 20px line-icon column (1.5px stroke, neutral ramp)
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+
+                if root.icon-kind == 0 : Path {
+                    width: 18px;
+                    height: 18px;
+                    x: 1px;
+                    y: 1px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    stroke: root.active ? #EDEDED : #A1A1A6;
+                    stroke-width: 1.5px;
+                    fill: transparent;
+                    MoveTo { x: 12; y: 3; }
+                    CubicTo { control-1-x: 8; control-1-y: 3; control-2-x: 6; control-2-y: 6; x: 6; y: 10; }
+                    LineTo { x: 6; y: 15; }
+                    CubicTo { control-1-x: 6; control-1-y: 19; control-2-x: 8.5; control-2-y: 21; x: 12; y: 21; }
+                    CubicTo { control-1-x: 15.5; control-1-y: 21; control-2-x: 18; control-2-y: 19; x: 18; y: 15; }
+                    LineTo { x: 18; y: 10; }
+                    CubicTo { control-1-x: 18; control-1-y: 6; control-2-x: 16; control-2-y: 3; x: 12; y: 3; }
+                    MoveTo { x: 12; y: 7; }
+                    LineTo { x: 12; y: 11; }
+                }
+
+                if root.icon-kind == 1 : Path {
+                    width: 18px;
+                    height: 18px;
+                    x: 1px;
+                    y: 1px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    stroke: root.active ? #EDEDED : #A1A1A6;
+                    stroke-width: 1.5px;
+                    fill: transparent;
+                    MoveTo { x: 4; y: 6; }
+                    LineTo { x: 20; y: 6; }
+                    MoveTo { x: 4; y: 12; }
+                    LineTo { x: 15; y: 12; }
+                    MoveTo { x: 4; y: 18; }
+                    LineTo { x: 11; y: 18; }
+                    MoveTo { x: 17; y: 14; }
+                    LineTo { x: 21; y: 17; }
+                    LineTo { x: 17; y: 20; }
+                    Close {}
+                }
+
+                if root.icon-kind == 2 : Path {
+                    width: 18px;
+                    height: 18px;
+                    x: 1px;
+                    y: 1px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    stroke: root.active ? #EDEDED : #A1A1A6;
+                    stroke-width: 1.5px;
+                    fill: transparent;
+                    MoveTo { x: 12; y: 3; }
+                    LineTo { x: 20; y: 6.5; }
+                    LineTo { x: 20; y: 12; }
+                    CubicTo { control-1-x: 20; control-1-y: 16.5; control-2-x: 16.5; control-2-y: 19.5; x: 12; y: 21; }
+                    CubicTo { control-1-x: 7.5; control-1-y: 19.5; control-2-x: 4; control-2-y: 16.5; x: 4; y: 12; }
+                    LineTo { x: 4; y: 6.5; }
+                    Close {}
+                    MoveTo { x: 9.5; y: 9.5; }
+                    LineTo { x: 14.5; y: 9.5; }
+                    LineTo { x: 14.5; y: 14.5; }
+                    LineTo { x: 9.5; y: 14.5; }
+                    Close {}
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                Text {
+                    text: root.title;
+                    font-size: 14px;
+                    font-weight: 500;
+                    color: #EDEDED;
+                }
+                Text {
+                    text: root.desc;
+                    font-size: 13px;
+                    font-weight: 400;
+                    color: #A1A1A6;
+                    overflow: elide;
+                }
+            }
+        }
+
+        KbdCap {
+            y: (parent.height - self.height) / 2;
+            keys: root.keycap;
+        }
+    }
+}
+
+component BackdropPickCard inherits Rectangle {
+    in property <string> name;
+    in property <brush> swatch;
+    in property <image> preview-img;
+    in property <bool> has-preview: false;
+    in property <bool> is-pixel: false;
+    in property <bool> selected: false;
+    callback clicked();
+
+    height: 56px;
+    border-radius: 10px;
+    background: root.selected ? #232325 : (ta.has-hover ? #1F1F22 : #19191B);
+    border-width: root.selected ? 1.5px : 1px;
+    border-color: root.selected ? #EDEDED : (ta.has-hover ? #EDEDED30 : #EDEDED14);
+    animate background, border-color { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        alignment: start;
+
+        Rectangle {
+            width: 32px;
+            height: 32px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 6px;
+            background: root.swatch;
+            border-width: 1px;
+            border-color: #EDEDED20;
+            clip: true;
+
+            if root.has-preview && !root.is-pixel : Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.preview-img;
+                image-fit: cover;
+                image-rendering: smooth;
+            }
+
+            if root.has-preview && root.is-pixel : Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.preview-img;
+                image-fit: cover;
+                image-rendering: pixelated;
+            }
+        }
+
+        Text {
+            text: root.name;
+            font-size: 13px;
+            font-weight: root.selected ? 500 : 400;
+            color: root.selected ? #EDEDED : #A1A1A6;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component PluginTile inherits Rectangle {
+    in property <string> title;
+    in property <string> desc;
+    in property <bool> checked: false;
+    callback toggled();
+
+    height: 96px;
+    border-radius: 12px;
+    background: Mac.group;
+    border-width: 1px;
+    border-color: root.checked ? Mac.accent.with-alpha(0.45) : Mac.group-border;
+    clip: true;
+    animate border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        alignment: space-between;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+
+            Text {
+                text: root.title;
+                font-size: 13px;
+                font-weight: 500;
+                color: Mac.label;
+                overflow: elide;
+            }
+            Text {
+                text: root.desc;
+                font-size: 12px;
+                font-weight: 400;
+                color: Mac.label-ter;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+
+        Rectangle {
+            width: 36px;
+            MacSwitch {
+                y: (parent.height - self.height) / 2;
+                checked: root.checked;
+                toggled => { root.toggled(); }
+            }
+        }
+    }
+}
+
+export component WelcomeOverlay inherits Rectangle {
+    in-out property <int> step: 0; // 0=Welcome, 1=Guide, 2=Background, 3=Plugins
+    in-out property <int> selected-theme: 0; // effect_id 0..=21
+    in property <image> bg-preview;
+    in property <[ThemeCardItem]> welcome-theme-cards: [];
+    in property <string> hotkey-clicker-text: "F6";
+    in property <string> hotkey-macro-rec-text: "F7";
+    in property <string> hotkey-macro-play-text: "F8";
+    in-out property <bool> live-mode: false;
+    in property <float> anim-t: 0.0;
+    in property <int> enabled-plugins-count: 0;
+    in property <string> detected-lang: "English";
+    in property <image> detected-lang-flag;
+    in property <float> bg-dim-opacity: 0.35;
+    in property <[LanguageItem]> filtered-languages: [];
+    in-out property <bool> lang-menu-open: false;
+    in-out property <string> lang-search-text: "";
+
+    in-out property <bool> opt-trigger: false;
+    in-out property <bool> opt-hud: false;
+    in-out property <bool> opt-multi: false;
+    in-out property <bool> opt-humanize: false;
+    in-out property <bool> opt-themes: false;
+    in-out property <bool> opt-scheduler: false;
+
+    callback select-theme(int);
+    callback set-live-mode(bool);
+    callback preload-themes();
+    callback open-lang-picker();
+    callback search-languages(string);
+    callback select-language(string);
+    callback select-first-language();
+    callback toggle-plugin(string);
+    callback skip();
+    callback get-started();
+
+    // Live animation phases driven smoothly by event_loop.rs while Welcome is open
+    property <float> click-beat: Math.mod(root.anim-t * 2.0, 1.0); // 2 beats/sec visual cadence
+    property <int> click-counter: Math.floor(root.anim-t * 4.0) + 24;
+    property <float> macro-cycle: Math.mod(root.anim-t * 0.42, 1.0); // 2.4s loop
+    property <int> macro-active-step: root.macro-cycle < 0.34 ? 0 : root.macro-cycle < 0.67 ? 1 : 2;
+    property <int> guide-auto-idx: Math.mod(Math.floor(root.anim-t / 2.6), 3);
+    property <int> guide-pinned: -1;
+    property <int> guide-focus: root.guide-pinned >= 0 ? root.guide-pinned : root.guide-auto-idx;
+    property <bool> preview-is-pixel: root.selected-theme >= 13 && root.selected-theme <= 18;
+
+    background: Mac.window;
+
+    // Swallow clicks behind the overlay while keeping the 40px titlebar above fully interactive
+    TouchArea {}
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+
+            // STEP 0: WELCOME + LIVE INSTRUMENT STAGE
+            if root.step == 0 : w-step0 := Rectangle {
+                width: parent.width;
+                height: parent.height;
+
+                VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                padding-left: 32px;
+                padding-right: 32px;
+                padding-top: 40px;
+                padding-bottom: 32px;
+                spacing: 0px;
+                alignment: space-between;
+
+                // Upper block: Mark, title, subhead, language, primary + secondary actions
+                VerticalLayout {
+                    spacing: 0px;
+                    alignment: start;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        RelayMark { box-size: 48px; }
+                    }
+
+                    Rectangle { height: 20px; }
+
+                    Text {
+                        text: Tr.welcome-title;
+                        font-size: 28px;
+                        font-weight: 500;
+                        color: #EDEDED;
+                        horizontal-alignment: center;
+                    }
+
+                    Rectangle { height: 8px; }
+
+                    Text {
+                        text: Tr.welcome-subtitle;
+                        font-size: 14px;
+                        font-weight: 400;
+                        color: #A1A1A6;
+                        horizontal-alignment: center;
+                    }
+
+                    Rectangle { height: 20px; }
+
+                    // Searchable language selector pill (opens dropdown on click anywhere)
+                    HorizontalLayout {
+                        alignment: center;
+                        w-lang-pill := Rectangle {
+                            height: 36px;
+                            width: lang-row.preferred-width + 24px;
+                            border-radius: 8px;
+                            background: lang-pill-ta.has-hover ? #232326 : #19191B;
+                            border-width: 1px;
+                            border-color: root.lang-menu-open ? #FFFFFF40 : (lang-pill-ta.has-hover ? #EDEDED24 : #EDEDED14);
+                            animate background, border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                            lang-pill-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.open-lang-picker(); }
+                            }
+
+                            lang-row := HorizontalLayout {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                spacing: 8px;
+                                alignment: center;
+
+                                Image {
+                                    width: 20px;
+                                    height: 14px;
+                                    y: (parent.height - self.height) / 2;
+                                    source: root.detected-lang-flag;
+                                    image-fit: cover;
+                                }
+
+                                Text {
+                                    text: root.detected-lang;
+                                    font-size: 13px;
+                                    font-weight: 400;
+                                    color: #EDEDED;
+                                    vertical-alignment: center;
+                                }
+
+                                Rectangle {
+                                    width: 1px;
+                                    height: 16px;
+                                    y: (parent.height - self.height) / 2;
+                                    background: #EDEDED14;
+                                }
+
+                                Text {
+                                    text: Tr.welcome-lang-change;
+                                    font-size: 13px;
+                                    font-weight: 500;
+                                    color: lang-pill-ta.has-hover ? #EDEDED : #A1A1A6;
+                                    vertical-alignment: center;
+                                }
+
+                                Path {
+                                    width: 8px;
+                                    height: 5px;
+                                    y: (parent.height - self.height) / 2;
+                                    viewbox-width: 8;
+                                    viewbox-height: 5;
+                                    stroke: #A1A1A6;
+                                    stroke-width: 1.5px;
+                                    MoveTo { x: 1; y: 1; }
+                                    LineTo { x: 4; y: 4; }
+                                    LineTo { x: 7; y: 1; }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle { height: 24px; }
+
+                    // One primary + one secondary action side by side
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 12px;
+
+                        Rectangle {
+                            width: 144px;
+                            height: 40px;
+                            border-radius: 10px;
+                            background: start-ta.pressed ? #D4D4D8 : start-ta.has-hover ? #FFFFFF : #EDEDED;
+                            animate background { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                            start-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.step = 1; }
+                            }
+
+                            Text {
+                                width: 100%;
+                                height: 100%;
+                                text: Tr.welcome-get-started;
+                                font-size: 14px;
+                                font-weight: 500;
+                                color: #0F0F10;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Rectangle {
+                            width: 96px;
+                            height: 40px;
+                            border-radius: 10px;
+                            background: skip-ta.pressed ? #1F1F22 : skip-ta.has-hover ? #2A2A2D : #232325;
+                            border-width: 1px;
+                            border-color: #EDEDED14;
+                            animate background { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                            skip-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.skip(); }
+                            }
+
+                            Text {
+                                width: 100%;
+                                height: 100%;
+                                text: Tr.welcome-skip;
+                                font-size: 14px;
+                                font-weight: 400;
+                                color: #EDEDED;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                // Live Relay Instrument Stage (outer 16px, padding 16px -> nested 10px inner cards)
+                Rectangle {
+                    height: 240px;
+                    border-radius: 16px;
+                    background: #0F0F10;
+                    border-width: 1px;
+                    border-color: #EDEDED14;
+
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 12px;
+
+                        // Left instrument: live Click Cadence monitor
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 10px;
+                            background: #19191B;
+                            border-width: 1px;
+                            border-color: #EDEDED10;
+
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 12px;
+                                alignment: space-between;
+
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Rectangle {
+                                            width: 6px;
+                                            height: 6px;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: 3px;
+                                            background: #FFFFFF;
+                                            opacity: 0.55 + (1.0 - root.click-beat) * 0.45;
+                                        }
+                                        Text {
+                                            text: Tr.welcome-mouse-label;
+                                            font-size: 13px;
+                                            font-weight: 500;
+                                            color: #EDEDED;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: "20.0 /s";
+                                            font-family: "Cascadia Mono";
+                                            font-size: 12px;
+                                            color: #85858B;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    KbdCap { keys: root.hotkey-clicker-text; }
+                                }
+
+                                // Live click target + expanding ripple + ticking readout
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    alignment: start;
+
+                                    Rectangle {
+                                        width: 56px;
+                                        height: 56px;
+
+                                        // Outer expanding beat ring
+                                        Rectangle {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            width: 16px + root.click-beat * 36px;
+                                            height: 16px + root.click-beat * 36px;
+                                            border-radius: (16px + root.click-beat * 36px) / 2;
+                                            background: transparent;
+                                            border-width: 1px;
+                                            border-color: #FFFFFF.with-alpha((1.0 - root.click-beat) * 0.65);
+                                        }
+
+                                        // Inner crosshair reticle
+                                        Rectangle {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            width: 24px;
+                                            height: 24px;
+                                            border-radius: 12px;
+                                            background: #232325;
+                                            border-width: 1px;
+                                            border-color: #EDEDED20;
+
+                                            Rectangle {
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                width: root.click-beat < 0.25 ? 8px : 6px;
+                                                height: root.click-beat < 0.25 ? 8px : 6px;
+                                                border-radius: 4px;
+                                                background: root.click-beat < 0.25 ? #FFFFFF : #A1A1A6;
+                                            }
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 4px;
+                                        Text {
+                                            text: root.click-counter + " " + Tr.clicks;
+                                            font-family: "Cascadia Mono";
+                                            font-size: 20px;
+                                            font-weight: 500;
+                                            color: #EDEDED;
+                                        }
+                                        Text {
+                                            text: Tr.welcome-interval-fixed;
+                                            font-family: "Cascadia Mono";
+                                            font-size: 12px;
+                                            color: #85858B;
+                                        }
+                                    }
+                                }
+
+                                // Live 12-bar cadence timeline
+                                HorizontalLayout {
+                                    height: 40px;
+                                    spacing: 4px;
+                                    alignment: stretch;
+
+                                    for idx in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : Rectangle {
+                                        horizontal-stretch: 1;
+                                        background: transparent;
+
+                                        property <int> head: Math.mod(Math.floor(root.anim-t * 8.0), 12);
+                                        property <int> dist: Math.mod(head - idx + 12, 12);
+                                        property <float> bar-h: dist == 0 ? 34.0 : dist == 1 ? 22.0 : dist == 2 ? 14.0 : 8.0;
+                                        property <bool> hot: dist == 0;
+
+                                        Rectangle {
+                                            y: parent.height - parent.bar-h * 1px;
+                                            width: parent.width;
+                                            height: parent.bar-h * 1px;
+                                            border-radius: 2px;
+                                            background: parent.hot ? #FFFFFF : (parent.dist == 1 ? #FFFFFF66 : #2C2C30);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Right instrument: live Macro Playback rail
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 10px;
+                            background: #19191B;
+                            border-width: 1px;
+                            border-color: #EDEDED10;
+
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 12px;
+                                alignment: space-between;
+
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text {
+                                            text: Tr.nav-macro;
+                                            font-size: 13px;
+                                            font-weight: 500;
+                                            color: #EDEDED;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: Tr.welcome-steps-count;
+                                            font-family: "Cascadia Mono";
+                                            font-size: 12px;
+                                            color: #85858B;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    KbdCap { keys: root.hotkey-macro-play-text; }
+                                }
+
+                                // 3 aligned step rows with live gliding active highlight
+                                VerticalLayout {
+                                    spacing: 4px;
+
+                                    for item[i] in [
+                                        { num: "01", kind: Tr.welcome-step-click, val: "640, 420" },
+                                        { num: "02", kind: Tr.welcome-step-wait, val: "50 ms" },
+                                        { num: "03", kind: Tr.welcome-step-key, val: "F" },
+                                    ] : Rectangle {
+                                        height: 36px;
+                                        border-radius: 8px;
+                                        background: root.macro-active-step == i ? #232325 : transparent;
+                                        border-width: 1px;
+                                        border-color: root.macro-active-step == i ? #EDEDED18 : transparent;
+                                        animate background, border-color { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            alignment: space-between;
+
+                                            HorizontalLayout {
+                                                spacing: 12px;
+                                                Text {
+                                                    width: 20px;
+                                                    text: item.num;
+                                                    font-family: "Cascadia Mono";
+                                                    font-size: 12px;
+                                                    color: root.macro-active-step == i ? #EDEDED : #85858B;
+                                                    vertical-alignment: center;
+                                                }
+                                                Text {
+                                                    text: item.kind;
+                                                    font-size: 13px;
+                                                    font-weight: root.macro-active-step == i ? 500 : 400;
+                                                    color: root.macro-active-step == i ? #EDEDED : #A1A1A6;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+
+                                            Text {
+                                                text: item.val;
+                                                font-family: "Cascadia Mono";
+                                                font-size: 12px;
+                                                color: root.macro-active-step == i ? #FFFFFF : #85858B;
+                                                horizontal-alignment: right;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Slim live cycle progress bar
+                                Rectangle {
+                                    height: 4px;
+                                    border-radius: 2px;
+                                    background: #232325;
+                                    clip: true;
+
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: parent.width * root.macro-cycle;
+                                        height: 4px;
+                                        border-radius: 2px;
+                                        background: #EDEDED;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                }
+
+                // Searchable Language Dropdown Overlay (anchored directly under w-lang-pill)
+                w-lang-fs := FocusScope {
+                    visible: w-lang-dd.opacity > 0.01;
+                    enabled: root.lang-menu-open;
+                    width: parent.width;
+                    height: parent.height;
+                    key-pressed(ev) => {
+                        if ev.text == Key.Escape {
+                            root.lang-menu-open = false;
+                            root.lang-search-text = "";
+                            return accept;
+                        }
+                        return reject;
+                    }
+
+                    TouchArea {
+                        enabled: root.lang-menu-open;
+                        clicked => {
+                            root.lang-menu-open = false;
+                            root.lang-search-text = "";
+                        }
+                    }
+
+                    w-lang-dd := Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: (w-lang-pill.absolute-position.y - w-step0.absolute-position.y) + w-lang-pill.height + 6px + (root.lang-menu-open ? 0px : -4px);
+                        width: 300px;
+                        height: 276px;
+                        opacity: root.lang-menu-open ? 1.0 : 0.0;
+                        border-radius: 8px;
+                        background: Mac.surface-overlay;
+                        border-width: 1px;
+                        border-color: Mac.group-border;
+                        drop-shadow-blur: 18px;
+                        drop-shadow-color: #00000090;
+                        clip: true;
+                        animate opacity { duration: Fx.on ? 130ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                        animate y { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                        TouchArea { clicked => { w-search-ti.focus(); } }
+
+                        VerticalLayout {
+                            Rectangle {
+                                height: 36px;
+                                background: #282828;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 8px;
+
+                                    Path {
+                                        width: 14px;
+                                        height: 14px;
+                                        y: (parent.height - self.height) / 2;
+                                        viewbox-width: 14;
+                                        viewbox-height: 14;
+                                        stroke: Mac.label-sec;
+                                        stroke-width: 1.5px;
+                                        commands: "M 9.5 6 A 3.5 3.5 0 1 1 2.5 6 A 3.5 3.5 0 1 1 9.5 6 M 8.7 8.7 L 12.2 12.2";
+                                    }
+
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: parent.height;
+                                        if root.lang-search-text == "" : Text {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            text: Tr.settings-search-languages;
+                                            font-size: 13px;
+                                            color: Mac.label-ter;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        w-search-ti := TextInput {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            text <=> root.lang-search-text;
+                                            font-size: 13px;
+                                            font-weight: 500;
+                                            color: #FFFFFF;
+                                            vertical-alignment: center;
+                                            single-line: true;
+                                            edited => { root.search-languages(self.text); }
+                                            accepted => { root.select-first-language(); }
+                                            key-pressed(ev) => {
+                                                if ev.text == Key.Escape {
+                                                    root.lang-menu-open = false;
+                                                    root.lang-search-text = "";
+                                                    return accept;
+                                                }
+                                                return reject;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: #FFFFFF12; }
+
+                            ScrollView {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 4px;
+                                    spacing: 2px;
+                                    alignment: start;
+
+                                    if root.filtered-languages.length == 0 : Rectangle {
+                                        height: 36px;
+                                        Text {
+                                            width: 100%;
+                                            height: 100%;
+                                            text: Tr.settings-no-languages;
+                                            font-size: 12px;
+                                            color: Mac.label-ter;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    for lang in root.filtered-languages : Rectangle {
+                                        height: 32px;
+                                        border-radius: 6px;
+                                        background: lang.active ? #FFFFFF18 : (wl-ta.has-hover ? #FFFFFF10 : transparent);
+                                        wl-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.select-language(lang.code); }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            spacing: 8px;
+                                            Image {
+                                                width: 20px;
+                                                height: 14px;
+                                                y: (parent.height - self.height) / 2;
+                                                source: lang.flag-icon;
+                                                image-fit: cover;
+                                            }
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: lang.name + (lang.english-name != lang.name ? " (" + lang.english-name + ")" : "");
+                                                font-family: lang.font-family;
+                                                font-size: 13px;
+                                                font-weight: lang.active ? 600 : 400;
+                                                color: lang.active ? #FFFFFF : Mac.label;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                            if lang.active : Path {
+                                                width: 12px;
+                                                height: 10px;
+                                                y: (parent.height - self.height) / 2;
+                                                viewbox-width: 12;
+                                                viewbox-height: 10;
+                                                stroke: #FFFFFF;
+                                                stroke-width: 1.5px;
+                                                MoveTo { x: 1.5; y: 5.2; }
+                                                LineTo { x: 4.5; y: 8.2; }
+                                                LineTo { x: 10.5; y: 1.8; }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // STEP 1: HOW RELAY WORKS (auto-cycling + hoverable live preview)
+            if root.step == 1 : VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                padding-left: 48px;
+                padding-right: 48px;
+                alignment: center;
+                spacing: 24px;
+
+                VerticalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: Tr.welcome-guide-title;
+                        font-size: 24px;
+                        font-weight: 500;
+                        color: #EDEDED;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: Tr.welcome-guide-subtitle;
+                        font-size: 14px;
+                        color: #A1A1A6;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    border-radius: 16px;
+                    background: #19191B;
+                    border-width: 1px;
+                    border-color: #EDEDED14;
+                    clip: true;
+
+                    VerticalLayout {
+                        GuideRow {
+                            title: Tr.welcome-mouse-label;
+                            desc: Tr.welcome-guide-mouse-desc;
+                            keycap: root.hotkey-clicker-text;
+                            icon-kind: 0;
+                            active: root.guide-focus == 0;
+                            hovered => { root.guide-pinned = 0; }
+                            clicked => { root.guide-pinned = 0; }
+                        }
+                        MacDivider {}
+                        GuideRow {
+                            title: Tr.nav-macro;
+                            desc: Tr.welcome-guide-macro-desc;
+                            keycap: root.hotkey-macro-rec-text + " / " + root.hotkey-macro-play-text;
+                            icon-kind: 1;
+                            active: root.guide-focus == 1;
+                            hovered => { root.guide-pinned = 1; }
+                            clicked => { root.guide-pinned = 1; }
+                        }
+                        MacDivider {}
+                        GuideRow {
+                            title: Tr.welcome-guide-stop-title;
+                            desc: Tr.welcome-guide-stop-desc;
+                            keycap: "Shift+Esc";
+                            icon-kind: 2;
+                            active: root.guide-focus == 2;
+                            hovered => { root.guide-pinned = 2; }
+                            clicked => { root.guide-pinned = 2; }
+                        }
+                    }
+                }
+
+                // Live demonstration strip reflecting the focused shortcut
+                Rectangle {
+                    height: 48px;
+                    border-radius: 10px;
+                    background: #0F0F10;
+                    border-width: 1px;
+                    border-color: #EDEDED14;
+
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 12px;
+                        alignment: space-between;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                width: 6px;
+                                height: 6px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 3px;
+                                background: root.guide-focus == 2 ? #E5484D : #FFFFFF;
+                                opacity: root.guide-focus == 0 ? (0.45 + (1.0 - root.click-beat) * 0.55) : 1.0;
+                            }
+                            Text {
+                                text: root.guide-focus == 0 ? Tr.welcome-status-mouse
+                                    : root.guide-focus == 1 ? Tr.welcome-status-macro
+                                    : Tr.welcome-status-stopped;
+                                font-family: "Cascadia Mono";
+                                font-size: 12px;
+                                color: #A1A1A6;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Rectangle {
+                            width: 120px;
+                            height: 4px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 2px;
+                            background: #232325;
+                            clip: true;
+
+                            Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                width: root.guide-focus == 0 ? parent.width * (1.0 - root.click-beat)
+                                    : root.guide-focus == 1 ? parent.width * root.macro-cycle
+                                    : 0px;
+                                height: 4px;
+                                border-radius: 2px;
+                                background: root.guide-focus == 2 ? #E5484D : #EDEDED;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // STEP 2: CHOOSE A BACKGROUND (frosted glass over live scenic backdrops)
+            if root.step == 2 : VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                padding-left: 32px;
+                padding-right: 32px;
+                padding-top: 32px;
+                padding-bottom: 24px;
+                spacing: 16px;
+                alignment: start;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: Tr.welcome-bg-title;
+                            font-size: 24px;
+                            font-weight: 500;
+                            color: #EDEDED;
+                        }
+                        Text {
+                            text: Tr.welcome-bg-subtitle;
+                            font-size: 13px;
+                            color: #A1A1A6;
+                        }
+                    }
+
+                    if root.selected-theme > 0 : MacSegmented {
+                        width: 192px;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        a: Tr.welcome-mode-static;
+                        b: Tr.welcome-mode-live;
+                        current: root.live-mode ? 1 : 0;
+                        select(i) => { root.set-live-mode(i == 1); }
+                    }
+                }
+
+                // Live frosted-glass Relay preview
+                Rectangle {
+                    height: 224px;
+                    border-radius: 16px;
+                    border-width: 1px;
+                    border-color: #EDEDED1E;
+                    background: Mac.window;
+                    clip: true;
+
+                    if !root.preview-is-pixel : Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.bg-preview;
+                        image-fit: cover;
+                        image-rendering: smooth;
+                    }
+
+                    if root.preview-is-pixel : Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.bg-preview;
+                        image-fit: cover;
+                        image-rendering: pixelated;
+                    }
+
+                    Rectangle {
+                        width: parent.width;
+                        height: parent.height;
+                        background: root.selected-theme == 0 ? transparent : #000000;
+                        opacity: root.selected-theme == 0 ? 0.0 : root.bg-dim-opacity;
+                    }
+
+                    VerticalLayout {
+                        width: parent.width;
+                        height: parent.height;
+                        Rectangle {
+                            height: 32px;
+                            background: root.selected-theme == 0 ? #0F0F10 : #0B0B0ED4;
+                            Rectangle {
+                                y: parent.height - 1px;
+                                width: 100%;
+                                height: 1px;
+                                background: #EDEDED14;
+                            }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                alignment: space-between;
+                                Text {
+                                    text: "Relay v3";
+                                    font-size: 12px;
+                                    font-weight: 500;
+                                    color: #EDEDED;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: root.selected-theme == 0 ? Tr.welcome-theme-stock : (root.live-mode ? Tr.welcome-mode-live : Tr.welcome-mode-static);
+                                    font-family: "Cascadia Mono";
+                                    font-size: 12px;
+                                    color: #A1A1A6;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            vertical-stretch: 1;
+                            Rectangle {
+                                width: 140px;
+                                background: root.selected-theme == 0 ? #0F0F10 : #0B0B0ED4;
+                                Rectangle {
+                                    x: parent.width - 1px;
+                                    width: 1px;
+                                    height: 100%;
+                                    background: #EDEDED14;
+                                }
+                                VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 4px;
+                                    Rectangle {
+                                        height: 28px;
+                                        border-radius: 6px;
+                                        background: #EDEDED1A;
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            Text { text: Tr.welcome-mouse-label; font-size: 12px; font-weight: 500; color: #EDEDED; vertical-alignment: center; overflow: elide; }
+                                        }
+                                    }
+                                    Rectangle {
+                                        height: 28px;
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            Text { text: Tr.nav-macro; font-size: 12px; color: #A1A1A6; vertical-alignment: center; overflow: elide; }
+                                        }
+                                    }
+                                    if root.opt-trigger : Rectangle {
+                                        height: 28px;
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            Text { text: Tr.nav-trigger; font-size: 12px; color: #A1A1A6; vertical-alignment: center; overflow: elide; }
+                                        }
+                                    }
+                                    Rectangle {
+                                        height: 28px;
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            Text { text: Tr.nav-plugins; font-size: 12px; color: #A1A1A6; vertical-alignment: center; overflow: elide; }
+                                        }
+                                    }
+                                    Rectangle { vertical-stretch: 1; }
+                                    Rectangle {
+                                        height: 28px;
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            Text { text: Tr.nav-settings; font-size: 12px; color: #A1A1A6; vertical-alignment: center; overflow: elide; }
+                                        }
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                padding: 20px;
+                                alignment: center;
+
+                                Rectangle {
+                                    height: 104px;
+                                    border-radius: 12px;
+                                    background: root.selected-theme == 0 ? #19191B : #131317C6;
+                                    border-width: 1px;
+                                    border-color: #EDEDED22;
+
+                                    HorizontalLayout {
+                                        padding-left: 20px;
+                                        padding-right: 20px;
+                                        alignment: space-between;
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: 4px;
+                                            Text { text: Tr.welcome-preview-rate; font-size: 12px; color: #A1A1A6; }
+                                            Text { text: "10.0 /s"; font-family: "Cascadia Mono"; font-size: 24px; font-weight: 500; color: #EDEDED; }
+                                        }
+
+                                        Rectangle {
+                                            width: 88px;
+                                            height: 36px;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: 8px;
+                                            background: #EDEDED;
+                                            Text {
+                                                text: Tr.start;
+                                                font-size: 13px;
+                                                font-weight: 500;
+                                                color: #0F0F10;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 6 curated flagship backdrop cards (2 x 3) sourced from welcome-theme-cards
+                if root.welcome-theme-cards.length >= 6 : VerticalLayout {
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        BackdropPickCard {
+                            horizontal-stretch: 1;
+                            name: root.welcome-theme-cards[0].name;
+                            swatch: @linear-gradient(165deg, root.welcome-theme-cards[0].swatch-top 0%, root.welcome-theme-cards[0].swatch-mid 54%, root.welcome-theme-cards[0].swatch-bot 100%);
+                            preview-img: root.welcome-theme-cards[0].preview-img;
+                            has-preview: root.welcome-theme-cards[0].has-preview;
+                            is-pixel: root.welcome-theme-cards[0].is-pixel;
+                            selected: root.selected-theme == root.welcome-theme-cards[0].effect-id;
+                            clicked => { root.select-theme(root.welcome-theme-cards[0].effect-id); }
+                        }
+                        BackdropPickCard {
+                            horizontal-stretch: 1;
+                            name: root.welcome-theme-cards[1].name;
+                            swatch: @linear-gradient(165deg, root.welcome-theme-cards[1].swatch-top 0%, root.welcome-theme-cards[1].swatch-mid 54%, root.welcome-theme-cards[1].swatch-bot 100%);
+                            preview-img: root.welcome-theme-cards[1].preview-img;
+                            has-preview: root.welcome-theme-cards[1].has-preview;
+                            is-pixel: root.welcome-theme-cards[1].is-pixel;
+                            selected: root.selected-theme == root.welcome-theme-cards[1].effect-id;
+                            clicked => { root.select-theme(root.welcome-theme-cards[1].effect-id); }
+                        }
+                        BackdropPickCard {
+                            horizontal-stretch: 1;
+                            name: root.welcome-theme-cards[2].name;
+                            swatch: @linear-gradient(165deg, root.welcome-theme-cards[2].swatch-top 0%, root.welcome-theme-cards[2].swatch-mid 54%, root.welcome-theme-cards[2].swatch-bot 100%);
+                            preview-img: root.welcome-theme-cards[2].preview-img;
+                            has-preview: root.welcome-theme-cards[2].has-preview;
+                            is-pixel: root.welcome-theme-cards[2].is-pixel;
+                            selected: root.selected-theme == root.welcome-theme-cards[2].effect-id;
+                            clicked => { root.select-theme(root.welcome-theme-cards[2].effect-id); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        BackdropPickCard {
+                            horizontal-stretch: 1;
+                            name: root.welcome-theme-cards[3].name;
+                            swatch: @linear-gradient(165deg, root.welcome-theme-cards[3].swatch-top 0%, root.welcome-theme-cards[3].swatch-mid 54%, root.welcome-theme-cards[3].swatch-bot 100%);
+                            preview-img: root.welcome-theme-cards[3].preview-img;
+                            has-preview: root.welcome-theme-cards[3].has-preview;
+                            is-pixel: root.welcome-theme-cards[3].is-pixel;
+                            selected: root.selected-theme == root.welcome-theme-cards[3].effect-id;
+                            clicked => { root.select-theme(root.welcome-theme-cards[3].effect-id); }
+                        }
+                        BackdropPickCard {
+                            horizontal-stretch: 1;
+                            name: root.welcome-theme-cards[4].name;
+                            swatch: @linear-gradient(165deg, root.welcome-theme-cards[4].swatch-top 0%, root.welcome-theme-cards[4].swatch-mid 54%, root.welcome-theme-cards[4].swatch-bot 100%);
+                            preview-img: root.welcome-theme-cards[4].preview-img;
+                            has-preview: root.welcome-theme-cards[4].has-preview;
+                            is-pixel: root.welcome-theme-cards[4].is-pixel;
+                            selected: root.selected-theme == root.welcome-theme-cards[4].effect-id;
+                            clicked => { root.select-theme(root.welcome-theme-cards[4].effect-id); }
+                        }
+                        BackdropPickCard {
+                            horizontal-stretch: 1;
+                            name: root.welcome-theme-cards[5].name;
+                            swatch: @linear-gradient(165deg, root.welcome-theme-cards[5].swatch-top 0%, root.welcome-theme-cards[5].swatch-mid 54%, root.welcome-theme-cards[5].swatch-bot 100%);
+                            preview-img: root.welcome-theme-cards[5].preview-img;
+                            has-preview: root.welcome-theme-cards[5].has-preview;
+                            is-pixel: root.welcome-theme-cards[5].is-pixel;
+                            selected: root.selected-theme == root.welcome-theme-cards[5].effect-id;
+                            clicked => { root.select-theme(root.welcome-theme-cards[5].effect-id); }
+                        }
+                    }
+                }
+            }
+
+            // STEP 3: OPTIONAL PLUGINS (6 modules, live enabled counter)
+            if root.step == 3 : VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                padding-left: 32px;
+                padding-right: 32px;
+                padding-top: 24px;
+                padding-bottom: 20px;
+                spacing: 16px;
+                alignment: start;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: Tr.welcome-plugins-title;
+                            font-size: 24px;
+                            font-weight: 500;
+                            color: #EDEDED;
+                        }
+                        Text {
+                            text: Tr.welcome-plugins-subtitle;
+                            font-size: 13px;
+                            color: #A1A1A6;
+                        }
+                    }
+
+                    Text {
+                        text: root.enabled-plugins-count + " / 6";
+                        font-family: "Cascadia Mono";
+                        font-size: 12px;
+                        color: Mac.label-sec;
+                        vertical-alignment: center;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        PluginTile {
+                            width: (parent.width - 12px) / 2;
+                            title: Tr.plugin-screen-trigger-name;
+                            desc: Tr.plugin-screen-trigger-desc;
+                            checked: root.opt-trigger;
+                            toggled => { root.opt-trigger = !root.opt-trigger; root.toggle-plugin("screen_trigger"); }
+                        }
+                        PluginTile {
+                            width: (parent.width - 12px) / 2;
+                            title: Tr.plugin-floating-bar-name;
+                            desc: Tr.plugin-floating-bar-desc;
+                            checked: root.opt-hud;
+                            toggled => { root.opt-hud = !root.opt-hud; root.toggle-plugin("floating_bar"); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        PluginTile {
+                            width: (parent.width - 12px) / 2;
+                            title: Tr.plugin-multi-spot-name;
+                            desc: Tr.plugin-multi-spot-desc;
+                            checked: root.opt-multi;
+                            toggled => { root.opt-multi = !root.opt-multi; root.toggle-plugin("multi_spot"); }
+                        }
+                        PluginTile {
+                            width: (parent.width - 12px) / 2;
+                            title: Tr.plugin-humanize-name;
+                            desc: Tr.plugin-humanize-desc;
+                            checked: root.opt-humanize;
+                            toggled => { root.opt-humanize = !root.opt-humanize; root.toggle-plugin("humanize"); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        PluginTile {
+                            width: (parent.width - 12px) / 2;
+                            title: Tr.plugin-themes-name;
+                            desc: Tr.plugin-themes-desc;
+                            checked: root.opt-themes;
+                            toggled => { root.opt-themes = !root.opt-themes; root.toggle-plugin("themes"); }
+                        }
+                        PluginTile {
+                            width: (parent.width - 12px) / 2;
+                            title: Tr.plugin-scheduler-name;
+                            desc: Tr.plugin-scheduler-desc;
+                            checked: root.opt-scheduler;
+                            toggled => { root.opt-scheduler = !root.opt-scheduler; root.toggle-plugin("scheduler"); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom step navigation bar (steps 1..3, strict 64px height)
+        if root.step > 0 : Rectangle {
+            height: 64px;
+            background: #0F0F10;
+
+            Rectangle {
+                y: 0px;
+                width: 100%;
+                height: 1px;
+                background: #EDEDED14;
+            }
+
+            HorizontalLayout {
+                padding-left: 32px;
+                padding-right: 32px;
+                alignment: space-between;
+
+                MacBtn {
+                    width: 80px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 8px;
+                    text: Tr.welcome-back;
+                    clicked => {
+                        root.step = root.step - 1;
+                        if root.step == 2 {
+                            root.preload-themes();
+                        }
+                    }
+                }
+
+                // Sleek 4px progress track
+                Rectangle {
+                    width: 128px;
+                    height: 4px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 2px;
+                    background: #232325;
+                    clip: true;
+
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width * (root.step / 3.0);
+                        height: 4px;
+                        border-radius: 2px;
+                        background: #EDEDED;
+                        animate width { duration: Fx.on ? 260ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    }
+                }
+
+                Rectangle {
+                    width: 128px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 8px;
+                    background: next-ta.pressed ? #D4D4D8 : next-ta.has-hover ? #FFFFFF : #EDEDED;
+                    animate background { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                    next-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if root.step < 3 {
+                                root.step = root.step + 1;
+                                if root.step == 2 {
+                                    root.preload-themes();
+                                }
+                            } else {
+                                root.get-started();
+                            }
+                        }
+                    }
+
+                    Text {
+                        width: 100%;
+                        height: 100%;
+                        text: root.step < 3 ? Tr.welcome-continue : Tr.welcome-open-relay;
+                        font-size: 13px;
+                        font-weight: 500;
+                        color: #0F0F10;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}

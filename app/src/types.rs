@@ -8,13 +8,48 @@ pub const STATE_RECORDING: u8 = 4;
 pub const STATE_PLAYING: u8 = 5;
 pub const STATE_WATCHING: u8 = 6;
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MultiSpot {
+    pub x: i32,
+    pub y: i32,
+    pub order: u32,
+    /// 0 = Mouse click, 1 = Keyboard key
+    pub input_kind: u8,
+    pub button: u8,
+    pub vk_code: u32,
+    pub modifiers: u32,
+    /// Delay in ms before moving to the next spot (0 = use Mouse CPS)
+    pub delay_ms: u32,
+}
+
+impl Default for MultiSpot {
+    fn default() -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            order: 1,
+            input_kind: 0,
+            button: 0,
+            vk_code: 0x41,
+            modifiers: 0,
+            delay_ms: 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClickerConfig {
+    /// 0 = Click, 1 = Auto-Scroll
+    pub mode: u8,
     pub cps: f64,
     pub speed_cap_cps: f64,
     pub button: u8,      // 0=Left, 1=Right, 2=Middle, 3=X1, 4=X2
     pub action: u8,      // 0=Single, 1=Double, 2=Triple, 3=Hold
+    pub scroll_dir: u8,  // 0=Up, 1=Down
+    pub scroll_amount: u32,
+    pub scroll_trigger_mode: u8, // 0=Interval (Toggle), 1=Hold key
     pub repeat_mode: u8, // 0=Infinite, 1=Times, 2=Timed
     pub repeat_count: u32,
     pub repeat_seconds: u32,
@@ -22,19 +57,26 @@ pub struct ClickerConfig {
     pub fixed_x: i32,
     pub fixed_y: i32,
     pub multi_points: Vec<(i32, i32)>,
+    pub multi_spots: Vec<MultiSpot>,
     pub humanize: bool,
     pub trigger_mode: u8, // 0=Toggle, 1=Hold, 2=Burst
     pub burst_count: u32,
     pub start_delay_sec: u32,
+    pub slot_name: String,
+    pub hotkey: Option<HotkeyBind>,
 }
 
 impl Default for ClickerConfig {
     fn default() -> Self {
         Self {
+            mode: 0,
             cps: 10.0,
             speed_cap_cps: 0.0,
             button: 0,
             action: 0,
+            scroll_dir: 1,
+            scroll_amount: 3,
+            scroll_trigger_mode: 0,
             repeat_mode: 0,
             repeat_count: 100,
             repeat_seconds: 10,
@@ -42,19 +84,39 @@ impl Default for ClickerConfig {
             fixed_x: 500,
             fixed_y: 500,
             multi_points: Vec::new(),
+            multi_spots: Vec::new(),
             humanize: false,
             trigger_mode: 0,
             burst_count: 10,
             start_delay_sec: 0,
+            slot_name: String::new(),
+            hotkey: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MouseSlot {
+    pub name: String,
+    pub config: ClickerConfig,
+    pub hotkey: HotkeyBind,
+}
+
+impl Default for MouseSlot {
+    fn default() -> Self {
+        Self {
+            name: "Untitled".to_string(),
+            config: ClickerConfig::default(),
+            hotkey: HotkeyBind { vk: 0x75, modifiers: 0 },
         }
     }
 }
 
 /// Lowest settable click rate.
 pub const MIN_CPS: f64 = 0.1;
-/// Starting rate for legacy or invalid stored speeds (older builds used `0` for
-/// their old uncapped mode). This is not an upper limit.
-pub const FALLBACK_CPS: f64 = 2000.0;
+/// Starting rate for legacy or invalid stored speeds (safe default instead of 2000 CPS).
+pub const FALLBACK_CPS: f64 = 10.0;
 
 /// Normalizes a stored click rate. A positive finite value is kept as-is: there
 /// is no upper cap.
@@ -77,6 +139,36 @@ impl ClickerConfig {
             f64::INFINITY
         };
         base.min(cap).max(MIN_CPS)
+    }
+
+    /// Migrates legacy `multi_points` into ordered `multi_spots` when needed.
+    pub fn ensure_multi_spots(&mut self) {
+        if self.multi_spots.is_empty() && !self.multi_points.is_empty() {
+            self.multi_spots = self
+                .multi_points
+                .iter()
+                .enumerate()
+                .map(|(i, &(x, y))| MultiSpot {
+                    x,
+                    y,
+                    order: (i + 1) as u32,
+                    input_kind: 0,
+                    button: self.button,
+                    vk_code: 0x41,
+                    modifiers: 0,
+                    delay_ms: 0,
+                })
+                .collect();
+        }
+        self.sync_multi_points_from_spots();
+    }
+
+    pub fn sync_multi_points_from_spots(&mut self) {
+        self.multi_spots.sort_by_key(|s| s.order);
+        for (i, s) in self.multi_spots.iter_mut().enumerate() {
+            s.order = (i + 1) as u32;
+        }
+        self.multi_points = self.multi_spots.iter().map(|s| (s.x, s.y)).collect();
     }
 }
 
@@ -110,7 +202,7 @@ pub fn format_interval_ms(cps: f64) -> String {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MacroStep {
-    pub step_type: u8, // 0=Delay, 1=MouseClick, 2=KeyPress, 3=TextType, 4=MouseScroll
+    pub step_type: u8, // 0=Delay, 1=MouseClick, 2=KeyPress, 3=TextType, 4=MouseScroll, 5=WaitForScreen
     pub enabled: bool,
     pub delay_ms: u32,
     /// Optional upper bound for Wait steps (`step_type == 0`); 0 or <= delay_ms means fixed wait.
@@ -127,6 +219,10 @@ pub struct MacroStep {
     pub repeat_count: u32,   // 1..1000
     /// Optional label for click steps, e.g. "Submit"; shown instead of coordinates.
     pub name: String,
+    /// For WaitForScreen (`step_type == 5`): 0 = Image template, 1 = OCR text
+    pub wait_screen_mode: u8,
+    pub wait_screen_text: String,
+    pub wait_screen_timeout_ms: u32,
 }
 
 impl Default for MacroStep {
@@ -147,6 +243,9 @@ impl Default for MacroStep {
             delay_after_ms: -1,
             repeat_count: 1,
             name: String::new(),
+            wait_screen_mode: 0,
+            wait_screen_text: String::new(),
+            wait_screen_timeout_ms: 10_000,
         }
     }
 }
@@ -297,6 +396,10 @@ impl Default for HotkeysConfig {
 pub struct ColorConfig {
     /// 0 = Find image pattern, 1 = Watch spot
     pub mode: u8,
+    /// 0 = Object/Image match, 1 = Windows OCR text match
+    pub trigger_kind: u8,
+    pub ocr_text: String,
+    pub ocr_case_sensitive: bool,
     /// Find image mode: 0 = Full screen, 1 = Area
     pub search_scope: u8,
     pub target_r: u8,
@@ -304,7 +407,7 @@ pub struct ColorConfig {
     pub target_b: u8,
     /// 0 = Exact (10), 1 = Close (26), 2 = Loose (48)
     pub tolerance_preset: u8,
-    /// Watch spot mode: 0 = Matches (appears), 1 = Changes (disappears)
+    /// Legacy field kept for JSON compatibility; disappear trigger is disabled in v3.
     pub watch_when: u8,
     pub spot_x: i32,
     pub spot_y: i32,
@@ -312,11 +415,14 @@ pub struct ColorConfig {
     pub area_y: i32,
     pub area_w: i32,
     pub area_h: i32,
-    /// 0 = Click, 1 = Run macro
+    /// 0 = Click, 1 = Run macro, 2 = Run Mouse
     pub action: u8,
-    /// 0 = Current loaded macro, 1 = Saved preset, 2 = External .json file
+    /// 0 = Current loaded slot, 1 = Saved slot, 2 = External file (legacy)
     pub macro_target_kind: u8,
     pub macro_target_name: String,
+    /// Target name when action == 2 (Run Mouse saved slot); empty = current loaded Mouse slot
+    pub mouse_target_kind: u8,
+    pub mouse_target_name: String,
     pub button: u8,
     pub poll_ms: u32,
     pub cooldown_ms: u32,
@@ -329,6 +435,9 @@ impl Default for ColorConfig {
     fn default() -> Self {
         Self {
             mode: 0,
+            trigger_kind: 0,
+            ocr_text: String::new(),
+            ocr_case_sensitive: false,
             search_scope: 0,
             target_r: 52,
             target_g: 211,
@@ -344,6 +453,8 @@ impl Default for ColorConfig {
             action: 0,
             macro_target_kind: 0,
             macro_target_name: String::new(),
+            mouse_target_kind: 0,
+            mouse_target_name: String::new(),
             button: 0,
             poll_ms: 50,
             cooldown_ms: 300,
@@ -387,6 +498,8 @@ pub struct SafetyConfig {
     pub effects: bool,
     /// UI sounds (start, stop, picks, saves); never per click.
     pub sounds: bool,
+    /// False on fresh installs so the colorful welcome screen runs once.
+    pub welcome_completed: bool,
 }
 
 impl Default for SafetyConfig {
@@ -405,6 +518,7 @@ impl Default for SafetyConfig {
             windows_app_registered: true,
             effects: true,
             sounds: true,
+            welcome_completed: false,
         }
     }
 }
@@ -523,6 +637,112 @@ impl PluginConfig {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThemeColors {
+    pub window: String,
+    pub sidebar: String,
+    pub group: String,
+    pub well: String,
+    pub accent: String,
+    pub text: String,
+    pub text_sec: String,
+}
+
+impl Default for ThemeColors {
+    fn default() -> Self {
+        Self {
+            window: "#171717".to_string(),
+            sidebar: "#111111".to_string(),
+            group: "#1E1E1E".to_string(),
+            well: "#131313".to_string(),
+            accent: "#FFFFFF".to_string(),
+            text: "#FFFFFF".to_string(),
+            text_sec: "#D4D4D4".to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThemeConfig {
+    pub active_id: String,
+    pub custom_colors: ThemeColors,
+    pub live_enabled: bool,
+    /// 0 = None, 1 = Rain, 2 = Snow, 3 = Thunder, 4 = Sunset
+    pub live_effect: u8,
+    pub bg_media_path: String,
+    /// 0 = Auto-fit to app resolution, 1 = Keep stock
+    pub bg_fit_mode: u8,
+    /// 50..=300 (%)
+    pub bg_zoom: u32,
+    /// -100..=100 (%)
+    pub bg_pan_x: i32,
+    /// -100..=100 (%)
+    pub bg_pan_y: i32,
+    /// 0..=80 (%) background dim overlay for readability
+    pub bg_dim: u32,
+}
+
+impl Default for ThemeConfig {
+    fn default() -> Self {
+        Self {
+            active_id: "stock".to_string(),
+            custom_colors: ThemeColors::default(),
+            live_enabled: false,
+            live_effect: 0,
+            bg_media_path: String::new(),
+            bg_fit_mode: 0,
+            bg_zoom: 100,
+            bg_pan_x: 0,
+            bg_pan_y: 0,
+            bg_dim: 10,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScheduleItem {
+    pub id: u64,
+    pub label: String,
+    pub enabled: bool,
+    /// 0 = Countdown, 1 = Clock time (HH:MM)
+    pub kind: u8,
+    pub countdown_sec: u32,
+    pub clock_hour: u8,
+    pub clock_min: u8,
+    pub repeat: bool,
+    pub repeat_interval_sec: u32,
+    /// 0 = Start Mouse, 1 = Stop All, 2 = Start Macro, 3 = Start Screen Trigger
+    pub action: u8,
+    pub slot_name: String,
+}
+
+impl Default for ScheduleItem {
+    fn default() -> Self {
+        Self {
+            id: 1,
+            label: "Schedule".to_string(),
+            enabled: false,
+            kind: 0,
+            countdown_sec: 60,
+            clock_hour: 9,
+            clock_min: 0,
+            repeat: false,
+            repeat_interval_sec: 300,
+            action: 0,
+            slot_name: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SchedulerConfig {
+    pub items: Vec<ScheduleItem>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -532,6 +752,8 @@ pub struct AppConfig {
     pub hud: HudConfig,
     pub color: ColorConfig,
     pub plugins: PluginConfig,
+    pub theme: ThemeConfig,
+    pub scheduler: SchedulerConfig,
 }
 
 #[derive(Clone, Debug)]
@@ -583,6 +805,24 @@ pub fn vk_to_name(vk: u32) -> String {
         0xA3 => "RCtrl".into(),
         0xA4 => "LAlt".into(),
         0xA5 => "RAlt".into(),
+        0xA6 => "Browser Back".into(),
+        0xA7 => "Browser Forward".into(),
+        0xA8 => "Browser Refresh".into(),
+        0xA9 => "Browser Stop".into(),
+        0xAA => "Browser Search".into(),
+        0xAB => "Browser Favorites".into(),
+        0xAC => "Browser Home".into(),
+        0xAD => "Volume Mute".into(),
+        0xAE => "Volume Down".into(),
+        0xAF => "Volume Up".into(),
+        0xB0 => "Media Next".into(),
+        0xB1 => "Media Prev".into(),
+        0xB2 => "Media Stop".into(),
+        0xB3 => "Play/Pause".into(),
+        0xB4 => "Launch Mail".into(),
+        0xB5 => "Launch Media".into(),
+        0xB6 => "Launch App 1".into(),
+        0xB7 => "Launch App 2".into(),
         0xBA => ";".into(),
         0xBB => "=".into(),
         0xBC => ",".into(),

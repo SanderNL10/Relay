@@ -83,7 +83,7 @@ pub struct Engine {
     pub color_template: Arc<Mutex<Option<Arc<crate::color_scan::ImageTemplate>>>>,
     pub dirty_ui: Arc<AtomicBool>,
     pub suppress_hotkeys: Arc<AtomicBool>,
-    shutdown: Arc<AtomicBool>,
+    pub(crate) shutdown: Arc<AtomicBool>,
     stop_event: Option<Arc<StopEvent>>,
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
@@ -124,9 +124,7 @@ impl Engine {
             countdown_sec: Arc::new(AtomicU32::new(0)),
             countdown_is_macro: Arc::new(AtomicBool::new(false)),
             color_hits: Arc::new(AtomicU64::new(0)),
-            color_template: Arc::new(Mutex::new(
-                crate::color_scan::load_template().map(Arc::new),
-            )),
+            color_template: Arc::new(Mutex::new(None)),
             dirty_ui: Arc::new(AtomicBool::new(false)),
             suppress_hotkeys: Arc::new(AtomicBool::new(false)),
             shutdown: Arc::new(AtomicBool::new(false)),
@@ -193,7 +191,6 @@ impl Engine {
         self.dirty_ui.store(true, Ordering::Relaxed);
         let eng = Arc::clone(self);
         let handle = std::thread::Builder::new()
-            .stack_size(64 * 1024)
             .spawn(move || {
                 let (rec, avg_jitter, load_pct, threads) =
                     run_cpu_bench_probe(&eng.shutdown, |rem| {
@@ -292,7 +289,7 @@ impl Engine {
             clicker.start_delay_sec = clicker.start_delay_sec.max(min_delay_sec);
         }
         let safety = cfg.safety.clone();
-        let settings = ClickerSettings::from_config(&clicker, &safety);
+        let settings = ClickerSettings::from_config_with_plugins(&clicker, &safety, &cfg.plugins);
         let runtime = ClickerRuntime {
             state: Arc::clone(&self.state),
             stop_flag: Arc::clone(&self.stop_flag),
@@ -329,7 +326,6 @@ impl Engine {
         self.dirty_ui.store(true, Ordering::Relaxed);
 
         let handle = std::thread::Builder::new()
-            .stack_size(64 * 1024)
             .spawn(move || {
                 crate::clicker_engine::run_clicker_engine(settings, runtime);
             });
@@ -350,6 +346,9 @@ impl Engine {
             return false;
         }
         let safety = lock_or_recover(&self.config).safety.clone();
+        let screen_trigger_on = lock_or_recover(&self.config)
+            .plugins
+            .is_enabled(crate::plugins::PLUGIN_SCREEN_TRIGGER);
         let mut worker_guard = lock_or_recover(&self.worker);
         if !clear_finished_worker(&mut worker_guard, Duration::from_millis(20)) {
             return false;
@@ -371,7 +370,6 @@ impl Engine {
 
         let eng = Arc::clone(self);
         let handle = std::thread::Builder::new()
-            .stack_size(64 * 1024)
             .spawn(move || {
                 let _timer = HighResTimerGuard::new();
                 if min_delay_sec > 0 {
@@ -396,13 +394,14 @@ impl Engine {
                 } else {
                     None
                 };
-                run_macro_loop(
+                run_macro_loop_with_trigger(
                     &doc,
                     safety.corner_flick_failsafe,
                     bg_hwnd,
                     &eng.stop_flag,
                     &eng.current_macro_step,
                     true,
+                    screen_trigger_on,
                 );
                 eng.state.store(STATE_IDLE, Ordering::SeqCst);
                 eng.current_macro_step.store(-1, Ordering::Relaxed);
@@ -437,7 +436,6 @@ impl Engine {
 
         let eng = Arc::clone(self);
         let handle = std::thread::Builder::new()
-            .stack_size(64 * 1024)
             .spawn(move || {
                 let (rec_hk, stop_hk) = {
                     let c = lock_or_recover(&eng.config);
@@ -536,6 +534,9 @@ impl Engine {
 
                             {
                                 let mut doc = lock_or_recover(&eng.macro_doc);
+                                if doc.steps.len() >= crate::storage::MAX_IMPORT_STEPS {
+                                    continue;
+                                }
                                 if !doc.steps.is_empty() && gap_ms >= 40 {
                                     doc.steps.push(MacroStep {
                                         step_type: 0,
@@ -543,6 +544,9 @@ impl Engine {
                                         delay_ms: gap_ms.min(60_000),
                                         ..Default::default()
                                     });
+                                }
+                                if doc.steps.len() >= crate::storage::MAX_IMPORT_STEPS {
+                                    continue;
                                 }
                                 let step_idx = doc.steps.len();
                                 doc.steps.push(step);
@@ -568,6 +572,12 @@ impl Engine {
     }
 
     pub fn toggle_color_watch(self: &Arc<Self>) {
+        if !lock_or_recover(&self.config)
+            .plugins
+            .is_enabled(crate::plugins::PLUGIN_SCREEN_TRIGGER)
+        {
+            return;
+        }
         if self.state.load(Ordering::SeqCst) == STATE_WATCHING {
             self.stop_all();
             return;
@@ -603,16 +613,31 @@ impl Engine {
     }
 
     fn start_color_worker(self: &Arc<Self>) {
-        // Take cheap snapshots first (no nested locks) and skip cloning the loaded
-        // macro unless the watch action actually runs a macro.
-        let (color_cfg, safety) = {
+        // Gate Screen Trigger strictly behind its plugin flag.
+        let (color_cfg, safety, trigger_on) = {
             let c = lock_or_recover(&self.config);
-            (c.color.clone(), c.safety.clone())
+            (
+                c.color.clone(),
+                c.safety.clone(),
+                c.plugins.is_enabled(crate::plugins::PLUGIN_SCREEN_TRIGGER),
+            )
         };
-        let tmpl = lock_or_recover(&self.color_template).clone();
-        let Some(tmpl) = tmpl else {
+        if !trigger_on {
             return;
+        }
+        let is_ocr = color_cfg.trigger_kind == 1;
+        let tmpl = if is_ocr {
+            None
+        } else {
+            let t = lock_or_recover(&self.color_template).clone();
+            if t.is_none() {
+                return;
+            }
+            t
         };
+        if is_ocr && color_cfg.ocr_text.trim().is_empty() {
+            return;
+        }
         if color_cfg.search_scope == 1 && !color_cfg.area_picked {
             return;
         }
@@ -653,6 +678,7 @@ impl Engine {
                 let poll_ms = color_cfg.poll_ms.clamp(20, 1000) as u64;
                 let cooldown_ms = color_cfg.cooldown_ms.clamp(50, 10_000) as u64;
                 let mut hits: u64 = 0;
+                let mut last_ocr_err: Option<String> = None;
 
                 while !eng.stop_flag.load(Ordering::Relaxed) {
                     if safety.corner_flick_failsafe && in_failsafe_corner() {
@@ -669,14 +695,42 @@ impl Engine {
                     } else {
                         crate::color_scan::virtual_screen_bounds()
                     };
-                    let matched_pos = scanner.find_template(
-                        sx,
-                        sy,
-                        sw,
-                        sh,
-                        &tmpl,
-                        color_cfg.template_tolerance_value(),
-                    );
+                    let matched_pos = if is_ocr {
+                        scanner.capture_region(sx, sy, sw, sh).and_then(
+                            |(pixels, ox, oy, roi_w, roi_h)| {
+                                match crate::ocr::ocr_find_text(
+                                    pixels,
+                                    roi_w,
+                                    roi_h,
+                                    color_cfg.ocr_text.trim(),
+                                    color_cfg.ocr_case_sensitive,
+                                ) {
+                                    Ok(hit) => {
+                                        last_ocr_err = None;
+                                        hit.map(|(rx, ry, _)| (ox + rx, oy + ry))
+                                    }
+                                    Err(err) => {
+                                        if last_ocr_err.as_deref() != Some(err.as_str()) {
+                                            eprintln!("[relay-ocr] {}", err);
+                                            last_ocr_err = Some(err);
+                                        }
+                                        None
+                                    }
+                                }
+                            },
+                        )
+                    } else if let Some(ref tmpl) = tmpl {
+                        scanner.find_template(
+                            sx,
+                            sy,
+                            sw,
+                            sh,
+                            tmpl,
+                            color_cfg.template_tolerance_value(),
+                        )
+                    } else {
+                        None
+                    };
 
                     if let Some((hx, hy)) = matched_pos {
                         if !is_point_in_own_window(hx, hy) {
@@ -698,6 +752,39 @@ impl Engine {
                                     true,
                                 );
                                 eng.current_macro_step.store(-1, Ordering::Relaxed);
+                            } else if color_cfg.action == 2 {
+                                let (slot_cfg, slot_safety, slot_plugins) = {
+                                    let c = lock_or_recover(&eng.config);
+                                    let cc = if color_cfg.mouse_target_kind == 1
+                                        && !color_cfg.mouse_target_name.trim().is_empty()
+                                    {
+                                        crate::storage::load_mouse_slot(&color_cfg.mouse_target_name)
+                                            .map(|s| s.config)
+                                            .unwrap_or_else(|| c.clicker.clone())
+                                    } else {
+                                        c.clicker.clone()
+                                    };
+                                    (cc, c.safety.clone(), c.plugins.clone())
+                                };
+                                let s = ClickerSettings::from_config_with_plugins(
+                                    &slot_cfg,
+                                    &slot_safety,
+                                    &slot_plugins,
+                                );
+                                let rt = ClickerRuntime {
+                                    state: Arc::clone(&eng.state),
+                                    stop_flag: Arc::clone(&eng.stop_flag),
+                                    click_count: Arc::clone(&eng.click_count),
+                                    actual_cps_x10: Arc::clone(&eng.actual_cps_x10),
+                                    countdown_sec: Arc::clone(&eng.countdown_sec),
+                                    dirty_ui: Arc::clone(&eng.dirty_ui),
+                                    stop_event: eng.stop_event.clone(),
+                                };
+                                crate::clicker_engine::run_clicker_engine(s, rt);
+                                if !color_cfg.stop_after_match && !eng.stop_flag.load(Ordering::Relaxed) {
+                                    eng.state.store(STATE_WATCHING, Ordering::SeqCst);
+                                    eng.dirty_ui.store(true, Ordering::Relaxed);
+                                }
                             } else if safety.background_window_mode && safety.target_hwnd != 0 {
                                 post_bg_click(safety.target_hwnd, color_cfg.button, hx, hy);
                             } else {
@@ -743,7 +830,6 @@ impl Engine {
 
     fn spawn_hotkey_monitor(eng: Arc<Self>) {
         let _ = std::thread::Builder::new()
-            .stack_size(64 * 1024)
             .spawn(move || {
                 let mut prev_click = false;
                 let mut prev_rec = false;
@@ -765,9 +851,13 @@ impl Engine {
                     }
 
                     // Copy only scalar fields — zero heap allocation per poll
-                    let (hk, clicker_trig) = {
+                    let (hk, clicker_trig, trigger_on) = {
                         let c = lock_or_recover(&eng.config);
-                        (c.hotkeys.clone(), c.clicker.trigger_mode)
+                        (
+                            c.hotkeys.clone(),
+                            c.clicker.trigger_mode,
+                            c.plugins.is_enabled(crate::plugins::PLUGIN_SCREEN_TRIGGER),
+                        )
                     };
                     let mods = current_modifiers();
 
@@ -782,7 +872,7 @@ impl Engine {
                     let d_click = hit(hk.clicker_toggle);
                     let d_rec = hit(hk.macro_record);
                     let d_play = hit(hk.macro_play);
-                    let d_color = hit(hk.color_toggle);
+                    let d_color = trigger_on && hit(hk.color_toggle);
 
                     if d_stop && !prev_stop {
                         eng.stop_all();
@@ -835,6 +925,26 @@ pub fn run_macro_loop(
     stop: &AtomicBool,
     current_step: &AtomicI32,
     emit_input: bool,
+) -> u32 {
+    run_macro_loop_with_trigger(
+        doc,
+        corner_failsafe,
+        bg_hwnd,
+        stop,
+        current_step,
+        emit_input,
+        true,
+    )
+}
+
+pub fn run_macro_loop_with_trigger(
+    doc: &MacroDoc,
+    corner_failsafe: bool,
+    bg_hwnd: Option<isize>,
+    stop: &AtomicBool,
+    current_step: &AtomicI32,
+    emit_input: bool,
+    screen_trigger_on: bool,
 ) -> u32 {
     let pb = &doc.playback;
     let speed = if pb.speed_multiplier.is_finite() {
@@ -902,14 +1012,78 @@ pub fn run_macro_loop(
                 } else {
                     s.delay_ms as u64
                 };
-                let mut wait = (raw_ms as f64 / speed).round() as u64;
-                if !has_range && pb.humanize && wait >= 10 {
-                    rng = xorshift64(rng);
-                    let jitter = ((rng % 21) as i64 - 10) * wait as i64 / 100;
-                    wait = (wait as i64 + jitter).max(1) as u64;
-                }
+                let wait = (raw_ms as f64 / speed).round().max(1.0) as u64;
                 if !sleep_interruptible_checked(wait, stop, corner_failsafe) {
                     break;
+                }
+                continue;
+            }
+
+            // Wait for Screen step (step_type == 5): polls OCR text or saved template until match or timeout.
+            if s.step_type == 5 {
+                if !screen_trigger_on {
+                    continue;
+                }
+                let timeout = Duration::from_millis(s.wait_screen_timeout_ms.clamp(500, 300_000) as u64);
+                let deadline = Instant::now() + timeout;
+                if emit_input {
+                    let needle = s.wait_screen_text.trim().to_string();
+                    let tmpl = if s.wait_screen_mode == 0 {
+                        crate::color_scan::load_template()
+                    } else {
+                        None
+                    };
+                    let mut ocr_scanner = if s.wait_screen_mode == 1 && !needle.is_empty() {
+                        crate::color_scan::PixelScanner::new()
+                    } else {
+                        None
+                    };
+                    let mut last_wait_ocr_err: Option<String> = None;
+                    while Instant::now() < deadline && !stop.load(Ordering::Relaxed) {
+                        if corner_failsafe && in_failsafe_corner() {
+                            stop.store(true, Ordering::SeqCst);
+                            break;
+                        }
+                        let matched = if s.wait_screen_mode == 1 && !needle.is_empty() {
+                            let (vx, vy, vw, vh) = crate::color_scan::virtual_screen_bounds();
+                            ocr_scanner
+                                .as_mut()
+                                .and_then(|sc| sc.capture_region(vx, vy, vw, vh))
+                                .and_then(|(pixels, _ox, _oy, cw, ch)| {
+                                    match crate::ocr::ocr_find_text(
+                                        pixels, cw, ch, &needle, false,
+                                    ) {
+                                        Ok(hit) => {
+                                            last_wait_ocr_err = None;
+                                            hit
+                                        }
+                                        Err(err) => {
+                                            if last_wait_ocr_err.as_deref() != Some(err.as_str()) {
+                                                eprintln!("[relay-ocr] {}", err);
+                                                last_wait_ocr_err = Some(err);
+                                            }
+                                            None
+                                        }
+                                    }
+                                })
+                                .is_some()
+                        } else if let Some(ref t) = tmpl {
+                            crate::color_scan::PixelScanner::new()
+                                .and_then(|mut sc| {
+                                    let (vx, vy, vw, vh) = crate::color_scan::virtual_screen_bounds();
+                                    sc.find_template(vx, vy, vw, vh, t, 26)
+                                })
+                                .is_some()
+                        } else {
+                            false
+                        };
+                        if matched {
+                            break;
+                        }
+                        if !sleep_interruptible_checked(100, stop, corner_failsafe) {
+                            break;
+                        }
+                    }
                 }
                 continue;
             }
@@ -920,7 +1094,7 @@ pub fn run_macro_loop(
             } else {
                 pb.default_key_hold_ms
             };
-            let mut hold_scaled = (hold as f64 / speed).round() as u32;
+            let hold_scaled = (hold as f64 / speed).round() as u32;
             let next_is_delay = enabled_indices
                 .get(pos + 1)
                 .map(|&ni| doc.steps[ni].step_type == 0)
@@ -932,19 +1106,7 @@ pub fn run_macro_loop(
             } else {
                 pb.default_step_delay_ms
             };
-            let mut gap_scaled = (gap as f64 / speed).round() as u64;
-            if pb.humanize {
-                if hold_scaled >= 10 {
-                    rng = xorshift64(rng);
-                    let j = ((rng % 21) as i64 - 10) * hold_scaled as i64 / 100;
-                    hold_scaled = (hold_scaled as i64 + j).max(1) as u32;
-                }
-                if gap_scaled >= 10 {
-                    rng = xorshift64(rng);
-                    let j = ((rng % 21) as i64 - 10) * gap_scaled as i64 / 100;
-                    gap_scaled = (gap_scaled as i64 + j).max(1) as u64;
-                }
-            }
+            let gap_scaled = (gap as f64 / speed).round() as u64;
 
             for r in 0..reps {
                 if stop.load(Ordering::Relaxed) {
@@ -1376,13 +1538,13 @@ mod tests {
         assert_eq!(format_cps_value(500.0), "500");
         assert_eq!(format_interval_ms(500.0), "2.0");
 
-        // Legacy 0, negative, and non-finite stored rates fall back to 2000.
+        // Legacy 0, negative, and non-finite stored rates safely fall back to 10.0 CPS (100 ms).
         for raw in [0.0, -5.0, f64::NAN, f64::INFINITY] {
             cfg.cps = raw;
             assert_eq!(cfg.effective_cps(), FALLBACK_CPS);
         }
-        assert_eq!(format_cps_value(0.0), "2000");
-        assert_eq!(format_interval_ms(0.0), "0.50");
+        assert_eq!(format_cps_value(0.0), "10.0");
+        assert_eq!(format_interval_ms(0.0), "100");
 
         // There is no upper cap: any positive rate is kept as entered.
         cfg.cps = 5000.0;

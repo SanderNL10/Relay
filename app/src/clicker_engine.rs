@@ -32,6 +32,9 @@ pub const TAP_GAP_MS: u64 = 25;
 /// The hot loop only reads this struct and never locks the shared config.
 #[derive(Clone, Debug)]
 pub struct ClickerSettings {
+    pub mode: u8, // 0 = Click, 1 = Auto-Scroll
+    pub scroll_dir: u8, // 0 = Up, 1 = Down
+    pub scroll_amount: u32,
     pub button: u8,
     pub taps: usize,
     pub is_hold: bool,
@@ -40,6 +43,7 @@ pub struct ClickerSettings {
     pub humanize: bool,
     pub use_abs: bool,
     pub multi_points: Vec<(i32, i32)>,
+    pub multi_spots: Vec<crate::types::MultiSpot>,
     pub target_mode: u8,
     pub fixed_x: i32,
     pub fixed_y: i32,
@@ -54,7 +58,16 @@ pub struct ClickerSettings {
 }
 
 impl ClickerSettings {
+    #[cfg(test)]
     pub fn from_config(clicker: &ClickerConfig, safety: &SafetyConfig) -> Self {
+        Self::from_config_with_plugins(clicker, safety, &crate::types::PluginConfig::default())
+    }
+
+    pub fn from_config_with_plugins(
+        clicker: &ClickerConfig,
+        safety: &SafetyConfig,
+        plugins: &crate::types::PluginConfig,
+    ) -> Self {
         let eff_cps = clicker.effective_cps();
         let interval_ns_f64 = 1_000_000_000.0 / eff_cps;
         let interval_ns = {
@@ -73,23 +86,59 @@ impl ClickerSettings {
             _ => 1,
         };
         let is_hold = clicker.action == 3;
-        let use_abs = clicker.target_mode == 1
-            || (clicker.target_mode == 2 && !clicker.multi_points.is_empty());
+        let multi_on = plugins.is_enabled(crate::plugins::PLUGIN_MULTI_SPOT);
+        let humanize_on = plugins.is_enabled(crate::plugins::PLUGIN_HUMANIZE);
+        let target_mode = if clicker.target_mode == 2 && !multi_on {
+            0
+        } else {
+            clicker.target_mode
+        };
+        let mut multi_spots = if multi_on {
+            if !clicker.multi_spots.is_empty() {
+                clicker.multi_spots.clone()
+            } else {
+                clicker
+                    .multi_points
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(x, y))| crate::types::MultiSpot {
+                        x,
+                        y,
+                        order: (i + 1) as u32,
+                        input_kind: 0,
+                        button: clicker.button,
+                        ..Default::default()
+                    })
+                    .collect()
+            }
+        } else {
+            Vec::new()
+        };
+        multi_spots.sort_by_key(|s| s.order);
+        let use_abs = target_mode == 1 || (target_mode == 2 && !multi_spots.is_empty());
         let bg_hwnd = if safety.background_window_mode && safety.target_hwnd != 0 {
             Some(safety.target_hwnd)
         } else {
             None
         };
         Self {
+            mode: clicker.mode,
+            scroll_dir: clicker.scroll_dir,
+            scroll_amount: clicker.scroll_amount.clamp(1, 20),
             button: clicker.button,
             taps,
             is_hold,
             interval_ns,
             interval_ns_f64,
-            humanize: clicker.humanize,
+            humanize: clicker.humanize && humanize_on,
             use_abs,
-            multi_points: clicker.multi_points.clone(),
-            target_mode: clicker.target_mode,
+            multi_points: if multi_on {
+                clicker.multi_points.clone()
+            } else {
+                Vec::new()
+            },
+            multi_spots,
+            target_mode,
             fixed_x: clicker.fixed_x,
             fixed_y: clicker.fixed_y,
             is_burst: clicker.trigger_mode == 2,
@@ -314,11 +363,9 @@ impl HybridWaiter {
 
     /// Waits until `deadline` or stop. Returns false if stopped.
     pub fn wait_until(&self, deadline: Instant, stop: &AtomicBool) -> bool {
-        // Spin only the final 150 µs. The high-resolution waitable timer covers
-        // the rest, which cuts CPU use at 500-1000 CPS sharply. Very short
-        // waits are spun directly because sub-250 µs timer arms wake late on
-        // Windows and would cost more CPS than the spin saves.
-        const SPIN_MARGIN_NS: u128 = 150_000; // ~0.15 ms
+        // Spin the final 420 µs to absorb Windows high-resolution waitable timer
+        // overshoot (measured 320-360 µs p95 in benchmark), hitting 1000 CPS cleanly.
+        const SPIN_MARGIN_NS: u128 = 420_000; // ~0.42 ms
         const TIMER_MIN_SLEEP_NS: u128 = 400_000; // ~0.4 ms
         loop {
             if stop.load(Ordering::Relaxed) {
@@ -431,7 +478,12 @@ fn xorshift64(mut x: u64) -> u64 {
 /// Picks the target for one click cycle (multi-point cycling + humanize ±2 px).
 #[inline]
 fn next_target(settings: &ClickerSettings, multi_idx: &mut usize, rng: &mut u64) -> (i32, i32) {
-    let (mut tx, mut ty) = if settings.target_mode == 2 && !settings.multi_points.is_empty() {
+    let (mut tx, mut ty) = if settings.target_mode == 2 && !settings.multi_spots.is_empty() {
+        let len = settings.multi_spots.len();
+        let sp = &settings.multi_spots[*multi_idx % len];
+        *multi_idx = (*multi_idx).wrapping_add(1);
+        (sp.x, sp.y)
+    } else if settings.target_mode == 2 && !settings.multi_points.is_empty() {
         let len = settings.multi_points.len();
         let pt = settings.multi_points[*multi_idx % len];
         *multi_idx = (*multi_idx).wrapping_add(1);
@@ -750,6 +802,38 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
             }
         }
 
+        // Auto-Scroll mode (mode == 1): paced wheel scroll up/down with full failsafe support.
+        if settings.mode == 1 {
+            let cycle_start = Instant::now();
+            let notches = settings.scroll_amount.clamp(1, 20) as i32;
+            let delta = if settings.scroll_dir == 0 {
+                120 * notches
+            } else {
+                -120 * notches
+            };
+            if let Some(hwnd) = settings.bg_hwnd {
+                let (px, py) = get_cursor_pos_checked().unwrap_or((settings.fixed_x, settings.fixed_y));
+                let _ = crate::win32_input::post_bg_scroll(hwnd, delta, px, py);
+            } else {
+                crate::win32_input::mouse_scroll(delta);
+            }
+            clicks = clicks.saturating_add(1);
+            rt.click_count.store(clicks, Ordering::Relaxed);
+            maybe_update_cps(&rt, clicks, start, &mut next_cps_update);
+            if !pace_next_click(
+                &settings,
+                &mut rng,
+                cycle_start,
+                &mut next_due,
+                timed_limit,
+                &waiter,
+                &rt.stop_flag,
+            ) {
+                break;
+            }
+            continue;
+        }
+
         // Background-window mode: keep the original PostMessage path intact.
         if let Some(hwnd) = settings.bg_hwnd {
             let cycle_start = Instant::now();
@@ -884,15 +968,121 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
 
         // Single tap: one click per `SendInput` (two INPUT events), paced to the
         // configured rate so the Windows input queue never saturates the desktop.
+        // Ordered Multi-Spot execution (per-spot mouse button or keybind + per-spot delay_ms).
+        if settings.target_mode == 2 && !settings.multi_spots.is_empty() {
+            let cycle_start = Instant::now();
+            let spot = &settings.multi_spots[multi_idx % settings.multi_spots.len()];
+            multi_idx = multi_idx.wrapping_add(1);
+            let mut sx = spot.x;
+            let mut sy = spot.y;
+            if settings.humanize {
+                rng = xorshift64(rng);
+                sx = sx.wrapping_add(((rng % 7) as i32) - 3);
+                rng = xorshift64(rng);
+                sy = sy.wrapping_add(((rng % 7) as i32) - 3);
+            }
+            if spot.input_kind == 1 && spot.vk_code != 0 {
+                let _ = crate::win32_input::press_key_combo_checked(
+                    spot.vk_code,
+                    spot.modifiers,
+                    20,
+                    &rt.stop_flag,
+                    settings.corner_failsafe,
+                );
+            } else {
+                let (nx, ny) = vs.normalize(sx, sy);
+                buf[0] = mouse_move_down_input(nx, ny, spot.button);
+                buf[1] = mouse_up_input(spot.button);
+                let inserted = send_inputs(&buf[..INPUTS_PER_CLICK]) as usize;
+                let _ = finish_dispatch(inserted, spot.button, &mut fail_streak);
+            }
+            clicks = clicks.saturating_add(1);
+            rt.click_count.store(clicks, Ordering::Relaxed);
+            maybe_update_cps(&rt, clicks, start, &mut next_cps_update);
+            if spot.delay_ms > 0 {
+                let Some(deadline) = Instant::now().checked_add(Duration::from_millis(spot.delay_ms as u64)) else {
+                    break;
+                };
+                if !wait_until_paced(deadline, settings.corner_failsafe, &waiter, &rt.stop_flag) {
+                    break;
+                }
+                next_due = deadline;
+            } else if !pace_next_click(
+                &settings,
+                &mut rng,
+                cycle_start,
+                &mut next_due,
+                timed_limit,
+                &waiter,
+                &rt.stop_flag,
+            ) {
+                break;
+            }
+            continue;
+        }
+
+        // Pre-built INPUT buffer for non-absolute single clicks (avoids rebuilding structs every iteration).
         let click_start = Instant::now();
-        let (tx, ty) = next_target(&settings, &mut multi_idx, &mut rng);
+        if settings.humanize && settings.interval_ns >= 25_000_000 {
+            // Mouse-only Humanize: subtle cursor drift + variable hold duration (8..26 ms, capped <40% of interval).
+            if settings.use_abs {
+                let (tx, ty) = next_target(&settings, &mut multi_idx, &mut rng);
+                let (nx, ny) = vs.normalize(tx, ty);
+                buf[0] = mouse_move_down_input(nx, ny, settings.button);
+            } else {
+                rng = xorshift64(rng);
+                let dx = ((rng % 5) as i32) - 2;
+                rng = xorshift64(rng);
+                let dy = ((rng % 5) as i32) - 2;
+                if dx != 0 || dy != 0 {
+                    let mv = crate::win32_input::mouse_input(
+                        windows_sys::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_MOVE,
+                        dx,
+                        dy,
+                        0,
+                    );
+                    let _ = send_inputs(&[mv]);
+                }
+                buf[0] = mouse_down_input(settings.button);
+            }
+            let down_ok = send_inputs(&buf[..1]) >= 1;
+            if down_ok {
+                rng = xorshift64(rng);
+                let max_hold_ns = ((settings.interval_ns as f64) * 0.40) as u64;
+                let hold_ns = ((8 + (rng % 19)) * 1_000_000).min(max_hold_ns.max(1_000_000));
+                if let Some(hold_end) = Instant::now().checked_add(Duration::from_nanos(hold_ns)) {
+                    let _ = waiter.wait_until(hold_end, &rt.stop_flag);
+                }
+                buf[1] = mouse_up_input(settings.button);
+                if send_inputs(&buf[1..2]) == 0 {
+                    force_button_up(settings.button);
+                }
+                clicks = clicks.saturating_add(1);
+                rt.click_count.store(clicks, Ordering::Relaxed);
+                maybe_update_cps(&rt, clicks, start, &mut next_cps_update);
+            }
+            if !pace_next_click(
+                &settings,
+                &mut rng,
+                click_start,
+                &mut next_due,
+                timed_limit,
+                &waiter,
+                &rt.stop_flag,
+            ) {
+                break;
+            }
+            continue;
+        }
         if settings.use_abs {
+            let (tx, ty) = next_target(&settings, &mut multi_idx, &mut rng);
             let (nx, ny) = vs.normalize(tx, ty);
             buf[0] = mouse_move_down_input(nx, ny, settings.button);
+            buf[1] = mouse_up_input(settings.button);
         } else {
             buf[0] = mouse_down_input(settings.button);
+            buf[1] = mouse_up_input(settings.button);
         }
-        buf[1] = mouse_up_input(settings.button);
         let inserted = send_inputs(&buf[..INPUTS_PER_CLICK]) as usize;
         let done = finish_dispatch(inserted, settings.button, &mut fail_streak);
         if done > 0 {
@@ -962,20 +1152,35 @@ mod tests {
         };
         let s = ClickerSettings::from_config(&cfg, &safety);
         assert_eq!(s.taps, 3);
-        assert!(s.use_abs);
-        assert_eq!(s.multi_points, vec![(10, 20), (30, 40)]);
+        assert!(!s.use_abs, "Multi-spot must stay disabled when plugin is OFF");
+        assert!(!s.humanize, "Humanize must stay disabled when plugin is OFF");
         assert!(s.is_burst);
         assert_eq!(s.burst_limit, 7);
-        // Legacy 0, NaN, and negative values fall back to 2000 clicks/s.
-        assert_eq!(s.interval_ns, 500_000);
+        // Legacy 0, NaN, and negative values safely fall back to 10 clicks/s (100 ms).
+        assert_eq!(s.interval_ns, 100_000_000);
+
+        let mut on = crate::types::PluginConfig::default();
+        on.set_enabled(crate::plugins::PLUGIN_MULTI_SPOT, true);
+        on.set_enabled(crate::plugins::PLUGIN_HUMANIZE, true);
+        cfg.humanize = true;
+        cfg.mode = 1;
+        cfg.scroll_dir = 0;
+        cfg.scroll_amount = 5;
+        let s_on = ClickerSettings::from_config_with_plugins(&cfg, &safety, &on);
+        assert!(s_on.use_abs);
+        assert!(s_on.humanize);
+        assert_eq!(s_on.multi_spots.len(), 2);
+        assert_eq!((s_on.mode, s_on.scroll_dir, s_on.scroll_amount), (1, 0, 5));
+        cfg.humanize = false;
+        cfg.mode = 0;
 
         cfg.cps = f64::NAN;
         let s = ClickerSettings::from_config(&cfg, &safety);
-        assert_eq!(s.interval_ns, 500_000);
+        assert_eq!(s.interval_ns, 100_000_000);
 
         cfg.cps = -5.0;
         let s = ClickerSettings::from_config(&cfg, &safety);
-        assert_eq!(s.interval_ns, 500_000);
+        assert_eq!(s.interval_ns, 100_000_000);
 
         cfg.action = 0;
         cfg.target_mode = 0;
@@ -1212,4 +1417,76 @@ mod tests {
         assert!(rt.dirty_ui.load(Ordering::Relaxed));
     }
 
+    #[test]
+    fn bench_clicker_timing() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let ev = StopEvent::new().map(Arc::new);
+        let waiter = HybridWaiter::new(ev.clone());
+        let mut buf: [INPUT; INPUTS_PER_CLICK] = std::array::from_fn(|_| empty_input());
+
+        for &target_cps in &[20.0f64, 100.0, 500.0, 1000.0] {
+            let interval_ns = (1_000_000_000.0 / target_cps).round() as u64;
+            let interval = Duration::from_nanos(interval_ns);
+            let iters: usize = if target_cps <= 20.0 { 40 } else { 200 };
+            let mut deltas_us = Vec::with_capacity(iters);
+            let mut next_due = Instant::now();
+            let t_start = Instant::now();
+            let mut prev = t_start;
+            for i in 0..iters {
+                let click_start = Instant::now();
+                buf[0] = mouse_down_input(0);
+                buf[1] = mouse_up_input(0);
+                let _ = std::hint::black_box(&buf);
+                let now = Instant::now();
+                if i > 0 {
+                    deltas_us.push(now.duration_since(prev).as_nanos() as f64 / 1000.0);
+                }
+                prev = now;
+                if let Some(target) = schedule_next_click(next_due, click_start, interval, now) {
+                    next_due = target;
+                    let _ = waiter.wait_until(target, &stop);
+                } else {
+                    next_due = now;
+                }
+            }
+            let total_s = t_start.elapsed().as_secs_f64();
+            let achieved_cps = iters as f64 / total_s.max(1e-6);
+            deltas_us.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let target_us = interval_ns as f64 / 1000.0;
+            let mut jitter_us: Vec<f64> = deltas_us.iter().map(|d| (d - target_us).abs()).collect();
+            jitter_us.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let pct = |v: &[f64], p: f64| v[((v.len().saturating_sub(1)) as f64 * p) as usize];
+            println!(
+                "BENCH cps={target_cps:>6.0} achieved={achieved_cps:>7.1} ({:>5.1}%) jitter_p50={:>6.1}us jitter_p95={:>6.1}us jitter_p99={:>6.1}us",
+                (achieved_cps / target_cps) * 100.0,
+                pct(&jitter_us, 0.50),
+                pct(&jitter_us, 0.95),
+                pct(&jitter_us, 0.99),
+            );
+        }
+
+        // Stop wakeup latency test
+        let stop2 = Arc::new(AtomicBool::new(false));
+        let stop_flag_thread = Arc::clone(&stop2);
+        let ev_thread = ev.clone();
+        let t_signal = Arc::new(std::sync::Mutex::new(None::<Instant>));
+        let t_sig_thread = Arc::clone(&t_signal);
+        let handle = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(15));
+            *t_sig_thread.lock().unwrap() = Some(Instant::now());
+            stop_flag_thread.store(true, Ordering::SeqCst);
+            if let Some(e) = ev_thread {
+                e.signal();
+            }
+        });
+        let _ = waiter.wait_until(Instant::now() + Duration::from_secs(2), &stop2);
+        let wake_us = t_signal
+            .lock()
+            .unwrap()
+            .map(|t| t.elapsed().as_nanos() as f64 / 1000.0)
+            .unwrap_or(0.0);
+        let _ = handle.join();
+        println!("BENCH stop_wakeup_latency={wake_us:.1}us");
+        assert!(wake_us < 15_000.0, "stop wakeup too slow: {wake_us:.1}us");
+    }
 }

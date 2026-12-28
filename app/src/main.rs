@@ -3,10 +3,17 @@
 mod color_scan;
 mod engine;
 mod i18n;
+mod ocr;
 mod overlay;
+mod plugin_abi;
+mod plugin_cloud;
+mod plugin_host;
 mod plugins;
+mod relay_file;
+mod scheduler;
 mod sfx;
 mod storage;
+mod themes;
 mod tray;
 mod types;
 mod updater;
@@ -17,6 +24,7 @@ mod callbacks_color;
 mod callbacks_macro;
 mod callbacks_plugins;
 mod callbacks_settings;
+mod callbacks_v3;
 mod event_loop;
 mod ui_sync;
 mod win_app;
@@ -91,6 +99,21 @@ pub(crate) struct UiState {
     pub(crate) color_hover_rect: Option<(i32, i32, i32, i32)>,
     pub(crate) preview_tmpl: RefCell<Option<Arc<color_scan::ImageTemplate>>>,
     pub(crate) hud: Option<FloatingBarWindow>,
+    pub(crate) spot_gear: Option<SpotGearWindow>,
+    pub(crate) copied_spot: Option<types::MultiSpot>,
+    pub(crate) selected_spot: Option<usize>,
+    pub(crate) dragging_spot: Option<usize>,
+    pub(crate) scheduler: Option<scheduler::SchedulerHandle>,
+    pub(crate) live_bg: Option<themes::LiveBgRenderer>,
+    pub(crate) live_bg_next_at: Option<Instant>,
+    pub(crate) media_frames: Vec<(Vec<u8>, u32, u32, u32)>,
+    pub(crate) media_frame_idx: usize,
+    pub(crate) media_next_at: Option<Instant>,
+    pub(crate) relay_previews: Vec<relay_file::RelayImportPreview>,
+    pub(crate) relay_conflicts: Vec<relay_file::ConflictAction>,
+    pub(crate) last_synced_clicks: u64,
+    pub(crate) last_synced_cps_x10: u32,
+    pub(crate) last_synced_state: u8,
     pub(crate) update_available: Option<ReleaseInfo>,
     pub(crate) update_checking: bool,
     pub(crate) update_downloading: bool,
@@ -98,6 +121,15 @@ pub(crate) struct UiState {
     pub(crate) update_status: Option<String>,
     pub(crate) update_tx: Sender<UpdateEvent>,
     pub(crate) update_rx: Receiver<UpdateEvent>,
+    pub(crate) plugin_host: plugin_host::PluginHost,
+    pub(crate) cloud_catalog: Vec<plugin_cloud::CloudPluginEntry>,
+    pub(crate) cloud_installed: Vec<plugin_cloud::InstalledPluginMeta>,
+    pub(crate) cloud_loading: bool,
+    pub(crate) cloud_offline: bool,
+    pub(crate) cloud_downloading_id: Option<String>,
+    pub(crate) cloud_status: String,
+    pub(crate) cloud_tx: Sender<callbacks_plugins::CloudPluginEvent>,
+    pub(crate) cloud_rx: Receiver<callbacks_plugins::CloudPluginEvent>,
 }
 
 /// (name, step count, legacy per-macro play key; saved macros now use the global Play key)
@@ -115,6 +147,19 @@ pub(crate) fn load_saved_macro_summaries() -> Vec<(String, usize, Option<String>
 impl UiState {
     fn new() -> Self {
         let (update_tx, update_rx) = mpsc::channel();
+        let (cloud_tx, cloud_rx) = mpsc::channel();
+        let cloud_installed = plugin_cloud::list_installed_plugins();
+        let mut plugin_host = plugin_host::PluginHost::new();
+        for meta in &cloud_installed {
+            if meta.enabled {
+                if let Ok(dll) = plugin_cloud::plugin_dll_path(&meta.id) {
+                    if dll.exists() {
+                        plugin_host.seed_settings(&meta.id, &meta.settings);
+                        let _ = plugin_host.load_and_enable(&meta.id, &dll);
+                    }
+                }
+            }
+        }
         Self {
             selected_step: None,
             capture_keys: false,
@@ -146,6 +191,21 @@ impl UiState {
             color_hover_rect: None,
             preview_tmpl: RefCell::new(None),
             hud: None,
+            spot_gear: None,
+            copied_spot: None,
+            selected_spot: None,
+            dragging_spot: None,
+            scheduler: None,
+            live_bg: None,
+            live_bg_next_at: None,
+            media_frames: Vec::new(),
+            media_frame_idx: 0,
+            media_next_at: None,
+            relay_previews: Vec::new(),
+            relay_conflicts: Vec::new(),
+            last_synced_clicks: u64::MAX,
+            last_synced_cps_x10: u32::MAX,
+            last_synced_state: u8::MAX,
             update_available: None,
             update_checking: false,
             update_downloading: false,
@@ -153,6 +213,15 @@ impl UiState {
             update_status: None,
             update_tx,
             update_rx,
+            plugin_host,
+            cloud_catalog: Vec::new(),
+            cloud_installed,
+            cloud_loading: false,
+            cloud_offline: false,
+            cloud_downloading_id: None,
+            cloud_status: "Not checked".to_string(),
+            cloud_tx,
+            cloud_rx,
         }
     }
 
@@ -178,6 +247,10 @@ impl UiState {
 }
 
 fn main() {
+    if updater::handle_update_cli_args() {
+        return;
+    }
+
     // Log any release-mode panic (since panic="abort" + windows_subsystem="windows" hides stderr).
     std::panic::set_hook(Box::new(|info| {
         let log_path = storage::data_dir().join("crash.log");
@@ -193,10 +266,15 @@ fn main() {
     let _high_res_timer = win32_input::HighResTimerGuard::new();
 
     let mut cfg = storage::load_config();
-    i18n::set_language(&cfg.safety.language);
+    if !cfg.safety.welcome_completed {
+        let detected = i18n::detect_system_language();
+        cfg.safety.language = detected.to_string();
+    }
+    let lang_meta = i18n::set_language(&cfg.safety.language);
     let just_updated = !cfg.safety.last_seen_version.is_empty()
         && cfg.safety.last_seen_version != updater::CURRENT_VERSION;
     let show_whats_new_now = just_updated && cfg.safety.show_whats_new_after_update;
+    let show_welcome_now = !cfg.safety.welcome_completed;
     if cfg.safety.last_seen_version != updater::CURRENT_VERSION {
         cfg.safety.last_seen_version = updater::CURRENT_VERSION.to_string();
         storage::save_config(&cfg);
@@ -205,12 +283,16 @@ fn main() {
     if cfg.safety.windows_app_registered {
         if let Ok(exe) = std::env::current_exe() {
             if !win_app::is_dev_or_test_binary(&exe) {
-                let _ = win_app::register_windows_app(&exe);
+                let _ = std::thread::Builder::new()
+                    .stack_size(256 * 1024)
+                    .spawn(move || {
+                        let _ = win_app::register_windows_app(&exe);
+                    });
             }
         }
     }
 
-    let hud_on_start = cfg.safety.hud_enabled;
+    let hud_on_start = cfg.safety.hud_enabled && cfg.plugins.is_enabled(plugins::PLUGIN_FLOATING_BAR);
     let notify_updates_on_start = cfg.safety.update_notifications;
     let sounds_on_start = cfg.safety.sounds;
     let doc = types::MacroDoc::default();
@@ -222,8 +304,19 @@ fn main() {
     let tray = Rc::new(TrayHandle::spawn());
 
     sync_all(&ui, &eng, &state.borrow(), true);
-    if show_whats_new_now {
+    callbacks_plugins::refresh_plugin_flags_and_nav(&ui, &eng);
+    if show_welcome_now {
+        ui.set_welcome_lang(lang_meta.native_name.into());
+        ui.set_welcome_lang_flag(i18n::flags::flag_image(lang_meta.code));
+        ui.set_welcome_open(true);
+    } else if show_whats_new_now {
         ui.set_whats_new_open(true);
+    }
+    {
+        let cfg_snap = eng.config.lock().unwrap().clone();
+        if cfg_snap.plugins.is_enabled(plugins::PLUGIN_THEMES) {
+            callbacks_v3::apply_active_background(&ui, &mut state.borrow_mut(), &cfg_snap);
+        }
     }
     if hud_on_start {
         ensure_hud(ui.as_weak(), eng.clone(), &mut state.borrow_mut(), true);
@@ -363,9 +456,12 @@ fn main() {
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_hud(move || {
-            sfx::play(sfx::Sound::Tap);
             let show = {
                 let mut c = e.config.lock().unwrap();
+                if !c.plugins.is_enabled(plugins::PLUGIN_FLOATING_BAR) {
+                    return;
+                }
+                sfx::play(sfx::Sound::Tap);
                 c.safety.hud_enabled = !c.safety.hud_enabled;
                 storage::save_config(&c);
                 c.safety.hud_enabled
@@ -383,6 +479,9 @@ fn main() {
         ui.on_toggle_hud_widget(move |slot| {
             let blocked = {
                 let mut c = e.config.lock().unwrap();
+                if !c.plugins.is_enabled(plugins::PLUGIN_FLOATING_BAR) {
+                    return;
+                }
                 let enabled = c.hud.enabled_count();
                 let target = match slot {
                     0 => &mut c.hud.show_status,
@@ -421,6 +520,9 @@ fn main() {
     callbacks_macro::wire_macro(&ui, &eng, &state);
     callbacks_settings::wire_settings(&ui, &eng, &state);
     callbacks_plugins::wire_plugins(&ui, &eng, &state);
+    callbacks_plugins::refresh_cloud_plugins_ui(&ui, &state.borrow());
+    callbacks_plugins::start_cloud_catalog_fetch(&ui, &mut state.borrow_mut());
+    callbacks_v3::wire_v3(&ui, &eng, &state);
     let _periodic_timer = event_loop::start_periodic_timer(&ui, &eng, &state, &tray);
 
     // Apply rounded corners once the winit event loop has mapped the window
@@ -448,6 +550,7 @@ fn main() {
     });
     // Keep event loop alive when MainWindow hides (for frozen screen capture & minimize-to-tray).
     let _ = slint::run_event_loop_until_quit();
+    callbacks_v3::shutdown_plugins(&state);
     if let Some(h) = state.borrow().hud.as_ref() {
         let _ = h.hide();
     }

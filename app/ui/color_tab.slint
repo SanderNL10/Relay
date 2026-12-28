@@ -39,15 +39,15 @@ export component ColorTab inherits VerticalLayout {
 
     VerticalLayout {
         vertical-stretch: 1;
-        padding-left: 20px;
-        padding-right: 20px;
+        padding-left: 24px;
+        padding-right: 24px;
         padding-top: 16px;
         padding-bottom: 12px;
-        spacing: 10px;
+        spacing: 12px;
 
         // Header
         HorizontalLayout {
-            height: 28px;
+            min-height: 32px;
             alignment: space-between;
             Text {
                 text: Tr.nav-trigger;
@@ -70,7 +70,7 @@ export component ColorTab inherits VerticalLayout {
             VerticalLayout {
                 // Captured image snippet preview + Capture button
                 HorizontalLayout {
-                    height: 60px;
+                    height: 84px;
                     padding-left: 16px;
                     padding-right: 16px;
                     spacing: 12px;
@@ -81,13 +81,13 @@ export component ColorTab inherits VerticalLayout {
                         alignment: start;
 
                         Rectangle {
-                            width: 44px;
-                            height: 44px;
+                            width: 68px;
+                            height: 68px;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 6px;
+                            border-radius: 8px;
                             background: Mac.well;
                             border-width: 1px;
-                            border-color: #FFFFFF14;
+                            border-color: Mac.group-border;
                             clip: true;
 
                             if root.color-image-captured : Image {
@@ -182,16 +182,19 @@ export component ColorTab inherits VerticalLayout {
 
                 if root.color-search-scope == 1 : MacDivider {}
                 if root.color-search-scope == 1 : HorizontalLayout {
-                    height: 44px;
+                    min-height: 54px;
                     padding-left: 16px;
                     padding-right: 16px;
-                    spacing: 8px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 12px;
                     alignment: space-between;
                     VerticalLayout {
+                        horizontal-stretch: 1;
                         alignment: center;
-                        spacing: 1px;
-                        Text { text: Tr.trigger-search-area; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
-                        Text { text: root.color-area-text; font-size: Tr.fs-12; color: Mac.label-sec; }
+                        spacing: 2px;
+                        Text { text: Tr.trigger-search-area; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; overflow: elide; }
+                        Text { text: root.color-area-text; font-size: Tr.fs-12; color: Mac.label-sec; overflow: elide; }
                     }
                     MacBtn {
                         width: 108px;

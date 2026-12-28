@@ -1,0 +1,184 @@
+import { Mac } from "theme.slint";
+
+// Shared pixel-aligned icon system: 16x16 (1.5px stroke, 1:1 viewBox) and micro 10x10 / 12x12 glyphs.
+
+export component IconClose inherits Path {
+    in property <color> tint: Mac.label-sec;
+    width: 10px;
+    height: 10px;
+    viewbox-width: 10;
+    viewbox-height: 10;
+    stroke: root.tint;
+    stroke-width: 1.5px;
+    MoveTo { x: 2; y: 2; }
+    LineTo { x: 8; y: 8; }
+    MoveTo { x: 8; y: 2; }
+    LineTo { x: 2; y: 8; }
+}
+
+export component IconCloseTitle inherits Path {
+    in property <color> tint: Mac.label-sec;
+    width: 12px;
+    height: 12px;
+    viewbox-width: 12;
+    viewbox-height: 12;
+    stroke: root.tint;
+    stroke-width: 1.5px;
+    MoveTo { x: 2; y: 2; }
+    LineTo { x: 10; y: 10; }
+    MoveTo { x: 10; y: 2; }
+    LineTo { x: 2; y: 10; }
+}
+
+export component IconMinimize inherits Path {
+    in property <color> tint: Mac.label-sec;
+    width: 12px;
+    height: 12px;
+    viewbox-width: 12;
+    viewbox-height: 12;
+    stroke: root.tint;
+    stroke-width: 1.5px;
+    MoveTo { x: 1; y: 6; }
+    LineTo { x: 11; y: 6; }
+}
+
+export component IconCheck inherits Path {
+    in property <color> tint: #FFFFFF;
+    width: 12px;
+    height: 10px;
+    viewbox-width: 12;
+    viewbox-height: 10;
+    stroke: root.tint;
+    stroke-width: 1.5px;
+    MoveTo { x: 1.5; y: 5.2; }
+    LineTo { x: 4.5; y: 8.2; }
+    LineTo { x: 10.5; y: 1.8; }
+}
+
+export component IconChevronDown inherits Path {
+    in property <color> tint: Mac.label-sec;
+    width: 8px;
+    height: 5px;
+    viewbox-width: 8;
+    viewbox-height: 5;
+    stroke: root.tint;
+    stroke-width: 1.5px;
+    MoveTo { x: 1; y: 1; }
+    LineTo { x: 4; y: 4; }
+    LineTo { x: 7; y: 1; }
+}
+
+export component IconChevronUp inherits Path {
+    in property <color> tint: Mac.label-sec;
+    width: 8px;
+    height: 5px;
+    viewbox-width: 8;
+    viewbox-height: 5;
+    stroke: root.tint;
+    stroke-width: 1.5px;
+    MoveTo { x: 1; y: 4; }
+    LineTo { x: 4; y: 1; }
+    LineTo { x: 7; y: 4; }
+}
+
+export component IconSearch inherits Path {
+    in property <color> tint: Mac.label-sec;
+    width: 14px;
+    height: 14px;
+    viewbox-width: 14;
+    viewbox-height: 14;
+    stroke: root.tint;
+    stroke-width: 1.5px;
+    commands: "M 9.5 6 A 3.5 3.5 0 1 1 2.5 6 A 3.5 3.5 0 1 1 9.5 6 M 8.7 8.7 L 12.2 12.2";
+}
+
+export component DragGrip inherits Rectangle {
+    in property <color> tint: #FFFFFF44;
+    width: 6px;
+    height: 12px;
+    background: transparent;
+    Rectangle { x: 0px; y: 0px; width: 2px; height: 2px; border-radius: 1px; background: root.tint; }
+    Rectangle { x: 4px; y: 0px; width: 2px; height: 2px; border-radius: 1px; background: root.tint; }
+    Rectangle { x: 0px; y: 5px; width: 2px; height: 2px; border-radius: 1px; background: root.tint; }
+    Rectangle { x: 4px; y: 5px; width: 2px; height: 2px; border-radius: 1px; background: root.tint; }
+    Rectangle { x: 0px; y: 10px; width: 2px; height: 2px; border-radius: 1px; background: root.tint; }
+    Rectangle { x: 4px; y: 10px; width: 2px; height: 2px; border-radius: 1px; background: root.tint; }
+}
+
+// Unified 16x16 navigation icon (0=Mouse, 1=Macro, 2=Settings, 3=Trigger, 4=Plugins, 5=Themes, 6=Scheduler)
+export component NavIcon inherits Rectangle {
+    in property <int> icon-kind;
+    in property <color> tint: Mac.label-sec;
+    width: 16px;
+    height: 16px;
+    background: transparent;
+
+    if root.icon-kind == 0 : Path {
+        width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+        stroke: root.tint; stroke-width: 1.5px;
+        MoveTo { x: 4; y: 2; }
+        LineTo { x: 13; y: 10; }
+        LineTo { x: 8; y: 10; }
+        LineTo { x: 4; y: 14; }
+        Close {}
+    }
+    if root.icon-kind == 1 : Path {
+        width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+        stroke: root.tint; stroke-width: 1.5px;
+        MoveTo { x: 13; y: 5.5; }
+        ArcTo { x: 4; y: 4.5; radius-x: 5.5; radius-y: 5.5; sweep: false; large-arc: false; }
+        ArcTo { x: 13; y: 10.5; radius-x: 5.5; radius-y: 5.5; sweep: false; large-arc: true; }
+        MoveTo { x: 13.5; y: 2.5; }
+        LineTo { x: 13; y: 5.5; }
+        LineTo { x: 10; y: 5.5; }
+        MoveTo { x: 7; y: 5.8; }
+        LineTo { x: 10.4; y: 8; }
+        LineTo { x: 7; y: 10.2; }
+        Close {}
+    }
+    if root.icon-kind == 2 : Path {
+        width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+        stroke: root.tint; stroke-width: 1.5px;
+        MoveTo { x: 2; y: 5; } LineTo { x: 14; y: 5; }
+        MoveTo { x: 2; y: 11; } LineTo { x: 14; y: 11; }
+        MoveTo { x: 6; y: 3; } LineTo { x: 6; y: 7; }
+        MoveTo { x: 10; y: 9; } LineTo { x: 10; y: 13; }
+    }
+    if root.icon-kind == 3 : Path {
+        width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+        stroke: root.tint; stroke-width: 1.5px;
+        MoveTo { x: 12.5; y: 8; }
+        ArcTo { x: 3.5; y: 8; radius-x: 4.5; radius-y: 4.5; sweep: false; large-arc: false; }
+        ArcTo { x: 12.5; y: 8; radius-x: 4.5; radius-y: 4.5; sweep: false; large-arc: false; }
+        MoveTo { x: 8; y: 2; } LineTo { x: 8; y: 4; }
+        MoveTo { x: 8; y: 12; } LineTo { x: 8; y: 14; }
+        MoveTo { x: 2; y: 8; } LineTo { x: 4; y: 8; }
+        MoveTo { x: 12; y: 8; } LineTo { x: 14; y: 8; }
+    }
+    if root.icon-kind == 4 : Path {
+        width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+        stroke: root.tint; stroke-width: 1.5px;
+        commands: "M 2 2 H 6 V 6 H 2 Z M 2 10 H 6 V 14 H 2 Z M 10 10 H 14 V 14 H 10 Z M 10 2 H 14 V 6 H 10 Z";
+    }
+    if root.icon-kind == 5 : Rectangle {
+        width: 16px; height: 16px; background: transparent;
+        Path {
+            width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+            stroke: root.tint; stroke-width: 1.5px;
+            MoveTo { x: 13.5; y: 8; }
+            ArcTo { x: 2.5; y: 8; radius-x: 5.5; radius-y: 5.5; sweep: false; large-arc: false; }
+            ArcTo { x: 13.5; y: 8; radius-x: 5.5; radius-y: 5.5; sweep: false; large-arc: false; }
+        }
+        Rectangle { x: 5px; y: 5px; width: 2px; height: 2px; border-radius: 1px; background: root.tint; }
+        Rectangle { x: 9px; y: 5px; width: 2px; height: 2px; border-radius: 1px; background: root.tint; }
+        Rectangle { x: 7px; y: 9px; width: 2px; height: 2px; border-radius: 1px; background: root.tint; }
+    }
+    if root.icon-kind == 6 : Path {
+        width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+        stroke: root.tint; stroke-width: 1.5px;
+        MoveTo { x: 13.5; y: 8; }
+        ArcTo { x: 2.5; y: 8; radius-x: 5.5; radius-y: 5.5; sweep: false; large-arc: false; }
+        ArcTo { x: 13.5; y: 8; radius-x: 5.5; radius-y: 5.5; sweep: false; large-arc: false; }
+        MoveTo { x: 8; y: 4.5; } LineTo { x: 8; y: 8; } LineTo { x: 11; y: 10; }
+    }
+}

@@ -1,20 +1,31 @@
 import { ScrollView } from "std-widgets.slint";
 import {
-    StepRow, MultiPointItem, SavedMacroItem, WindowItem, TimelineSegItem, ChangelogItem, PluginSettingItem, PluginItem, Mac, Fx
+    StepRow, MultiPointItem, SavedMacroItem, WindowItem, TimelineSegItem, ChangelogItem,
+    PluginSettingItem, PluginItem, CloudPluginItem, NavTabItem, RelayImportFileItem, ScheduleRowItem,
+    ThemeCardItem, Mac, Fx
 } from "theme.slint";
 import { LanguageItem, Tr } from "i18n.slint";
 import {
     SectionLabel, ChangelogRow, KbdCap, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented
 } from "widgets.slint";
 import { SubTabPane, SidebarItem, FloatingBarEditor } from "nav.slint";
+import { IconCloseTitle, IconMinimize } from "icons.slint";
 import { FloatingBarWindow } from "floating_bar.slint";
+import { SpotGearWindow } from "spot_gear.slint";
 import { ClickerTab } from "clicker_tab.slint";
 import { MacroTab } from "macro_tab.slint";
 import { ColorTab } from "color_tab.slint";
 import { PluginsTab } from "plugins_tab.slint";
 import { SettingsTab } from "settings_tab.slint";
+import { ThemesTab } from "themes_tab.slint";
+import { SchedulerTab } from "scheduler_tab.slint";
+import { WelcomeOverlay } from "welcome.slint";
+import { RelayImportModal } from "relay_import_modal.slint";
+import { ResetDataModal } from "reset_modal.slint";
 export {
-    StepRow, MultiPointItem, SavedMacroItem, WindowItem, TimelineSegItem, ChangelogItem, PluginSettingItem, PluginItem, LanguageItem, Tr, Fx, FloatingBarWindow
+    StepRow, MultiPointItem, SavedMacroItem, WindowItem, TimelineSegItem, ChangelogItem,
+    PluginSettingItem, PluginItem, CloudPluginItem, NavTabItem, RelayImportFileItem, ScheduleRowItem,
+    ThemeCardItem, LanguageItem, Tr, Fx, Mac, FloatingBarWindow, SpotGearWindow
 }
 
 export component MainWindow inherits Window {
@@ -22,12 +33,38 @@ export component MainWindow inherits Window {
     default-font-family: Tr.font-family;
     icon: @image-url("../assets/relay_icon.png");
     no-frame: true;
-    width: 760px;
-    height: 672px;
+    width: 880px;
+    height: 740px;
     background: Mac.window;
 
     // Navigation & Live Status
     in-out property <int> active-tab: 0;
+    in-out property <int> active-nav-index: 0;
+    in-out property <[NavTabItem]> nav-tabs: [];
+    in-out property <bool> plugin-floating-bar-on: false;
+    in-out property <bool> plugin-multi-spot-on: false;
+    in-out property <bool> plugin-humanize-on: false;
+    in-out property <bool> plugin-screen-trigger-on: false;
+    in-out property <bool> plugin-themes-on: false;
+    in-out property <bool> plugin-scheduler-on: false;
+    in-out property <image> bg-image;
+    in-out property <bool> bg-is-pixel: false;
+    in-out property <float> bg-dim-opacity: 0.0;
+    in-out property <bool> welcome-open: false;
+    in-out property <int> welcome-step: 0;
+    in-out property <int> welcome-theme: 0;
+    in-out property <image> welcome-bg-preview;
+    in-out property <bool> welcome-live-mode: false;
+    in-out property <float> welcome-anim-t: 0.0;
+    in-out property <float> demo-anim-t: 0.0;
+    in-out property <bool> plugins-detail-open: false;
+    in-out property <string> welcome-lang: "English";
+    in-out property <image> welcome-lang-flag;
+    in-out property <bool> relay-import-open: false;
+    in-out property <bool> reset-modal-open: false;
+    in-out property <int> plugin-filter: 0;
+    in-out property <bool> relay-import-has-warning: false;
+    in-out property <[RelayImportFileItem]> relay-import-items: [];
     in-out property <int> clicker-subtab: 0; // 0=Clicker, 1=Options & Bar
     in-out property <int> macro-subtab: 0; // 0=Steps, 1=Speed & Repeat, 2=Saved, 3=Controls & Bar
     in-out property <int> settings-subtab: 0; // 0=General, 1=Updates
@@ -61,6 +98,13 @@ export component MainWindow inherits Window {
     in-out property <string> burst-count-text: "10";
     in-out property <string> start-delay-text: "0";
     in-out property <bool> click-humanize: false;
+    in-out property <int> click-mode: 0;
+    in-out property <int> scroll-dir: 1;
+    in-out property <string> scroll-amount-text: "3";
+    callback set-click-mode(int);
+    callback set-scroll-dir(int);
+    callback set-scroll-amount(string);
+    callback add-macro-screen();
     in-out property <bool> clicker-running: false;
     in-out property <string> clicker-footer-top: "0 clicks, 0.0/s";
     in-out property <string> clicker-footer-sub: "Left · 10.0 clicks/s · Current cursor";
@@ -70,7 +114,6 @@ export component MainWindow inherits Window {
     // Macro Properties
     in-out property <bool> preset-menu-open: false;
     in-out property <string> active-preset-label: "Select preset";
-    in-out property <string> macro-badge: "";
     in-out property <string> macro-header-meta: "0 steps · ~0 ms · floor 5 ms";
     in-out property <string> macro-step-gap: "50";
     in-out property <string> macro-key-hold: "25";
@@ -120,7 +163,7 @@ export component MainWindow inherits Window {
     in-out property <bool> clear-macro-armed: false;
 
     // Settings & Updates Properties
-    in-out property <string> app-version: "v2.9.0";
+    in-out property <string> app-version: "v3.0.0";
     in-out property <bool> update-notify-enabled: true;
     in-out property <bool> whats-new-after-update: true;
     in-out property <bool> windows-app-registered: true;
@@ -132,10 +175,10 @@ export component MainWindow inherits Window {
     in-out property <string> update-status-text: "No update checked yet";
     in-out property <string> update-btn-label: "Check for updates";
     in-out property <int> changelog-detail-mode: 0; // 0=Simple, 1=Advanced
-    in-out property <string> changelog-heading: "What's new in v2.9.0";
+    in-out property <string> changelog-heading: "What's new in v3.0.0";
     in-out property <[ChangelogItem]> changelog-items: [];
     in-out property <bool> whats-new-open: false;
-    in-out property <string> whats-new-version: "v2.9.0";
+    in-out property <string> whats-new-version: "v3.0.0";
     in-out property <string> hk-clicker: "F6";
     in-out property <string> hk-record: "F7";
     in-out property <string> hk-play: "F8";
@@ -170,6 +213,62 @@ export component MainWindow inherits Window {
     in-out property <string> plugins-status-text: "0 active";
     in-out property <string> plugin-search-text: "";
     in-out property <[PluginItem]> plugins: [];
+    in-out property <[CloudPluginItem]> cloud-plugins: [];
+    in-out property <string> cloud-status-text: "Not checked";
+    in-out property <bool> cloud-loading: false;
+    in-out property <bool> cloud-offline: false;
+
+    // Themes Properties (full-window backgrounds)
+    in-out property <int> theme-selected-preset: 0;
+    in-out property <int> theme-category: 0;
+    in-out property <bool> theme-live-mode: false;
+    in-out property <string> theme-bg-path: "";
+    in-out property <bool> theme-bg-auto-fit: true;
+    in-out property <float> theme-bg-zoom: 100.0;
+    in-out property <float> theme-bg-pan-x: 0.0;
+    in-out property <float> theme-bg-pan-y: 0.0;
+    in-out property <float> theme-bg-dim: 10.0;
+    in-out property <string> theme-status-text: "";
+    in-out property <[ThemeCardItem]> theme-cards: [];
+    in-out property <[ThemeCardItem]> welcome-theme-cards: [];
+    in-out property <string> hotkey-clicker-text: "F6";
+    in-out property <string> hotkey-macro-rec-text: "F7";
+    in-out property <string> hotkey-macro-play-text: "F8";
+
+    // Scheduler Properties
+    in-out property <[ScheduleRowItem]> scheduler-rows: [];
+    in-out property <string> scheduler-status-text: "";
+
+    // v3 Callbacks
+    callback open-relay-folder();
+    callback export-full-backup();
+    callback import-relay-files();
+    callback reset-relay-data(bool, bool, bool, bool, bool, bool);
+    callback relay-cycle-conflict(int);
+    callback relay-confirm-import(bool);
+    callback relay-cancel-import();
+    callback welcome-select-theme(int);
+    callback welcome-set-live(bool);
+    callback welcome-preload-themes();
+    callback welcome-skip();
+    callback welcome-finish();
+    callback theme-select-preset(int);
+    callback select-theme-category(int);
+    callback set-plugin-filter(int);
+    callback theme-export-json();
+    callback theme-import-json();
+    callback theme-set-live(bool);
+    callback theme-pick-bg();
+    callback theme-set-autofit(bool);
+    callback theme-set-zoom(float);
+    callback theme-set-pan-x(float);
+    callback theme-set-pan-y(float);
+    callback theme-set-dim(float);
+    callback theme-reset-framing();
+    callback theme-clear-bg();
+    callback scheduler-add(int, string, int, bool, string, string);
+    callback scheduler-toggle(int);
+    callback scheduler-delete(int);
 
     // Callbacks
     callback window-drag(length, length);
@@ -287,6 +386,7 @@ export component MainWindow inherits Window {
     callback open-whats-new();
     callback close-whats-new();
     callback open-github-repo();
+    callback open-discord();
     callback open-language-picker();
     callback search-languages(string);
     callback select-first-language();
@@ -298,8 +398,13 @@ export component MainWindow inherits Window {
     // Plugins Callbacks
     callback search-plugins(string);
     callback toggle-plugin(string);
-    callback set-plugin-setting-text(string, string, string);
     callback plugin-setting-action(string, string);
+    callback refresh-cloud-plugins();
+    callback install-cloud-plugin(string);
+    callback toggle-cloud-plugin(string);
+    callback uninstall-cloud-plugin(string);
+    callback cloud-plugin-setting-changed(string, string, string);
+    callback cloud-plugin-action(string, string);
 
     // Frameless True-Dark Shell: Custom Topbar + Split-View Workspace
     Rectangle {
@@ -310,13 +415,35 @@ export component MainWindow inherits Window {
         opacity: root.win-reveal;
         border-radius: 8px;
         clip: true;
-        background: Mac.window;
+        background: #141416;
         animate y, opacity { duration: Fx.on ? 200ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
+        // Full-window scenic or custom media background layer (explicitly pinned 0,0 full size)
+        Image {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            source: root.bg-image;
+            image-fit: cover;
+            image-rendering: root.bg-is-pixel ? pixelated : smooth;
+        }
+
+        // Live dimming scrim for readability behind frosted glass surfaces
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            visible: root.bg-dim-opacity > 0.0;
+            background: root.bg-dim-opacity > 0.0 ? #000000 : transparent;
+            opacity: root.bg-dim-opacity;
+        }
+
         VerticalLayout {
-            // Custom Dark Titlebar (32px, draggable)
+            // Custom Dark Titlebar (40px, larger Apple-like controls)
             Rectangle {
-                height: 32px;
+                height: 40px;
                 background: Mac.sidebar;
 
                 TouchArea {
@@ -336,7 +463,7 @@ export component MainWindow inherits Window {
                 }
 
                 HorizontalLayout {
-                    padding-left: 12px;
+                    padding-left: 14px;
                     alignment: space-between;
 
                     HorizontalLayout {
@@ -344,15 +471,15 @@ export component MainWindow inherits Window {
                         alignment: start;
                         Image {
                             source: @image-url("../assets/relay_icon.png");
-                            width: 16px;
-                            height: 16px;
+                            width: 18px;
+                            height: 18px;
                             y: (parent.height - self.height) / 2;
                             image-fit: contain;
                         }
                         Text {
                             text: "Relay";
-                            font-family: "Segoe UI";
-                            font-size: 13px;
+                            font-family: Tr.font-family;
+                            font-size: 14px;
                             font-weight: 600;
                             color: Mac.label;
                             vertical-alignment: center;
@@ -362,45 +489,33 @@ export component MainWindow inherits Window {
                     HorizontalLayout {
                         alignment: end;
                         Rectangle {
-                            width: 40px;
-                            height: 32px;
+                            width: 46px;
+                            height: 40px;
                             background: min-ta.pressed ? #FFFFFF18 : min-ta.has-hover ? #FFFFFF10 : transparent;
                             animate background { duration: Fx.on ? 100ms : 0ms; }
                             min-ta := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.window-minimize(); }
                             }
-                            Rectangle {
-                                x: (parent.width - 10px) / 2;
-                                y: (parent.height - 1.5px) / 2;
-                                width: 10px;
-                                height: 1.5px;
-                                border-radius: 0.75px;
-                                background: min-ta.has-hover ? #FFFFFF : Mac.label-sec;
+                            IconMinimize {
+                                x: (parent.width - 12px) / 2;
+                                y: (parent.height - 12px) / 2;
+                                tint: min-ta.has-hover ? #FFFFFF : Mac.label-sec;
                             }
                         }
                         Rectangle {
-                            width: 40px;
-                            height: 32px;
+                            width: 48px;
+                            height: 40px;
                             background: close-ta.pressed ? Mac.red-bot : close-ta.has-hover ? Mac.red : transparent;
                             animate background { duration: Fx.on ? 100ms : 0ms; }
                             close-ta := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.window-close(); }
                             }
-                            Path {
+                            IconCloseTitle {
                                 x: (parent.width - 12px) / 2;
                                 y: (parent.height - 12px) / 2;
-                                width: 12px;
-                                height: 12px;
-                                viewbox-width: 12;
-                                viewbox-height: 12;
-                                stroke: close-ta.has-hover ? #FFFFFF : Mac.label-sec;
-                                stroke-width: 1.6px;
-                                MoveTo { x: 1.5; y: 1.5; }
-                                LineTo { x: 10.5; y: 10.5; }
-                                MoveTo { x: 10.5; y: 1.5; }
-                                LineTo { x: 1.5; y: 10.5; }
+                                tint: close-ta.has-hover ? #FFFFFF : Mac.label-sec;
                             }
                         }
                     }
@@ -418,16 +533,16 @@ export component MainWindow inherits Window {
             // Authentic Split-View Shell: Source-List Sidebar + Main Content Pane
             HorizontalLayout {
                 vertical-stretch: 1;
-        // LEFT: macOS Source-List Sidebar (172px)
+        // LEFT: Source-List Sidebar (196px) — spacious enough for Dutch labels like "Schermdetectie"
         Rectangle {
-            width: 172px;
+            width: 196px;
             background: Mac.sidebar;
 
             // Gliding rounded active tab surface pill behind rows (elastic spring)
             Rectangle {
                 x: 12px;
-                y: 12px + root.active-tab * 40px;
-                width: 148px;
+                y: 12px + root.active-nav-index * 40px;
+                width: 172px;
                 height: 36px;
                 border-radius: 10px;
                 background: Mac.sidebar-active;
@@ -440,39 +555,17 @@ export component MainWindow inherits Window {
                 padding: 12px;
                 spacing: 4px;
 
-                SidebarItem {
-                    label: Tr.nav-clicker;
-                    icon-kind: 0;
-                    active: root.active-tab == 0;
-                    clicked => { root.active-tab = 0; root.tab-changed(); }
-                }
-                SidebarItem {
-                    label: Tr.nav-macro;
-                    icon-kind: 1;
-                    active: root.active-tab == 1;
-                    clicked => { root.active-tab = 1; root.tab-changed(); }
-                }
-                SidebarItem {
-                    label: Tr.nav-trigger;
-                    icon-kind: 3;
-                    active: root.active-tab == 2;
-                    clicked => { root.active-tab = 2; root.tab-changed(); }
-                }
-                SidebarItem {
-                    label: Tr.nav-plugins;
-                    badge: root.plugins-enabled-count > 0 ? root.plugins-enabled-count : "";
-                    badge-accent: false;
-                    icon-kind: 4;
-                    active: root.active-tab == 3;
-                    clicked => { root.active-tab = 3; root.tab-changed(); }
-                }
-                SidebarItem {
-                    label: Tr.nav-settings;
-                    badge: (root.update-available && root.update-notify-enabled) ? "+1" : "";
-                    badge-accent: root.update-available && root.update-notify-enabled;
-                    icon-kind: 2;
-                    active: root.active-tab == 4;
-                    clicked => { root.active-tab = 4; root.tab-changed(); }
+                for nav[idx] in root.nav-tabs : SidebarItem {
+                    label: nav.label;
+                    badge: nav.badge;
+                    badge-accent: nav.badge-accent;
+                    icon-kind: nav.icon-kind;
+                    active: root.active-tab == nav.id;
+                    clicked => {
+                        root.active-tab = nav.id;
+                        root.active-nav-index = idx;
+                        root.tab-changed();
+                    }
                 }
 
                 Rectangle { vertical-stretch: 1; }
@@ -481,21 +574,28 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     height: 36px;
                     padding-left: 8px;
-                    Text { text: "Relay " + root.app-version; font-family: "Segoe UI"; font-size: 13px; font-weight: 500; color: Mac.label-sec; vertical-alignment: center; }
+                    Text { text: "Relay " + root.app-version; font-family: Tr.font-family; font-size: 12px; font-weight: 500; color: Mac.label-ter; vertical-alignment: center; }
                 }
             }
 
-            // Rounded glowing white pill indicator trailing slightly for physical wobbly feel
+            // Rounded white pill indicator with crisp soft halo (zero per-frame software blur)
             Rectangle {
-                x: 17px;
-                y: 12px + root.active-tab * 40px + 10px;
-                width: 3px;
-                height: 16px;
-                border-radius: 1.5px;
-                background: #FFFFFF;
-                drop-shadow-blur: 10px;
-                drop-shadow-color: #FFFFFFAA;
+                x: 15px;
+                y: 12px + root.active-nav-index * 40px + 8px;
+                width: 7px;
+                height: 20px;
+                border-radius: 3.5px;
+                background: #FFFFFF24;
                 animate y { duration: Fx.on ? 260ms : 0ms; easing: cubic-bezier(0.34, 1.62, 0.64, 1.0); }
+
+                Rectangle {
+                    x: 2px;
+                    y: 2px;
+                    width: 3px;
+                    height: 16px;
+                    border-radius: 1.5px;
+                    background: #FFFFFF;
+                }
             }
         }
 
@@ -509,9 +609,11 @@ export component MainWindow inherits Window {
         Rectangle {
             horizontal-stretch: 1;
             vertical-stretch: 1;
-            background: transparent;
+            background: Mac.window;
 
-            if root.active-tab == 0 : ClickerTab {
+            SubTabPane {
+                active: root.active-tab == 0;
+                ClickerTab {
                 width: parent.width;
                 height: parent.height;
                 bench-apply-label : root.bench-apply-label;
@@ -523,6 +625,12 @@ export component MainWindow inherits Window {
                 click-act : root.click-act;
                 click-btn : root.click-btn;
                 click-humanize : root.click-humanize;
+                click-mode : root.click-mode;
+                scroll-dir : root.scroll-dir;
+                scroll-amount-text <=> root.scroll-amount-text;
+                rebinding-slot : root.rebinding-slot;
+                plugin-humanize-on : root.plugin-humanize-on;
+                plugin-multi-spot-on : root.plugin-multi-spot-on;
                 click-rep-count <=> root.click-rep-count;
                 click-rep-mode : root.click-rep-mode;
                 click-rep-sec <=> root.click-rep-sec;
@@ -567,8 +675,13 @@ export component MainWindow inherits Window {
                 set-speed-cap(a0) => { root.set-speed-cap(a0); }
                 set-start-delay(a0) => { root.set-start-delay(a0); }
                 toggle-click-humanize() => { root.toggle-click-humanize(); }
+                set-click-mode(a0) => { root.set-click-mode(a0); }
+                set-scroll-dir(a0) => { root.set-scroll-dir(a0); }
+                set-scroll-amount(a0) => { root.set-scroll-amount(a0); }
+                rebind-hotkey(a0) => { root.rebind-hotkey(a0); }
                 toggle-clicker() => { root.toggle-clicker(); }
                 tab-changed() => { root.tab-changed(); }
+                }
             }
 
             if root.active-tab == 1 : MacroTab {
@@ -628,6 +741,10 @@ export component MainWindow inherits Window {
                 macro-subtab <=> root.macro-subtab;
                 saved-macros : root.saved-macros;
                 timeline-segs : root.timeline-segs;
+                plugin-screen-trigger-on : root.plugin-screen-trigger-on;
+                rebinding-slot : root.rebinding-slot;
+                rebind-hotkey(a0) => { root.rebind-hotkey(a0); }
+                add-macro-screen() => { root.add-macro-screen(); }
                 add-macro-text() => { root.add-macro-text(); }
                 add-macro-wait() => { root.add-macro-wait(); }
                 apply-inspector(a0, a1, a2, a3, a4, a5, a6, a7) => { root.apply-inspector(a0, a1, a2, a3, a4, a5, a6, a7); }
@@ -665,7 +782,7 @@ export component MainWindow inherits Window {
                 tab-changed() => { root.tab-changed(); }
             }
 
-            if root.active-tab == 2 : ColorTab {
+            if root.active-tab == 4 : ColorTab {
                 width: parent.width;
                 height: parent.height;
                 color-area-text : root.color-area-text;
@@ -702,19 +819,75 @@ export component MainWindow inherits Window {
                 toggle-color-watch() => { root.toggle-color-watch(); }
             }
 
-            if root.active-tab == 3 : PluginsTab {
+            if root.active-tab == 5 : ThemesTab {
+                width: parent.width;
+                height: parent.height;
+                selected-preset: root.theme-selected-preset;
+                live-mode: root.theme-live-mode;
+                bg-path: root.theme-bg-path;
+                bg-auto-fit: root.theme-bg-auto-fit;
+                bg-zoom <=> root.theme-bg-zoom;
+                bg-pan-x <=> root.theme-bg-pan-x;
+                bg-pan-y <=> root.theme-bg-pan-y;
+                bg-dim <=> root.theme-bg-dim;
+                status-text: root.theme-status-text;
+                theme-category: root.theme-category;
+                theme-cards: root.theme-cards;
+                select-preset(i) => { root.theme-select-preset(i); }
+                select-category(c) => { root.select-theme-category(c); }
+                export-theme-json() => { root.theme-export-json(); }
+                import-theme-json() => { root.theme-import-json(); }
+                set-live-mode(on) => { root.theme-set-live(on); }
+                pick-background() => { root.theme-pick-bg(); }
+                set-bg-auto-fit(af) => { root.theme-set-autofit(af); }
+                set-bg-zoom(z) => { root.theme-set-zoom(z); }
+                set-bg-pan-x(x) => { root.theme-set-pan-x(x); }
+                set-bg-pan-y(y) => { root.theme-set-pan-y(y); }
+                set-bg-dim(d) => { root.theme-set-dim(d); }
+                reset-bg-framing() => { root.theme-reset-framing(); }
+                clear-background() => { root.theme-clear-bg(); }
+            }
+
+            if root.active-tab == 6 : SchedulerTab {
+                width: parent.width;
+                height: parent.height;
+                rows: root.scheduler-rows;
+                status-text: root.scheduler-status-text;
+                add-schedule(m, t, a, r, rs, sn) => { root.scheduler-add(m, t, a, r, rs, sn); }
+                toggle-schedule(id) => { root.scheduler-toggle(id); }
+                delete-schedule(id) => { root.scheduler-delete(id); }
+            }
+
+            if root.active-tab == 2 : PluginsTab {
                 width: parent.width;
                 height: parent.height;
                 plugins-status-text: root.plugins-status-text;
                 plugin-search-text <=> root.plugin-search-text;
+                plugin-filter <=> root.plugin-filter;
                 plugins: root.plugins;
+                demo-anim-t: root.demo-anim-t;
+                changed detail-open => { root.plugins-detail-open = self.detail-open; }
                 search-plugins(q) => { root.search-plugins(q); }
+                set-plugin-filter(f) => { root.set-plugin-filter(f); }
                 toggle-plugin(id) => { root.toggle-plugin(id); }
-                set-plugin-setting-text(pid, key, val) => { root.set-plugin-setting-text(pid, key, val); }
+                open-tab(tid) => {
+                    root.active-tab = tid;
+                    root.tab-changed();
+                }
                 plugin-setting-action(pid, key) => { root.plugin-setting-action(pid, key); }
+                cloud-plugins: root.cloud-plugins;
+                cloud-status-text: root.cloud-status-text;
+                cloud-loading: root.cloud-loading;
+                cloud-offline: root.cloud-offline;
+                refresh-cloud-plugins => { root.refresh-cloud-plugins(); }
+                install-cloud-plugin(id) => { root.install-cloud-plugin(id); }
+                toggle-cloud-plugin(id) => { root.toggle-cloud-plugin(id); }
+                uninstall-cloud-plugin(id) => { root.uninstall-cloud-plugin(id); }
+                cloud-plugin-setting-changed(pid, k, v) => { root.cloud-plugin-setting-changed(pid, k, v); }
+                cloud-plugin-action(pid, k) => { root.cloud-plugin-action(pid, k); }
             }
 
-            if root.active-tab == 4 : SettingsTab {
+            if root.active-tab == 3 : SettingsTab {
                 width: parent.width;
                 height: parent.height;
                 app-version : root.app-version;
@@ -742,6 +915,7 @@ export component MainWindow inherits Window {
                 hud-show-play-btn : root.hud-show-play-btn;
                 hud-show-rec-btn : root.hud-show-rec-btn;
                 hud-show-status : root.hud-show-status;
+                plugin-floating-bar-on : root.plugin-floating-bar-on;
                 minimize-to-tray : root.minimize-to-tray;
                 open-windows : root.open-windows;
                 rebinding-slot : root.rebinding-slot;
@@ -761,6 +935,7 @@ export component MainWindow inherits Window {
                 windows-app-registered : root.windows-app-registered;
                 clear-target-window() => { root.clear-target-window(); }
                 open-github-repo() => { root.open-github-repo(); }
+                open-discord() => { root.open-discord(); }
                 open-language-picker() => { root.open-language-picker(); }
                 open-whats-new() => { root.open-whats-new(); }
                 open-window-picker() => { root.open-window-picker(); }
@@ -781,6 +956,10 @@ export component MainWindow inherits Window {
                 toggle-update-notify() => { root.toggle-update-notify(); }
                 toggle-whats-new-after-update() => { root.toggle-whats-new-after-update(); }
                 toggle-windows-app() => { root.toggle-windows-app(); }
+                open-relay-folder() => { root.open-relay-folder(); }
+                export-full-backup() => { root.export-full-backup(); }
+                import-relay-files() => { root.import-relay-files(); }
+                open-reset-modal() => { root.reset-modal-open = true; }
                 update-action() => { root.update-action(); }
                 tab-changed() => { root.tab-changed(); }
             }
@@ -803,13 +982,13 @@ export component MainWindow inherits Window {
     property <length> color-macro-anchor-x: 506px;
     property <length> color-macro-anchor-y: 359px;
     property <length> color-macro-anchor-h: 28px;
+    property <bool> color-macro-dd-vis: root.color-macro-menu-open && root.active-tab == 4 && root.color-action == 1;
 
-    // Trigger Macro Dropdown Overlay (Trigger tab -> When matched: Run macro)
-    if root.color-macro-menu-open && root.active-tab == 2 && root.color-action == 1 : FocusScope {
-        property <bool> mounted: false;
+    // Lazy Trigger Macro Dropdown Overlay (only instantiated when open on Trigger tab)
+    if root.color-macro-dd-vis : FocusScope {
         width: parent.width;
         height: parent.height;
-        init => { self.focus(); self.mounted = true; }
+        init => { self.focus(); }
         key-pressed(ev) => {
             if ev.text == Key.Escape {
                 root.color-macro-menu-open = false;
@@ -819,19 +998,22 @@ export component MainWindow inherits Window {
         }
 
         TouchArea {
+            enabled: root.color-macro-dd-vis;
             clicked => { root.color-macro-menu-open = false; }
         }
 
-        Rectangle {
+        cm-dd-rect := Rectangle {
             x: root.color-macro-anchor-x;
-            y: root.color-macro-anchor-y + root.color-macro-anchor-h + 4px + (parent.mounted ? 0px : 6px);
+            y: root.color-macro-anchor-y + root.color-macro-anchor-h + 4px + (root.color-macro-dd-vis ? 0px : -4px);
             width: 210px;
-            height: min((root.color-macro-options.length + 2) * 31px + 18px, max(96px, parent.height - self.y - 16px));
-            opacity: parent.mounted ? 1.0 : 0.0;
+            height: min((root.color-macro-options.length + 2) * 31px + 18px, max(96px, parent.height - (root.color-macro-anchor-y + root.color-macro-anchor-h + 4px) - 16px));
+            opacity: root.color-macro-dd-vis ? 1.0 : 0.0;
             border-radius: 8px;
             background: #222222;
             border-width: 1px;
             border-color: #FFFFFF24;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000090;
             clip: true;
             animate y, opacity { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
@@ -960,6 +1142,8 @@ export component MainWindow inherits Window {
             background: #202020;
             border-width: 1px;
             border-color: #FFFFFF26;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000090;
             animate y, opacity { duration: Fx.on ? 180ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
             TouchArea {} // absorb clicks inside modal card
@@ -999,19 +1183,10 @@ export component MainWindow inherits Window {
                             mouse-cursor: pointer;
                             clicked => { root.close-whats-new(); }
                         }
-                        Path {
-                            x: (parent.width - 10px) / 2;
-                            y: (parent.height - 10px) / 2;
-                            width: 10px;
-                            height: 10px;
-                            viewbox-width: 10;
-                            viewbox-height: 10;
-                            stroke: wn-close-ta.has-hover ? #FFFFFF : Mac.label-sec;
-                            stroke-width: 1.5px;
-                            MoveTo { x: 1.5; y: 1.5; }
-                            LineTo { x: 8.5; y: 8.5; }
-                            MoveTo { x: 8.5; y: 1.5; }
-                            LineTo { x: 1.5; y: 8.5; }
+                        IconCloseTitle {
+                            x: (parent.width - 12px) / 2;
+                            y: (parent.height - 12px) / 2;
+                            tint: wn-close-ta.has-hover ? Mac.label : Mac.label-sec;
                         }
                     }
                 }
@@ -1059,26 +1234,88 @@ export component MainWindow inherits Window {
         }
     }
 
-    // Toast Notification (centered in the empty titlebar band so it never covers controls)
+    // .relay Import Preview / Confirmation / Conflict Modal
+    if root.relay-import-open : RelayImportModal {
+        width: parent.width;
+        height: parent.height;
+        items: root.relay-import-items;
+        has-version-warning: root.relay-import-has-warning;
+        cycle-conflict(i) => { root.relay-cycle-conflict(i); }
+        confirm-import(upg) => { root.relay-confirm-import(upg); }
+        cancel-import() => { root.relay-cancel-import(); }
+    }
+
+    if root.reset-modal-open : ResetDataModal {
+        x: 0px;
+        y: 40px;
+        width: parent.width;
+        height: parent.height - 40px;
+        confirm-reset(w-cfg, w-mac, w-mou, w-plg, w-thm, w-win) => {
+            root.reset-relay-data(w-cfg, w-mac, w-mou, w-plg, w-thm, w-win);
+        }
+        cancel-reset() => { root.reset-modal-open = false; }
+    }
+
+    // 4-Step First-Run Welcome Screen (positioned below the 40px titlebar so drag, minimize, and X close stay active)
+    if root.welcome-open : WelcomeOverlay {
+        x: 0px;
+        y: 40px;
+        width: parent.width;
+        height: parent.height - 40px;
+        step <=> root.welcome-step;
+        selected-theme <=> root.welcome-theme;
+        bg-preview: root.welcome-bg-preview;
+        welcome-theme-cards: root.welcome-theme-cards;
+        hotkey-clicker-text: root.hotkey-clicker-text;
+        hotkey-macro-rec-text: root.hotkey-macro-rec-text;
+        hotkey-macro-play-text: root.hotkey-macro-play-text;
+        live-mode <=> root.welcome-live-mode;
+        anim-t: root.welcome-anim-t;
+        enabled-plugins-count: root.plugins-enabled-count;
+        opt-trigger: root.plugin-screen-trigger-on;
+        opt-hud: root.plugin-floating-bar-on;
+        opt-multi: root.plugin-multi-spot-on;
+        opt-humanize: root.plugin-humanize-on;
+        opt-themes: root.plugin-themes-on;
+        opt-scheduler: root.plugin-scheduler-on;
+        detected-lang: root.welcome-lang;
+        detected-lang-flag: root.welcome-lang-flag;
+        bg-dim-opacity: root.bg-dim-opacity;
+        filtered-languages: root.filtered-languages;
+        lang-menu-open <=> root.lang-menu-open;
+        lang-search-text <=> root.lang-search-text;
+        select-theme(i) => { root.welcome-select-theme(i); }
+        set-live-mode(b) => { root.welcome-set-live(b); }
+        preload-themes() => { root.welcome-preload-themes(); }
+        open-lang-picker() => { root.open-language-picker(); }
+        search-languages(q) => { root.search-languages(q); }
+        select-language(c) => { root.select-language(c); }
+        select-first-language() => { root.select-first-language(); }
+        toggle-plugin(id) => { root.toggle-plugin(id); }
+        skip() => { root.welcome-skip(); }
+        get-started() => { root.welcome-finish(); }
+    }
+
+    // Toast Notification (sits cleanly below the 40px titlebar drag band)
     Rectangle {
-        width: min(max(toast-lbl.preferred-width + 24px, 140px), 460px);
-        height: 24px;
+        width: min(max(toast-lbl.preferred-width + 28px, 140px), 460px);
+        height: 28px;
         x: (parent.width - self.width) / 2;
-        y: root.toast-text != "" ? 4px : -28px;
-        border-radius: 12px;
-        background: #242426;
+        y: root.toast-text != "" ? 48px : -36px;
+        border-radius: 14px;
+        background: Mac.surface-overlay;
         border-width: 1px;
         border-color: Mac.rim-top;
         opacity: root.toast-text != "" ? 1.0 : 0.0;
         animate y, opacity { duration: Fx.on ? 180ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         toast-lbl := Text {
-            x: 12px;
-            width: parent.width - 24px;
+            x: 14px;
+            width: parent.width - 28px;
             height: parent.height;
             text: root.toast-text;
             font-size: Tr.fs-12;
-            font-weight: Tr.weight-ui;
-            color: #FFFFFF;
+            font-weight: 500;
+            color: Mac.label;
             horizontal-alignment: center;
             vertical-alignment: center;
             overflow: elide;

@@ -1,4 +1,5 @@
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Mutex;
 use std::thread::JoinHandle;
@@ -22,6 +23,12 @@ const CMD_OPEN: usize = 2001;
 const CMD_TOGGLE: usize = 2002;
 const CMD_HUD: usize = 2003;
 const CMD_EXIT: usize = 2004;
+
+static FLOATING_BAR_ENABLED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_floating_bar_enabled(enabled: bool) {
+    FLOATING_BAR_ENABLED.store(enabled, Ordering::Relaxed);
+}
 
 #[derive(Clone, Copy, Debug)]
 pub enum TrayEvent {
@@ -47,7 +54,6 @@ impl TrayHandle {
         let (hwnd_tx, hwnd_rx) = mpsc::channel();
 
         let handle = std::thread::Builder::new()
-            .stack_size(64 * 1024)
             .spawn(move || unsafe {
                 let hinst = GetModuleHandleW(ptr::null());
                 let cls = wide("RelaySlintTrayHost");
@@ -163,11 +169,13 @@ unsafe extern "system" fn tray_proc(
                 if !menu.is_null() {
                     let s_open = wide(crate::i18n::t("tray_open"));
                     let s_tog = wide(crate::i18n::t("tray_toggle_clicker"));
-                    let s_hud = wide(crate::i18n::t("tray_toggle_hud"));
                     let s_exit = wide(crate::i18n::t("tray_exit"));
                     AppendMenuW(menu, MF_STRING, CMD_OPEN, s_open.as_ptr());
                     AppendMenuW(menu, MF_STRING, CMD_TOGGLE, s_tog.as_ptr());
-                    AppendMenuW(menu, MF_STRING, CMD_HUD, s_hud.as_ptr());
+                    if FLOATING_BAR_ENABLED.load(Ordering::Relaxed) {
+                        let s_hud = wide(crate::i18n::t("tray_toggle_hud"));
+                        AppendMenuW(menu, MF_STRING, CMD_HUD, s_hud.as_ptr());
+                    }
                     AppendMenuW(menu, MF_STRING, CMD_EXIT, s_exit.as_ptr());
                     let mut pt = POINT { x: 0, y: 0 };
                     GetCursorPos(&mut pt);

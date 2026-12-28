@@ -3,30 +3,32 @@ use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::thread;
+use std::time::Duration;
 
+use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
 use windows_sys::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
     WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
-    WinHttpSetTimeouts, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
-    WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+    WinHttpSetOption, WinHttpSetTimeouts, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
+    WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
+    WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_CONTENT_TYPE, WINHTTP_QUERY_FLAG_NUMBER,
+    WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_STATUS_CODE,
 };
 use windows_sys::Win32::Security::Cryptography::{
     BCryptCloseAlgorithmProvider, BCryptCreateHash, BCryptDestroyHash, BCryptFinishHash,
     BCryptHashData, BCryptOpenAlgorithmProvider, BCRYPT_ALG_HANDLE, BCRYPT_HASH_HANDLE,
 };
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+};
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/SanderNL10/Relay/releases/download/";
-const MAX_DOWNLOAD_BYTES: usize = 50 * 1024 * 1024; // 50 MB safety cap
-/// x64 keeps the default `Relay.exe` name so older installed builds can still auto-update.
-const X64_ASSETS: &[&str] = &["Relay-x64.exe", "Relay.exe"];
-const ARM64_ASSETS: &[&str] = &["Relay-arm64.exe", "Relay-aarch64.exe"];
-const ALLOWED_ASSETS: &[&str] = &[
-    "Relay.exe",
-    "Relay-x64.exe",
-    "Relay-arm64.exe",
-    "Relay-aarch64.exe",
-];
+const SF_BEST_RELEASE_URL: &str = "https://sourceforge.net/projects/relay/best_release.json";
+const SF_FILES_PREFIX: &str = "https://sourceforge.net/projects/relay/files/";
+const MAX_REDIRECTS: usize = 6;
+const MAX_DOWNLOAD_BYTES: u64 = 50 * 1024 * 1024; // 50 MB safety cap
+const ALLOWED_ASSETS: &[&str] = &["Relay.exe", "Relay-arm64.exe"];
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,36 +103,46 @@ pub fn current_version_changelog() -> ChangelogNotes {
         version: format!("v{CURRENT_VERSION}"),
         simple: vec![
             entry(
-                ChangeKind::Improved,
-                "Thinner tab indicator",
-                "Slimmed down the glowing rounded white vertical bar next to the active sidebar tab for a cleaner, more balanced look.",
+                ChangeKind::New,
+                "Relay v3 — Biggest update yet",
+                "Modular plugins (all off by default), animated themes, Windows OCR triggers, Scheduler, .relay backups, first-run welcome guide, and a redesigned Settings UI.",
+            ),
+            entry(
+                ChangeKind::New,
+                "More Plugins & DLL loader",
+                "Screen Trigger, Floating Mini Bar, Multi-Spot, Humanize, Themes, and Scheduler start OFF to keep idle RAM low. Added a SHA-256 verified .dll plugin loader ready for downloadable plugins.",
+            ),
+            entry(
+                ChangeKind::New,
+                "Themes, Scheduler & Kite Software Discord",
+                "Added live weather/pixel/media backgrounds, countdown and clock scheduling, and a Join Discord button for Kite Software in Settings → Updates.",
             ),
             entry(
                 ChangeKind::Improved,
-                "Smaller executable",
-                "Trimmed the bundled translation data and build optimization overrides to shrink the portable app without losing smooth monitor-Hz animations.",
-            ),
-            entry(
-                ChangeKind::Improved,
-                "Lower memory footprint",
-                "Added startup and tray working-set trimming, lazy sound initialization, and closed-dropdown cleanup so idle overhead stays lower.",
+                "Mouse, Macro & SourceForge updates",
+                "Renamed Auto Clicker to Mouse with Auto-Scroll, added .relay backup/import conflict handling, and verified in-app updates directly from SourceForge.",
             ),
         ],
         advanced: vec![
             entry(
-                ChangeKind::Improved,
-                "Sidebar indicator geometry (app.slint)",
-                "Slimmed the active sidebar tab indicator pill from 4.5x15px to 3x16px (border-radius 1.5px, x: 17px) while keeping the white glow and 260ms spring glide.",
+                ChangeKind::New,
+                "Modular DLL plugin host (plugin_abi.rs, plugin_cloud.rs, plugin_host.rs)",
+                "Versioned C ABI v1, WinHttp HTTPS catalog fetch with strict GitHub/SourceForge allowlist, mandatory BCrypt SHA-256 verification, atomic install into %APPDATA%\\Relay\\plugins\\<id>\\, and LoadLibraryW/FreeLibrary lifecycle.",
             ),
             entry(
-                ChangeKind::Improved,
-                "Binary size reductions (Cargo.toml, build.rs, config.toml)",
-                "Removed opt-level = 3 overrides on swash and zeno (kept on i-slint-renderer-software and softbuffer), compressed each of the 29 language packs individually with flate2 (rust_backend), and upgraded MSVC linker flags to /OPT:ICF=10 and /DEBUG:NONE.",
+                ChangeKind::New,
+                "Official plugin registry (plugins.rs, callbacks_plugins.rs)",
+                "6 official plugins default OFF (0 extra threads when disabled). Disabling stops threads, drops media buffers, and trims working set.",
             ),
             entry(
-                ChangeKind::Improved,
-                "Memory cleanup (win32_input.rs, main.rs, i18n, callbacks_settings.rs)",
-                "Only decompresses the active language block on demand via OnceLock, trims cold startup pages via SetProcessWorkingSetSize once after startup and on hide-to-tray, skips sfx::warm() when sounds are disabled, and clears the language dropdown model after its close animation.",
+                ChangeKind::New,
+                "Secure .relay v3 envelope (relay_file.rs)",
+                "Canonical sorted-key JSON SHA-256 verification, 4 MB cap, strict deny_unknown_fields parsing, legacy version warning, Win32 OFN_ALLOWMULTISELECT dialog, and Replace/Keep both/Skip conflict modal.",
+            ),
+            entry(
+                ChangeKind::New,
+                "OCR, Themes & Scheduler",
+                "Added Windows.Media.Ocr (ocr.rs), 6 presets + JSON + monitor-Hz live weather/media backgrounds (themes*.rs), and condvar scheduler (scheduler.rs).",
             ),
         ],
     }
@@ -160,7 +172,7 @@ fn clean_bullet(line: &str, section_kind: Option<ChangeKind>) -> Option<Changelo
     Some(entry(kind, "", &clean))
 }
 
-/// Parses GitHub release notes into Simple and Advanced bullet lists.
+/// Parses release notes into Simple and Advanced bullet lists.
 /// Supports `### Simple` / `### Advanced` and `### New` / `### Improved` / `### Fixed` headings.
 pub fn parse_release_changelog(tag: &str, body: &str) -> ChangelogNotes {
     let mut simple = Vec::new();
@@ -210,7 +222,7 @@ pub fn parse_release_changelog(tag: &str, body: &str) -> ChangelogNotes {
             let fallback = entry(
                 ChangeKind::New,
                 "Update ready",
-                &format!("Release {tag} is available on GitHub"),
+                &format!("Release {tag} is available on SourceForge"),
             );
             simple.push(fallback.clone());
             advanced.push(fallback);
@@ -270,74 +282,59 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     }
 }
 
-fn asset_names_for_arch(arch: &str) -> &'static [&'static str] {
+fn asset_filename_for_arch(arch: &str) -> Result<&'static str, String> {
     match arch {
-        "aarch64" => ARM64_ASSETS,
-        "x86_64" => X64_ASSETS,
-        _ => &[],
+        "x86_64" => Ok("Relay.exe"),
+        "aarch64" => Ok("Relay-arm64.exe"),
+        _ => Err(format!(
+            "Relay updates are not available for {arch} PCs (use x64 or ARM64)"
+        )),
     }
 }
 
-fn arch_label(arch: &str) -> &'static str {
-    match arch {
-        "aarch64" => "ARM64",
-        _ => "x64",
+pub fn is_allowed_sf_host(host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    if h.is_empty() || h.contains(['@', ' ', '\t', '\r', '\n', '/', '\\']) {
+        return false;
     }
+    if h == "sourceforge.net" || h == "downloads.sourceforge.net" {
+        return true;
+    }
+    const SUFFIX: &str = ".dl.sourceforge.net";
+    if let Some(sub) = h.strip_suffix(SUFFIX) {
+        return !sub.is_empty() && !sub.ends_with('.');
+    }
+    false
+}
+
+fn is_sf_directory_redirect(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.starts_with("/directory/") || lower == "/directory"
+}
+
+pub(crate) fn is_html_content_type(content_type: &str) -> bool {
+    content_type.to_ascii_lowercase().contains("text/html")
 }
 
 pub fn is_allowed_download_url(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix(ALLOWED_DOWNLOAD_PREFIX) else {
+    let Some(rest) = url.strip_prefix(SF_FILES_PREFIX) else {
         return false;
     };
-    let Some((tag, file)) = rest.split_once('/') else {
+    let Some(inner) = rest.strip_suffix("/download") else {
+        return false;
+    };
+    let Some((tag, file)) = inner.split_once('/') else {
         return false;
     };
     !tag.is_empty()
         && tag != "."
         && tag != ".."
-        && !tag.contains(['\\', '?', '#'])
-        && !file.contains('/')
-        && !file.contains(['?', '#'])
+        && !tag.contains(['\\', '?', '#', '/'])
+        && !file.contains(['/', '\\', '?', '#'])
         && ALLOWED_ASSETS.iter().any(|name| file.eq_ignore_ascii_case(name))
 }
 
-fn sha256_token(text: &str) -> Option<String> {
-    for token in text.split(|c: char| !c.is_ascii_hexdigit()) {
-        if token.len() == 64 && token.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Some(token.to_ascii_lowercase());
-        }
-    }
-    None
-}
-
-/// Extracts the first 64-character hex SHA-256 digest in GitHub Release notes.
-/// Kept for legacy releases and old updaters (x64 hash comes first in the notes).
-pub fn extract_sha256_from_notes(notes: &str) -> Option<String> {
-    sha256_token(notes)
-}
-
-/// Extracts the SHA-256 digest whose release-note line names this exact asset.
-pub fn extract_sha256_for_asset(notes: &str, asset_name: &str) -> Option<String> {
-    let wanted = asset_name.to_ascii_lowercase();
-    for line in notes.lines() {
-        let lower = line.to_ascii_lowercase();
-        if lower.contains("sha-256") && lower.contains(&wanted) {
-            if let Some(hash) = sha256_token(line) {
-                return Some(hash);
-            }
-        }
-    }
-    None
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct PickedAsset {
-    name: String,
-    download_url: String,
-    digest: Option<String>,
-}
-
-fn normalize_sha256(raw: &str) -> Option<String> {
+pub(crate) fn normalize_sha256(raw: &str) -> Option<String> {
     let hex = raw.trim().strip_prefix("sha256:").unwrap_or(raw.trim());
     if hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
         Some(hex.to_ascii_lowercase())
@@ -346,37 +343,86 @@ fn normalize_sha256(raw: &str) -> Option<String> {
     }
 }
 
-/// Picks the GitHub release asset for this PC's processor (x64 or ARM64).
-fn pick_release_asset(assets: &[serde_json::Value], arch: &str) -> Option<PickedAsset> {
-    for wanted in asset_names_for_arch(arch) {
-        for asset in assets {
-            let Some(name) = asset.get("name").and_then(|v| v.as_str()) else {
-                continue;
-            };
-            if !name.eq_ignore_ascii_case(wanted) {
-                continue;
+/// Parses `SHA256SUMS.txt` lines (`<64-hex>  <filename>`) for an exact filename match.
+pub fn parse_sha256sums_for_asset(text: &str, asset_name: &str) -> Option<String> {
+    let wanted = asset_name.to_ascii_lowercase();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut parts = trimmed.split_whitespace();
+        let Some(hash_raw) = parts.next() else {
+            continue;
+        };
+        let Some(file_raw) = parts.next() else {
+            continue;
+        };
+        let clean_name = file_raw
+            .trim_start_matches('*')
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(file_raw);
+        if clean_name.eq_ignore_ascii_case(&wanted) {
+            if let Some(hash) = normalize_sha256(hash_raw) {
+                return Some(hash);
             }
-            let Some(url) = asset
-                .get("browser_download_url")
-                .and_then(|v| v.as_str())
-            else {
-                continue;
-            };
-            let digest = asset
-                .get("digest")
-                .and_then(|v| v.as_str())
-                .and_then(normalize_sha256);
-            return Some(PickedAsset {
-                name: name.to_string(),
-                download_url: url.to_string(),
-                digest,
-            });
         }
     }
     None
 }
 
-fn parse_https_url(url: &str) -> Result<(String, u16, String), String> {
+/// Parses SourceForge `best_release.json`, returning `(tag, optional_x64_sha256)`.
+fn parse_sf_best_release(raw: &[u8]) -> Result<(String, Option<String>), String> {
+    let val: serde_json::Value =
+        serde_json::from_slice(raw).map_err(|_| "Invalid response from SourceForge".to_string())?;
+    let windows = val
+        .get("platform_releases")
+        .and_then(|p| p.get("windows"))
+        .ok_or_else(|| "SourceForge response missing Windows release".to_string())?;
+    let filename = windows
+        .get("filename")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "SourceForge Windows release missing filename".to_string())?;
+    let trimmed = filename.trim().trim_start_matches('/');
+    let (tag, _file) = trimmed
+        .split_once('/')
+        .ok_or_else(|| "Invalid SourceForge release path".to_string())?;
+    if tag.is_empty() || tag == "." || tag == ".." || tag.contains(['\\', '?', '#']) {
+        return Err("Invalid release tag from SourceForge".to_string());
+    }
+    let sha256 = windows
+        .get("sha256sum")
+        .and_then(|v| v.as_str())
+        .and_then(normalize_sha256);
+    Ok((tag.to_string(), sha256))
+}
+
+/// Resolves the required SHA-256 for an asset. ARM64 fails closed without an entry in `SHA256SUMS.txt`.
+fn resolve_sf_sha256(
+    arch: &str,
+    tag: &str,
+    asset_name: &str,
+    sums_text: Option<&str>,
+    best_release_sha256: Option<&str>,
+) -> Result<String, String> {
+    if let Some(text) = sums_text {
+        if let Some(hash) = parse_sha256sums_for_asset(text, asset_name) {
+            return Ok(hash);
+        }
+    }
+    // Legacy best_release.json only carries the x64 hash; never apply it to ARM64.
+    if arch == "x86_64" {
+        if let Some(hash) = best_release_sha256.and_then(normalize_sha256) {
+            return Ok(hash);
+        }
+    }
+    Err(format!(
+        "Release {tag} has no verified SHA-256 checksum for {asset_name}"
+    ))
+}
+
+pub(crate) fn parse_https_url(url: &str) -> Result<(String, u16, String), String> {
     let rest = url
         .strip_prefix("https://")
         .ok_or_else(|| "Only HTTPS URLs are allowed".to_string())?;
@@ -394,6 +440,30 @@ fn parse_https_url(url: &str) -> Result<(String, u16, String), String> {
     Ok((host.to_string(), port, path.to_string()))
 }
 
+pub(crate) fn resolve_redirect_url(current_url: &str, location: &str) -> Result<String, String> {
+    let loc = location.trim();
+    if loc.is_empty() {
+        return Err("Empty redirect Location header".to_string());
+    }
+    if loc.starts_with("https://") {
+        return Ok(loc.to_string());
+    }
+    if loc.starts_with("http://") {
+        return Err("Blocked insecure HTTP redirect".to_string());
+    }
+    if loc.starts_with("//") {
+        return Ok(format!("https:{loc}"));
+    }
+    if loc.starts_with('/') {
+        let rest = current_url
+            .strip_prefix("https://")
+            .ok_or_else(|| "Only HTTPS URLs are allowed".to_string())?;
+        let authority = rest.split('/').next().unwrap_or(rest);
+        return Ok(format!("https://{authority}{loc}"));
+    }
+    Err("Unsupported relative redirect URL".to_string())
+}
+
 struct WinHttpGuard(*mut c_void);
 impl Drop for WinHttpGuard {
     fn drop(&mut self) {
@@ -405,21 +475,57 @@ impl Drop for WinHttpGuard {
     }
 }
 
-fn https_get(url: &str, accept: Option<&str>, max_bytes: usize) -> Result<Vec<u8>, String> {
-    https_get_with_progress(url, accept, max_bytes, |_, _| {})
+pub(crate) fn query_header_string(req: *mut c_void, query: u32) -> Option<String> {
+    let mut buf = vec![0u16; 1024];
+    let mut byte_len = (buf.len() * std::mem::size_of::<u16>()) as u32;
+    let ok = unsafe {
+        WinHttpQueryHeaders(
+            req,
+            query,
+            ptr::null(),
+            buf.as_mut_ptr() as *mut c_void,
+            &mut byte_len,
+            ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        let needed_u16 = (byte_len as usize).div_ceil(2);
+        if needed_u16 == 0 || needed_u16 > 8192 {
+            return None;
+        }
+        buf.resize(needed_u16, 0);
+        let mut retry_len = (buf.len() * std::mem::size_of::<u16>()) as u32;
+        let ok2 = unsafe {
+            WinHttpQueryHeaders(
+                req,
+                query,
+                ptr::null(),
+                buf.as_mut_ptr() as *mut c_void,
+                &mut retry_len,
+                ptr::null_mut(),
+            )
+        };
+        if ok2 == 0 {
+            return None;
+        }
+        byte_len = retry_len;
+    }
+    let char_len = (byte_len as usize / 2).min(buf.len());
+    let s = String::from_utf16_lossy(&buf[..char_len]);
+    let trimmed = s.trim_end_matches('\0').trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
-fn https_get_with_progress<F>(
-    url: &str,
+fn open_sf_get_response(
+    initial_url: &str,
     accept: Option<&str>,
-    max_bytes: usize,
-    mut on_progress: F,
-) -> Result<Vec<u8>, String>
-where
-    F: FnMut(usize, usize),
-{
-    let (host, port, path) = parse_https_url(url)?;
-    let ua = wide(&format!("Relay/{CURRENT_VERSION}"));
+    timeouts: (i32, i32, i32, i32),
+) -> Result<(WinHttpGuard, WinHttpGuard, WinHttpGuard, u64), String> {
+    let ua = wide(&format!("Relay-Updater/{CURRENT_VERSION}"));
     let session = unsafe {
         WinHttpOpen(
             ua.as_ptr(),
@@ -432,86 +538,123 @@ where
     if session.is_null() {
         return Err("Could not initialize WinHTTP".to_string());
     }
-    let _sess = WinHttpGuard(session);
+    let sess = WinHttpGuard(session);
     unsafe {
-        WinHttpSetTimeouts(session, 5_000, 6_000, 10_000, 20_000);
+        WinHttpSetTimeouts(sess.0, timeouts.0, timeouts.1, timeouts.2, timeouts.3);
     }
-
-    let host_w = wide(&host);
-    let conn = unsafe { WinHttpConnect(session, host_w.as_ptr(), port, 0) };
-    if conn.is_null() {
-        return Err("Could not connect to GitHub".to_string());
-    }
-    let _conn = WinHttpGuard(conn);
 
     let verb_w = wide("GET");
-    let path_w = wide(&path);
-    let req = unsafe {
-        WinHttpOpenRequest(
-            conn,
-            verb_w.as_ptr(),
-            path_w.as_ptr(),
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            WINHTTP_FLAG_SECURE,
-        )
-    };
-    if req.is_null() {
-        return Err("Could not open HTTPS request".to_string());
-    }
-    let _req = WinHttpGuard(req);
-
     let headers_w = accept.map(|a| wide(&format!("Accept: {a}\r\n")));
     let (hdr_ptr, hdr_len) = match headers_w.as_ref() {
         Some(h) => (h.as_ptr(), (h.len() - 1) as u32),
         None => (ptr::null(), 0),
     };
 
-    let sent = unsafe { WinHttpSendRequest(req, hdr_ptr, hdr_len, ptr::null(), 0, 0, 0) };
-    if sent == 0 {
-        return Err("Network request failed (offline?)".to_string());
-    }
-    if unsafe { WinHttpReceiveResponse(req, ptr::null_mut()) } == 0 {
-        return Err("No response from GitHub".to_string());
-    }
+    let mut current_url = initial_url.to_string();
+    for _hop in 0..=MAX_REDIRECTS {
+        let (host, port, path) = parse_https_url(&current_url)?;
+        if !is_allowed_sf_host(&host) {
+            return Err("Blocked redirect to untrusted host".to_string());
+        }
+        if is_sf_directory_redirect(&path) {
+            return Err("File not found on SourceForge".to_string());
+        }
 
-    let mut status: u32 = 0;
-    let mut status_len = std::mem::size_of::<u32>() as u32;
-    let ok = unsafe {
-        WinHttpQueryHeaders(
-            req,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            ptr::null(),
-            &mut status as *mut u32 as *mut c_void,
-            &mut status_len,
-            ptr::null_mut(),
-        )
-    };
-    if ok == 0 || status != 200 {
-        return Err(format!("GitHub returned HTTP {status}"));
+        let host_w = wide(&host);
+        let conn_raw = unsafe { WinHttpConnect(sess.0, host_w.as_ptr(), port, 0) };
+        if conn_raw.is_null() {
+            return Err("Could not connect to SourceForge".to_string());
+        }
+        let conn = WinHttpGuard(conn_raw);
+
+        let path_w = wide(&path);
+        let req_raw = unsafe {
+            WinHttpOpenRequest(
+                conn.0,
+                verb_w.as_ptr(),
+                path_w.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                WINHTTP_FLAG_SECURE,
+            )
+        };
+        if req_raw.is_null() {
+            return Err("Could not open HTTPS request".to_string());
+        }
+        let req = WinHttpGuard(req_raw);
+
+        let redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        let policy_ok = unsafe {
+            WinHttpSetOption(
+                req.0,
+                WINHTTP_OPTION_REDIRECT_POLICY,
+                &redirect_policy as *const u32 as *const c_void,
+                std::mem::size_of::<u32>() as u32,
+            )
+        };
+        if policy_ok == 0 {
+            return Err("Could not configure redirect policy".to_string());
+        }
+
+        let sent = unsafe { WinHttpSendRequest(req.0, hdr_ptr, hdr_len, ptr::null(), 0, 0, 0) };
+        if sent == 0 {
+            return Err("Network request failed (offline?)".to_string());
+        }
+        if unsafe { WinHttpReceiveResponse(req.0, ptr::null_mut()) } == 0 {
+            return Err("No response from SourceForge".to_string());
+        }
+
+        let mut status: u32 = 0;
+        let mut status_len = std::mem::size_of::<u32>() as u32;
+        let ok = unsafe {
+            WinHttpQueryHeaders(
+                req.0,
+                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                ptr::null(),
+                &mut status as *mut u32 as *mut c_void,
+                &mut status_len,
+                ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err("Could not read HTTP status".to_string());
+        }
+
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            let location = query_header_string(req.0, WINHTTP_QUERY_LOCATION)
+                .ok_or_else(|| "Redirect missing Location header".to_string())?;
+            current_url = resolve_redirect_url(&current_url, &location)?;
+            continue;
+        }
+        if status != 200 {
+            return Err(format!("SourceForge returned HTTP {status}"));
+        }
+
+        if let Some(ct) = query_header_string(req.0, WINHTTP_QUERY_CONTENT_TYPE) {
+            if is_html_content_type(&ct) {
+                return Err("Unexpected HTML response from SourceForge".to_string());
+            }
+        }
+
+        let content_len = query_header_string(req.0, WINHTTP_QUERY_CONTENT_LENGTH)
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+
+        return Ok((sess, conn, req, content_len));
     }
+    Err("Too many redirects from SourceForge".to_string())
+}
 
-    let mut content_len: u32 = 0;
-    let mut cl_size = std::mem::size_of::<u32>() as u32;
-    let has_len = unsafe {
-        WinHttpQueryHeaders(
-            req,
-            WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
-            ptr::null(),
-            &mut content_len as *mut u32 as *mut c_void,
-            &mut cl_size,
-            ptr::null_mut(),
-        )
-    } != 0;
-    let total_bytes = if has_len { content_len as usize } else { 0 };
-
-    const MAX_PREALLOC_BYTES: usize = 4 * 1024 * 1024;
-    let mut out = Vec::with_capacity(total_bytes.min(max_bytes).min(MAX_PREALLOC_BYTES));
-    let mut last_reported: usize = 0;
+fn sf_https_get(url: &str, accept: Option<&str>, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let (_sess, _conn, req, total_bytes) =
+        open_sf_get_response(url, accept, (5_000, 6_000, 10_000, 15_000))?;
+    const MAX_PREALLOC_BYTES: usize = 512 * 1024;
+    let prealloc = (total_bytes as usize).min(max_bytes).min(MAX_PREALLOC_BYTES);
+    let mut out = Vec::with_capacity(prealloc);
     loop {
         let mut avail: u32 = 0;
-        if unsafe { WinHttpQueryDataAvailable(req, &mut avail) } == 0 {
+        if unsafe { WinHttpQueryDataAvailable(req.0, &mut avail) } == 0 {
             return Err("Failed while reading response".to_string());
         }
         if avail == 0 {
@@ -519,34 +662,27 @@ where
         }
         let chunk_len = (avail as usize).min(64 * 1024);
         if out.len().saturating_add(chunk_len) > max_bytes {
-            return Err("Download exceeded maximum safe size".to_string());
+            return Err("Response exceeded maximum safe size".to_string());
         }
         let start = out.len();
         out.resize(start + chunk_len, 0);
         let mut read: u32 = 0;
         if unsafe {
             WinHttpReadData(
-                req,
+                req.0,
                 out[start..].as_mut_ptr() as *mut c_void,
                 chunk_len as u32,
                 &mut read,
             )
         } == 0
         {
-            return Err("Failed while downloading data".to_string());
+            return Err("Failed while reading response body".to_string());
         }
         out.truncate(start + read as usize);
-        if out.len().saturating_sub(last_reported) >= 128 * 1024
-            || (total_bytes > 0 && out.len() >= total_bytes)
-        {
-            last_reported = out.len();
-            on_progress(out.len(), total_bytes);
-        }
         if read == 0 {
             break;
         }
     }
-    on_progress(out.len(), total_bytes.max(out.len()));
     Ok(out)
 }
 
@@ -597,72 +733,118 @@ pub fn sha256_hex(data: &[u8]) -> Result<String, String> {
     Ok(hex)
 }
 
-/// Checks GitHub Releases for a newer version of Relay. Returns `Ok(Some(ReleaseInfo))`
-/// when a newer release with an asset for this PC's processor (x64 or ARM64) exists.
+/// Computes lowercase hex SHA-256 of a file using streaming 64 KB chunks.
+pub fn sha256_file(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    let mut file = fs::File::open(path).map_err(|e| format!("Could not open file: {e}"))?;
+    let alg_name = wide("SHA256");
+    let mut alg: BCRYPT_ALG_HANDLE = ptr::null_mut();
+    let status =
+        unsafe { BCryptOpenAlgorithmProvider(&mut alg, alg_name.as_ptr(), ptr::null(), 0) };
+    if status != 0 {
+        return Err("Could not open SHA-256 provider".to_string());
+    }
+    let mut hash: BCRYPT_HASH_HANDLE = ptr::null_mut();
+    let mut digest = [0u8; 32];
+    let res = unsafe {
+        if BCryptCreateHash(alg, &mut hash, ptr::null_mut(), 0, ptr::null(), 0, 0) != 0 {
+            Err("Could not create SHA-256 hash".to_string())
+        } else {
+            let mut buf = vec![0u8; 64 * 1024];
+            let mut err: Option<String> = None;
+            loop {
+                match file.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if BCryptHashData(hash, buf.as_ptr(), n as u32, 0) != 0 {
+                            err = Some("SHA-256 update failed".to_string());
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        err = Some(format!("Read error during SHA-256: {e}"));
+                        break;
+                    }
+                }
+            }
+            let fin = if err.is_none() {
+                BCryptFinishHash(hash, digest.as_mut_ptr(), digest.len() as u32, 0)
+            } else {
+                0
+            };
+            BCryptDestroyHash(hash);
+            if let Some(e) = err {
+                Err(e)
+            } else if fin != 0 {
+                Err("SHA-256 calculation failed".to_string())
+            } else {
+                Ok(())
+            }
+        }
+    };
+    unsafe { BCryptCloseAlgorithmProvider(alg, 0) };
+    res?;
+    let mut hex = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    Ok(hex)
+}
+
+fn is_allowed_cleanup_target(exe_path: &Path, candidate: &Path) -> bool {
+    let exe_s = exe_path.to_string_lossy();
+    let cand_s = candidate.to_string_lossy();
+    cand_s.eq_ignore_ascii_case(&format!("{exe_s}.old"))
+        || cand_s.eq_ignore_ascii_case(&format!("{exe_s}.new"))
+}
+
+/// Checks SourceForge for a newer version of Relay. Download URLs route through
+/// SourceForge's `/files/.../download` analytics endpoint so every update counts.
 pub fn check_latest_release() -> Result<Option<ReleaseInfo>, String> {
-    let raw = https_get(
-        "https://api.github.com/repos/SanderNL10/Relay/releases/latest",
-        Some("application/vnd.github+json"),
-        512 * 1024,
-    )?;
-    let val: serde_json::Value =
-        serde_json::from_slice(&raw).map_err(|_| "Invalid response from GitHub".to_string())?;
-    let tag = val
-        .get("tag_name")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| "Release missing tag_name".to_string())?
-        .to_string();
+    let raw = sf_https_get(SF_BEST_RELEASE_URL, Some("application/json"), 256 * 1024)?;
+    let (tag, best_release_sha256) = parse_sf_best_release(&raw)?;
     if !is_newer(&tag, CURRENT_VERSION) {
         return Ok(None);
     }
-    let body = val.get("body").and_then(|v| v.as_str()).unwrap_or("");
-    let arch = std::env::consts::ARCH;
-    if asset_names_for_arch(arch).is_empty() {
-        return Err(format!(
-            "Relay updates are not available for {} PCs (use x64 or ARM64)",
-            arch
-        ));
-    }
-    let empty = Vec::new();
-    let assets = val
-        .get("assets")
-        .and_then(|v| v.as_array())
-        .unwrap_or(&empty);
-    let picked = pick_release_asset(assets, arch).ok_or_else(|| {
-        let expected = asset_names_for_arch(arch)
-            .first()
-            .copied()
-            .unwrap_or("Relay.exe");
-        format!(
-            "Release {tag} has no {expected} asset for {} PCs",
-            arch_label(arch)
-        )
-    })?;
-    let sha256 = picked
-        .digest
-        .clone()
-        .or_else(|| extract_sha256_for_asset(body, &picked.name))
-        .or_else(|| {
-            // Legacy releases only list one hash for Relay.exe (x64). Never use it for ARM64.
-            if picked.name.eq_ignore_ascii_case("Relay.exe") {
-                extract_sha256_from_notes(body)
-            } else {
-                None
-            }
-        });
 
-    if !is_allowed_download_url(&picked.download_url) {
+    let arch = std::env::consts::ARCH;
+    let asset_name = asset_filename_for_arch(arch)?;
+    let download_url = format!("{SF_FILES_PREFIX}{tag}/{asset_name}/download");
+    if !is_allowed_download_url(&download_url) {
         return Err("Blocked unexpected download URL".to_string());
     }
-    // Never advertise an update that the installer would refuse to apply.
-    let Some(sha256) = sha256 else {
-        return Err(format!("Release {tag} has no SHA-256 checksum"));
-    };
 
-    let changelog = parse_release_changelog(&tag, body);
+    let sums_url = format!("{SF_FILES_PREFIX}{tag}/SHA256SUMS.txt/download");
+    let sums_text = match sf_https_get(&sums_url, None, 64 * 1024) {
+        Ok(b) => String::from_utf8(b).ok(),
+        Err(err) => {
+            if best_release_sha256.is_none() || arch != "x86_64" {
+                return Err(format!("Could not fetch SHA256SUMS.txt: {err}"));
+            }
+            None
+        }
+    };
+    let sha256 = resolve_sf_sha256(
+        arch,
+        &tag,
+        asset_name,
+        sums_text.as_deref(),
+        best_release_sha256.as_deref(),
+    )?;
+
+    let notes_url = format!("{SF_FILES_PREFIX}{tag}/release-notes.md/download");
+    let readme_url = format!("{SF_FILES_PREFIX}{tag}/README.md/download");
+    let notes = sf_https_get(&notes_url, None, 256 * 1024)
+        .or_else(|_| sf_https_get(&readme_url, None, 256 * 1024))
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .unwrap_or_default();
+
+    let changelog = parse_release_changelog(&tag, &notes);
     Ok(Some(ReleaseInfo {
         tag,
-        download_url: picked.download_url,
+        download_url,
         sha256: Some(sha256),
         changelog,
     }))
@@ -675,9 +857,8 @@ fn ensure_dir_writable(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Downloads the matching Relay executable from the official GitHub Release, reporting
-/// progress, requires a SHA-256 checksum, verifies PE magic bytes and the hash, and
-/// writes the file beside the running binary as a staged `.exe.new` file.
+/// Streams the matching Relay executable directly from SourceForge to `<exe>.new.part`,
+/// verifies PE magic bytes, minimum size, and SHA-256, then renames to `<exe>.new`.
 pub fn download_and_stage_update<F>(
     info: &ReleaseInfo,
     mut on_progress: F,
@@ -685,89 +866,237 @@ pub fn download_and_stage_update<F>(
 where
     F: FnMut(usize, usize),
 {
+    use std::io::{Read, Write};
+
     if !is_allowed_download_url(&info.download_url) {
         return Err("Blocked unexpected download URL".to_string());
     }
     let expected = info
         .sha256
         .as_deref()
+        .and_then(normalize_sha256)
         .ok_or_else(|| "Update has no SHA-256 checksum".to_string())?;
     let exe_path = std::env::current_exe().map_err(|_| "Could not locate Relay.exe".to_string())?;
     let exe_dir = exe_path.parent().unwrap_or_else(|| Path::new("."));
     ensure_dir_writable(exe_dir)?;
-    let bytes =
-        https_get_with_progress(&info.download_url, None, MAX_DOWNLOAD_BYTES, |dl, tot| {
-            on_progress(dl, tot);
-        })?;
-    if bytes.len() < 64 * 1024 || &bytes[0..2] != b"MZ" {
+
+    let staged = exe_path.with_extension("exe.new");
+    let part = exe_path.with_extension("exe.new.part");
+    let _ = fs::remove_file(&part);
+
+    let (_sess, _conn, req, total_bytes) =
+        open_sf_get_response(&info.download_url, None, (10_000, 15_000, 30_000, 120_000))?;
+    if total_bytes > MAX_DOWNLOAD_BYTES {
+        return Err("Download exceeded maximum safe size".to_string());
+    }
+
+    let mut file =
+        fs::File::create(&part).map_err(|e| format!("Could not create temp update file: {e}"))?;
+    let mut downloaded: u64 = 0;
+    let mut last_reported: u64 = 0;
+    let mut buf = vec![0u8; 64 * 1024];
+    let dl_res = (|| -> Result<(), String> {
+        loop {
+            let mut avail: u32 = 0;
+            if unsafe { WinHttpQueryDataAvailable(req.0, &mut avail) } == 0 {
+                return Err("Failed while reading response".to_string());
+            }
+            if avail == 0 {
+                break;
+            }
+            let chunk_len = (avail as usize).min(buf.len());
+            if downloaded.saturating_add(chunk_len as u64) > MAX_DOWNLOAD_BYTES {
+                return Err("Download exceeded maximum safe size".to_string());
+            }
+            let mut read: u32 = 0;
+            if unsafe {
+                WinHttpReadData(
+                    req.0,
+                    buf.as_mut_ptr() as *mut c_void,
+                    chunk_len as u32,
+                    &mut read,
+                )
+            } == 0
+            {
+                return Err("Failed while downloading data".to_string());
+            }
+            if read == 0 {
+                break;
+            }
+            file.write_all(&buf[..read as usize])
+                .map_err(|e| format!("Write error: {e}"))?;
+            downloaded += read as u64;
+            if downloaded.saturating_sub(last_reported) >= 128 * 1024
+                || (total_bytes > 0 && downloaded >= total_bytes)
+            {
+                last_reported = downloaded;
+                on_progress(downloaded as usize, total_bytes as usize);
+            }
+        }
+        file.sync_all().map_err(|e| format!("Sync error: {e}"))?;
+        Ok(())
+    })();
+    drop(file);
+    if let Err(e) = dl_res {
+        let _ = fs::remove_file(&part);
+        return Err(e);
+    }
+
+    let mut magic = [0u8; 2];
+    let magic_ok = fs::File::open(&part)
+        .and_then(|mut f| f.read_exact(&mut magic))
+        .is_ok()
+        && &magic == b"MZ";
+    if downloaded < 64 * 1024 || !magic_ok {
+        let _ = fs::remove_file(&part);
         return Err("Downloaded file is not a valid Windows executable".to_string());
     }
-    let actual = sha256_hex(&bytes)?;
-    if !actual.eq_ignore_ascii_case(expected) {
+
+    let actual = sha256_file(&part).inspect_err(|_| {
+        let _ = fs::remove_file(&part);
+    })?;
+    if !actual.eq_ignore_ascii_case(&expected) {
+        let _ = fs::remove_file(&part);
         return Err("SHA-256 verification failed — update aborted".to_string());
     }
-    let staged = exe_path.with_extension("exe.new");
-    fs::write(&staged, &bytes).map_err(|e| format!("Could not write staged update: {e}"))?;
+
+    if staged.exists() {
+        let _ = fs::remove_file(&staged);
+    }
+    fs::rename(&part, &staged).map_err(|e| {
+        let _ = fs::remove_file(&part);
+        format!("Could not finalize staged update: {e}")
+    })?;
+    on_progress(downloaded as usize, total_bytes.max(downloaded) as usize);
     Ok(staged)
 }
 
-fn build_update_script(pid: u32) -> String {
-    format!(
-        "@echo off\r\n\
-         setlocal\r\n\
-         set /a waits=0\r\n\
-         :wait\r\n\
-         set /a waits+=1\r\n\
-         tasklist /FI \"PID eq {pid}\" 2>nul | find \" {pid} \" >nul\r\n\
-         if not errorlevel 1 (\r\n\
-           if %waits% LSS 30 (\r\n\
-             ping -n 2 127.0.0.1 >nul\r\n\
-             goto wait\r\n\
-           )\r\n\
-           exit /b 1\r\n\
-         )\r\n\
-         set /a tries=0\r\n\
-         :move_loop\r\n\
-         set /a tries+=1\r\n\
-         move /Y \"%RELAY_STAGED%\" \"%RELAY_EXE%\" >nul 2>&1\r\n\
-         if errorlevel 1 (\r\n\
-           if %tries% LSS 5 (\r\n\
-             ping -n 2 127.0.0.1 >nul\r\n\
-             goto move_loop\r\n\
-           )\r\n\
-           exit /b 1\r\n\
-         )\r\n\
-         if exist \"%RELAY_EXE%\" start \"\" \"%RELAY_EXE%\"\r\n\
-         del \"%~f0\" >nul 2>&1\r\n"
-    )
-}
-
-/// Spawns a hidden one-shot batch helper that waits for this PID to exit, atomically swaps
-/// `Relay.exe.new` over `Relay.exe`, relaunches Relay, and deletes itself.
+/// Spawns the staged executable directly to wait for this PID, replace `Relay.exe`
+/// atomically (with rollback), and relaunch without `cmd.exe` or localized `tasklist`.
 pub fn apply_staged_update_and_relaunch(staged: &Path) -> Result<(), String> {
     if !staged.is_file() {
         return Err("Staged update file is missing".to_string());
     }
     let exe_path = std::env::current_exe().map_err(|_| "Could not locate Relay.exe".to_string())?;
     let pid = std::process::id();
-    let script_path = std::env::temp_dir().join(format!("relay_update_{pid}.cmd"));
 
-    // Paths travel through the Unicode environment so spaces, '%', and non-ASCII
-    // characters in the install folder are not mangled by the batch parser.
-    let script = build_update_script(pid);
-    fs::write(&script_path, script).map_err(|e| format!("Could not write updater script: {e}"))?;
-
-    std::process::Command::new("cmd.exe")
-        .args(["/C", &script_path.to_string_lossy()])
-        .env("RELAY_STAGED", staged)
-        .env("RELAY_EXE", &exe_path)
+    std::process::Command::new(staged)
+        .args([
+            "--apply-update",
+            &pid.to_string(),
+            &exe_path.to_string_lossy(),
+        ])
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map_err(|e| {
-            let _ = fs::remove_file(&script_path);
-            format!("Could not launch updater helper: {e}")
-        })?;
+        .map_err(|e| format!("Could not launch staged updater: {e}"))?;
     Ok(())
+}
+
+fn clear_readonly(path: &Path) {
+    if let Ok(meta) = fs::metadata(path) {
+        let mut perms = meta.permissions();
+        if perms.readonly() {
+            perms.set_readonly(false);
+            let _ = fs::set_permissions(path, perms);
+        }
+    }
+}
+
+fn wait_for_process_exit(pid: u32, timeout_ms: u32) {
+    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    if !handle.is_null() {
+        let _ = unsafe { WaitForSingleObject(handle, timeout_ms) } == WAIT_OBJECT_0;
+        unsafe {
+            CloseHandle(handle);
+        }
+    }
+}
+
+/// Handles `--apply-update` and `--cleanup-update` CLI modes before GUI initialization.
+/// Returns `true` when the caller should exit immediately without starting the GUI.
+pub fn handle_update_cli_args() -> bool {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if args.is_empty() {
+        return false;
+    }
+    let flag = args[0].to_string_lossy();
+    if flag.eq_ignore_ascii_case("--apply-update") && args.len() >= 3 {
+        let Ok(pid) = args[1].to_string_lossy().parse::<u32>() else {
+            return true;
+        };
+        wait_for_process_exit(pid, 30_000);
+
+        let target = PathBuf::from(&args[2]);
+        let Ok(staged) = std::env::current_exe() else {
+            return true;
+        };
+        let backup = PathBuf::from(format!("{}.old", target.to_string_lossy()));
+
+        clear_readonly(&target);
+        if backup.exists() {
+            clear_readonly(&backup);
+            let _ = fs::remove_file(&backup);
+        }
+
+        let mut moved = false;
+        for _ in 0..10 {
+            if fs::rename(&target, &backup).is_ok() {
+                moved = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        if !moved {
+            return true;
+        }
+
+        let mut copied = false;
+        for _ in 0..10 {
+            if fs::copy(&staged, &target).is_ok() {
+                copied = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        if !copied {
+            let _ = fs::rename(&backup, &target);
+            return true;
+        }
+
+        let _ = std::process::Command::new(&target)
+            .args([
+                "--cleanup-update",
+                &backup.to_string_lossy(),
+                &staged.to_string_lossy(),
+            ])
+            .spawn();
+        return true;
+    }
+
+    if flag.eq_ignore_ascii_case("--cleanup-update") && args.len() >= 3 {
+        let Ok(exe_path) = std::env::current_exe() else {
+            return false;
+        };
+        for raw in [&args[1], &args[2]] {
+            let path = Path::new(raw);
+            if !is_allowed_cleanup_target(&exe_path, path) {
+                continue;
+            }
+            for _ in 0..10 {
+                if !path.exists() {
+                    break;
+                }
+                clear_readonly(path);
+                if fs::remove_file(path).is_ok() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(200));
+            }
+        }
+        return false;
+    }
+
+    false
 }
 
 #[cfg(test)]
@@ -786,123 +1115,112 @@ mod tests {
     }
 
     #[test]
-    fn update_script_is_bounded_and_retries_move() {
-        let s = build_update_script(4242);
-        assert!(s.contains("ping -n 2 127.0.0.1 >nul"));
-        assert!(!s.contains("ping -n 1 -w 250"));
-        assert!(s.contains("LSS 30"));
-        assert!(s.contains("LSS 5"));
-        assert!(s.contains("move /Y \"%RELAY_STAGED%\" \"%RELAY_EXE%\""));
-        assert!(s.contains("if errorlevel 1"));
-        assert!(s.contains("exit /b 1"));
+    fn parses_sf_best_release_json() {
+        let hash = "a".repeat(64);
+        let json = serde_json::json!({
+            "platform_releases": {
+                "windows": {
+                    "filename": "/v3.0.0/Relay.exe",
+                    "sha256sum": hash
+                }
+            }
+        });
+        let (tag, sha) = parse_sf_best_release(json.to_string().as_bytes()).expect("valid JSON");
+        assert_eq!(tag, "v3.0.0");
+        assert_eq!(sha.as_deref(), Some(hash.as_str()));
+
+        let bad_tag = serde_json::json!({
+            "platform_releases": {
+                "windows": { "filename": "/../Relay.exe" }
+            }
+        });
+        assert!(parse_sf_best_release(bad_tag.to_string().as_bytes()).is_err());
     }
 
     #[test]
-    fn extracts_sha256_from_ci_release_notes() {
-        let notes = "Built automatically from commit `76d5a0c`.\n\n**SHA-256 (`Relay.exe`):** `0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef`";
-        assert_eq!(
-            extract_sha256_from_notes(notes).as_deref(),
-            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
-        );
-        assert_eq!(extract_sha256_from_notes("No hash here"), None);
-    }
-
-    #[test]
-    fn validates_official_github_release_urls_only() {
-        assert!(is_allowed_download_url(
-            "https://github.com/SanderNL10/Relay/releases/download/v2.4.0/Relay.exe"
-        ));
-        assert!(is_allowed_download_url(
-            "https://github.com/SanderNL10/Relay/releases/download/v2.8.0/Relay-arm64.exe"
-        ));
-        assert!(is_allowed_download_url(
-            "https://github.com/SanderNL10/Relay/releases/download/v2.8.0/Relay-x64.exe"
-        ));
-        assert!(!is_allowed_download_url(
-            "https://evil.example/SanderNL10/Relay/releases/download/v2.4.0/Relay.exe"
-        ));
-        assert!(!is_allowed_download_url(
-            "https://github.com/SanderNL10/Relay/releases/download/v2.4.0/other.exe"
-        ));
-        assert!(!is_allowed_download_url(
-            "https://github.com/SanderNL10/Relay/releases/download/v2.4.0/../Relay-arm64.exe"
-        ));
-        assert!(!is_allowed_download_url(
-            "https://github.com/SanderNL10/Relay/releases/download/../Relay.exe"
-        ));
-        assert!(!is_allowed_download_url(
-            "https://github.com/SanderNL10/Relay/releases/download/./Relay.exe"
-        ));
-        assert!(!is_allowed_download_url(
-            "https://github.com/SanderNL10/Relay/releases/download/v1.0.0?x=1/Relay.exe"
-        ));
-        assert!(!is_allowed_download_url(
-            "https://github.com/SanderNL10/Relay/releases/download/v1.0.0/Relay.exe#frag"
-        ));
-        assert!(!is_allowed_download_url(
-            "https://github.com/SanderNL10/Relay/releases/download/v1.0.0\\x/Relay.exe"
-        ));
-    }
-
-    #[test]
-    fn picks_release_asset_for_each_architecture() {
-        let hash_x64 = "b".repeat(64);
-        let hash_arm = "a".repeat(64);
-        let assets = vec![
-            serde_json::json!({
-                "name": "trailer.mp4",
-                "browser_download_url": "https://github.com/SanderNL10/Relay/releases/download/v2.8.0/trailer.mp4"
-            }),
-            serde_json::json!({
-                "name": "Relay-arm64.exe",
-                "browser_download_url": "https://github.com/SanderNL10/Relay/releases/download/v2.8.0/Relay-arm64.exe",
-                "digest": format!("sha256:{hash_arm}")
-            }),
-            serde_json::json!({
-                "name": "Relay.exe",
-                "browser_download_url": "https://github.com/SanderNL10/Relay/releases/download/v2.8.0/Relay.exe",
-                "digest": format!("sha256:{hash_x64}")
-            }),
-        ];
-        let x64 = pick_release_asset(&assets, "x86_64").expect("x64 asset");
-        assert_eq!(x64.name, "Relay.exe");
-        assert_eq!(x64.digest.as_deref(), Some(hash_x64.as_str()));
-        let arm = pick_release_asset(&assets, "aarch64").expect("ARM64 asset");
-        assert_eq!(arm.name, "Relay-arm64.exe");
-        assert_eq!(arm.digest.as_deref(), Some(hash_arm.as_str()));
-
-        // An explicit x64-named asset is preferred when both names exist.
-        let both = vec![
-            serde_json::json!({
-                "name": "Relay-x64.exe",
-                "browser_download_url": "https://github.com/SanderNL10/Relay/releases/download/v2.8.0/Relay-x64.exe"
-            }),
-            assets[2].clone(),
-        ];
-        assert_eq!(
-            pick_release_asset(&both, "x86_64").map(|a| a.name),
-            Some("Relay-x64.exe".to_string())
-        );
-        // Old releases without an ARM64 build are not offered to ARM64 PCs.
-        assert!(pick_release_asset(&[assets[2].clone()], "aarch64").is_none());
-    }
-
-    #[test]
-    fn extracts_sha256_for_matching_asset_only() {
+    fn parses_sha256sums_for_exact_asset() {
         let x64 = "1".repeat(64);
         let arm = "2".repeat(64);
-        let notes = format!(
-            "**SHA-256 (`Relay.exe`):** `{x64}`\n**SHA-256 (`Relay-arm64.exe`):** `{arm}`"
-        );
-        assert_eq!(extract_sha256_for_asset(&notes, "Relay.exe").as_deref(), Some(x64.as_str()));
+        let sums = format!("{x64}  Relay.exe\n{arm} *dist/Relay-arm64.exe\n");
         assert_eq!(
-            extract_sha256_for_asset(&notes, "Relay-arm64.exe").as_deref(),
+            parse_sha256sums_for_asset(&sums, "Relay.exe").as_deref(),
+            Some(x64.as_str())
+        );
+        assert_eq!(
+            parse_sha256sums_for_asset(&sums, "Relay-arm64.exe").as_deref(),
             Some(arm.as_str())
         );
-        // Legacy notes only list the x64 hash: never apply it to ARM64 notes.
-        let legacy = format!("**SHA-256 (`Relay.exe`):** `{x64}`");
-        assert_eq!(extract_sha256_from_notes(&legacy).as_deref(), Some(x64.as_str()));
-        assert_eq!(extract_sha256_for_asset(&legacy, "Relay-arm64.exe"), None);
+        assert_eq!(parse_sha256sums_for_asset(&sums, "other.exe"), None);
+    }
+
+    #[test]
+    fn arm64_fails_closed_without_sha256sums_entry() {
+        let x64_hash = "3".repeat(64);
+        // x64 falls back to best_release.json legacy sha256sum
+        let x64 = resolve_sf_sha256("x86_64", "v3.0.0", "Relay.exe", None, Some(&x64_hash))
+            .expect("x64 legacy fallback");
+        assert_eq!(x64, x64_hash);
+
+        // ARM64 MUST fail closed if SHA256SUMS.txt is missing or lacks Relay-arm64.exe
+        assert!(
+            resolve_sf_sha256("aarch64", "v3.0.0", "Relay-arm64.exe", None, Some(&x64_hash))
+                .is_err()
+        );
+        let only_x64 = format!("{x64_hash}  Relay.exe\n");
+        assert!(resolve_sf_sha256(
+            "aarch64",
+            "v3.0.0",
+            "Relay-arm64.exe",
+            Some(&only_x64),
+            Some(&x64_hash)
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn validates_sf_hosts_and_rejections() {
+        assert!(is_allowed_sf_host("sourceforge.net"));
+        assert!(is_allowed_sf_host("downloads.sourceforge.net"));
+        assert!(is_allowed_sf_host("netix.dl.sourceforge.net"));
+        assert!(is_allowed_sf_host("EXCELLMEDIA.DL.SOURCEFORGE.NET"));
+        assert!(!is_allowed_sf_host("sourceforge.net.evil.com"));
+        assert!(!is_allowed_sf_host(".dl.sourceforge.net"));
+        assert!(!is_allowed_sf_host("evil..dl.sourceforge.net"));
+        assert!(!is_allowed_sf_host("evil.example"));
+
+        assert!(is_sf_directory_redirect("/directory/"));
+        assert!(is_sf_directory_redirect("/directory/games/"));
+        assert!(!is_sf_directory_redirect("/projects/relay/files/v3.0.0/Relay.exe/download"));
+
+        assert!(is_html_content_type("text/html; charset=UTF-8"));
+        assert!(is_html_content_type("TEXT/HTML"));
+        assert!(!is_html_content_type("application/octet-stream"));
+        assert!(!is_html_content_type("application/json"));
+    }
+
+    #[test]
+    fn validates_official_sf_download_urls_only() {
+        assert!(is_allowed_download_url(
+            "https://sourceforge.net/projects/relay/files/v3.0.0/Relay.exe/download"
+        ));
+        assert!(is_allowed_download_url(
+            "https://sourceforge.net/projects/relay/files/v3.0.0/Relay-arm64.exe/download"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://evil.example/projects/relay/files/v3.0.0/Relay.exe/download"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://sourceforge.net/projects/relay/files/v3.0.0/other.exe/download"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://sourceforge.net/projects/relay/files/../Relay.exe/download"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://sourceforge.net/projects/relay/files/v3.0.0/Relay.exe"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://github.com/SanderNL10/Relay/releases/download/v3.0.0/Relay.exe"
+        ));
     }
 
     #[test]
@@ -919,7 +1237,8 @@ mod tests {
         let info = ReleaseInfo {
             tag: "v9.9.9".to_string(),
             download_url:
-                "https://github.com/SanderNL10/Relay/releases/download/v9.9.9/Relay.exe".to_string(),
+                "https://sourceforge.net/projects/relay/files/v9.9.9/Relay.exe/download"
+                    .to_string(),
             sha256: None,
             changelog: current_version_changelog(),
         };
@@ -969,5 +1288,109 @@ mod tests {
         let rows = grouped_rows(&notes.simple);
         assert_eq!(rows[0], (0, "Improved".to_string(), String::new()));
         assert_eq!(rows.len(), 3);
+    }
+
+    #[test]
+    #[ignore = "live SourceForge HTTPS check; run explicitly"]
+    fn live_sf_winhttp_end_to_end_verification() {
+        use std::io::Write;
+
+        struct TempFileGuard(PathBuf);
+        impl Drop for TempFileGuard {
+            fn drop(&mut self) {
+                let _ = fs::remove_file(&self.0);
+            }
+        }
+
+        let sf_dl = |tag: &str, asset: &str| format!("{SF_FILES_PREFIX}{tag}/{asset}/download");
+
+        // 1. Fetch best_release.json via real WinHTTP path and parse tag + x64 SHA-256.
+        let raw = sf_https_get(SF_BEST_RELEASE_URL, Some("application/json"), 512 * 1024)
+            .expect("best_release.json fetch must succeed");
+        let (tag, sha_opt) = parse_sf_best_release(&raw).expect("valid best_release.json");
+        assert!(!tag.is_empty(), "release tag must not be empty");
+        let expected_x64_sha = sha_opt.expect("best_release.json must include x64 sha256sum");
+
+        // 2. Download real x64 binary into temp file, verify size >= 64 KB, MZ magic, and exact SHA-256.
+        let x64_url = sf_dl(&tag, "Relay.exe");
+        let tmp_path = std::env::temp_dir().join(format!(
+            "relay-live-sf-check-{}-{tag}.exe",
+            std::process::id()
+        ));
+        let _guard = TempFileGuard(tmp_path.clone());
+        let (_sess, _conn, req, _content_len) =
+            open_sf_get_response(&x64_url, None, (10_000, 15_000, 30_000, 120_000))
+                .expect("x64 download stream must open");
+        let mut out = fs::File::create(&tmp_path).expect("create temp exe");
+        let mut downloaded = 0u64;
+        let mut first_two = [0u8; 2];
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let mut avail: u32 = 0;
+            assert_ne!(unsafe { WinHttpQueryDataAvailable(req.0, &mut avail) }, 0);
+            if avail == 0 {
+                break;
+            }
+            let want = (avail as usize).min(buf.len());
+            let mut read: u32 = 0;
+            assert_ne!(
+                unsafe {
+                    WinHttpReadData(
+                        req.0,
+                        buf.as_mut_ptr() as *mut c_void,
+                        want as u32,
+                        &mut read,
+                    )
+                },
+                0
+            );
+            if read == 0 {
+                break;
+            }
+            if downloaded == 0 && read >= 2 {
+                first_two.copy_from_slice(&buf[..2]);
+            }
+            out.write_all(&buf[..read as usize]).expect("write chunk");
+            downloaded += read as u64;
+            assert!(downloaded <= MAX_DOWNLOAD_BYTES, "x64 exceeded safety cap");
+        }
+        out.sync_all().expect("sync temp exe");
+        drop(out);
+        assert!(downloaded >= 64 * 1024, "x64 binary too small: {downloaded}");
+        assert_eq!(&first_two, b"MZ", "x64 binary missing MZ header");
+        let actual_sha = sha256_file(&tmp_path).expect("hash downloaded x64");
+        assert_eq!(actual_sha, expected_x64_sha, "x64 SHA-256 mismatch");
+
+        // 3. Probe real ARM64 binary stream: verify redirect, Content-Length >= 64 KB, and MZ header.
+        let arm_url = sf_dl(&tag, "Relay-arm64.exe");
+        let (_s2, _c2, arm_req, arm_len) =
+            open_sf_get_response(&arm_url, None, (10_000, 15_000, 30_000, 60_000))
+                .expect("ARM64 download stream must open");
+        assert!(arm_len >= 64 * 1024, "ARM64 Content-Length too small: {arm_len}");
+        let mut arm_avail: u32 = 0;
+        assert_ne!(unsafe { WinHttpQueryDataAvailable(arm_req.0, &mut arm_avail) }, 0);
+        let arm_want = (arm_avail as usize).clamp(2, 4096);
+        let mut arm_buf = vec![0u8; arm_want];
+        let mut arm_read: u32 = 0;
+        assert_ne!(
+            unsafe {
+                WinHttpReadData(
+                    arm_req.0,
+                    arm_buf.as_mut_ptr() as *mut c_void,
+                    arm_want as u32,
+                    &mut arm_read,
+                )
+            },
+            0
+        );
+        assert!(arm_read >= 2, "ARM64 probe returned fewer than 2 bytes");
+        assert_eq!(&arm_buf[..2], b"MZ", "ARM64 binary missing MZ header");
+
+        // 4. Nonexistent file must return Err (catches SourceForge /directory/ redirect trap).
+        let bad_url = sf_dl(&tag, "NONEXISTENT_SHA256SUMS_CHECK.txt");
+        assert!(
+            sf_https_get(&bad_url, None, 64 * 1024).is_err(),
+            "nonexistent SF asset must be rejected"
+        );
     }
 }

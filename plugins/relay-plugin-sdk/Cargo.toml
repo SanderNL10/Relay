@@ -1,0 +1,9 @@
+[package]
+name = "relay-plugin-sdk"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency C ABI SDK for Relay v3 cloud plugins."
+
+[lib]
+name = "relay_plugin_sdk"
+path = "src/lib.rs"

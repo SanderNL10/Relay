@@ -30,11 +30,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetCursorPos, GetSystemMetrics, GetWindowRect, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
-    WindowFromPoint, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+    IsWindowVisible, PostMessageW, WindowFromPoint, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
 
 pub struct HighResTimerGuard;
@@ -167,6 +167,18 @@ pub fn get_cursor_pos_checked() -> Option<(i32, i32)> {
 pub fn is_point_in_own_window(x: i32, y: i32) -> bool {
     unsafe {
         let hwnd = WindowFromPoint(POINT { x, y });
+        if hwnd.is_null() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        pid != 0 && pid == GetCurrentProcessId()
+    }
+}
+
+pub fn is_own_window_foreground() -> bool {
+    unsafe {
+        let hwnd = GetForegroundWindow();
         if hwnd.is_null() {
             return false;
         }
@@ -899,8 +911,8 @@ pub fn apply_rounded_corners_to_own_windows() {
                 std::mem::size_of_val(&pref) as u32,
             );
             if hr == 0 {
-                // Match Windows 11 DWM outer border to our dark rim (#2C2C34 -> COLORREF 0x00342C2C)
-                let border_color: u32 = 0x0034_2C2C;
+                // Disable DWM outer rim (DWMWA_COLOR_NONE = 0xFFFFFFFE) so Slint draws one crisp border.
+                let border_color: u32 = 0xFFFF_FFFE;
                 DwmSetWindowAttribute(
                     hwnd,
                     DWMWA_BORDER_COLOR as u32,
@@ -918,7 +930,7 @@ pub fn apply_rounded_corners_to_own_windows() {
                     let w = (rc.right - rc.left).max(1);
                     let h = (rc.bottom - rc.top).max(1);
                     let dpi = GetDpiForWindow(hwnd).max(96) as i32;
-                    let diam = ((12 * dpi) + 48) / 96; // subtle 6px logical radius
+                    let diam = ((16 * dpi) + 48) / 96; // 8px logical radius matching Win11 DWMWCP_ROUND
                     let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, diam, diam);
                     if !rgn.is_null() {
                         // SetWindowRgn owns the region only on success.

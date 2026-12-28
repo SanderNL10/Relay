@@ -1,0 +1,191 @@
+import { ScrollView } from "std-widgets.slint";
+import { Mac, RelayImportFileItem } from "theme.slint";
+import { Tr } from "i18n.slint";
+import { MacBtn } from "widgets.slint";
+
+export component RelayImportModal inherits Rectangle {
+    in property <[RelayImportFileItem]> items;
+    in property <bool> has-version-warning: false;
+    callback cycle-conflict(int);
+    callback confirm-import(bool);
+    callback cancel-import();
+
+    background: #000000A8;
+
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(ev) => {
+            if (ev.text == Key.Escape) {
+                root.cancel-import();
+                return accept;
+            }
+            return reject;
+        }
+
+        TouchArea { clicked => { } }
+
+        Rectangle {
+            width: Math.min(parent.width - 48px, 520px);
+            height: Math.min(parent.height - 48px, 460px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 16px;
+            background: Mac.surface-overlay;
+            border-width: 1px;
+            border-color: Mac.group-border;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000090;
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+
+                VerticalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: Tr.import-modal-title;
+                        font-size: Tr.fs-17;
+                        font-weight: 600;
+                        color: Mac.label;
+                    }
+                    Text {
+                        text: Tr.import-modal-subtitle;
+                        font-size: Tr.fs-12;
+                        color: Mac.label-ter;
+                        wrap: word-wrap;
+                    }
+                }
+
+                if root.has-version-warning : Rectangle {
+                    border-radius: 8px;
+                    background: Mac.amber.with-alpha(0.12);
+                    border-width: 1px;
+                    border-color: Mac.amber.with-alpha(0.35);
+                    HorizontalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        Rectangle {
+                            width: 6px;
+                            height: 6px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 3px;
+                            background: Mac.amber;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: Tr.import-modal-legacy-note;
+                            font-size: Tr.fs-12;
+                            color: Mac.label;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 10px;
+                    background: Mac.well;
+                    border-width: 1px;
+                    border-color: Mac.group-border;
+                    clip: true;
+
+                    ScrollView {
+                        VerticalLayout {
+                            alignment: start;
+                            padding: 8px;
+                            spacing: 8px;
+
+                            for item[idx] in root.items : Rectangle {
+                                border-radius: 8px;
+                                background: Mac.group;
+                                border-width: 1px;
+                                border-color: item.warning != "" ? Mac.amber.with-alpha(0.35) : Mac.group-border;
+
+                                HorizontalLayout {
+                                    padding: 12px;
+                                    spacing: 12px;
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: item.file-name;
+                                                font-size: Tr.fs-13;
+                                                font-weight: 600;
+                                                color: Mac.label;
+                                                overflow: elide;
+                                            }
+                                            Rectangle {
+                                                height: 18px;
+                                                border-radius: 5px;
+                                                background: Mac.chip-bg;
+                                                y: (parent.height - self.height) / 2;
+                                                HorizontalLayout {
+                                                    padding-left: 6px;
+                                                    padding-right: 6px;
+                                                    Text {
+                                                        text: item.kind-label;
+                                                        font-size: 11px;
+                                                        font-weight: 500;
+                                                        color: Mac.label-sec;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            text: item.summary;
+                                            font-size: Tr.fs-12;
+                                            color: Mac.label-ter;
+                                            wrap: word-wrap;
+                                        }
+
+                                        if item.warning != "" : Text {
+                                            text: item.warning;
+                                            font-size: Tr.fs-12;
+                                            color: Mac.amber;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+
+                                    if item.has-conflict : VerticalLayout {
+                                        alignment: center;
+                                        MacBtn {
+                                            compact: true;
+                                            text: item.conflict-action == 0 ? Tr.import-modal-replace
+                                                : item.conflict-action == 1 ? Tr.import-modal-keep-both
+                                                : Tr.import-modal-skip;
+                                            clicked => { root.cycle-conflict(idx); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    MacBtn {
+                        y: (parent.height - self.height) / 2;
+                        text: root.has-version-warning ? Tr.common-close : Tr.common-cancel;
+                        clicked => { root.cancel-import(); }
+                    }
+                    MacBtn {
+                        y: (parent.height - self.height) / 2;
+                        primary: true;
+                        text: root.has-version-warning ? Tr.import-modal-update-import : Tr.import-modal-import;
+                        clicked => { root.confirm-import(root.has-version-warning); }
+                    }
+                }
+            }
+        }
+    }
+}

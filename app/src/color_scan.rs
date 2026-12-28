@@ -158,6 +158,23 @@ impl PixelScanner {
         }
     }
 
+    /// Captures a rectangle clipped to the virtual screen bounds and returns
+    /// `(pixels, origin_x, origin_y, width, height)` in `0xXXRRGGBB` format.
+    pub fn capture_region(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+    ) -> Option<(&[u32], i32, i32, i32, i32)> {
+        let (vx, vy, vw, vh) = virtual_screen_bounds();
+        let (x0, y0, x1, y1) = clamp_search_region(x, y, w, h, vx, vy, vw, vh)?;
+        let cw = x1 - x0;
+        let ch = y1 - y0;
+        let buf = self.capture(x0, y0, cw, ch)?;
+        Some((buf, x0, y0, cw, ch))
+    }
+
     /// Scans `(x, y, w, h)` for `tmpl` using sparse high-contrast anchor matching,
     /// skipping any candidate overlapping Relay's own window. Returns screen center `(cx, cy)`.
     pub fn find_template(
@@ -1466,6 +1483,9 @@ pub fn template_path() -> std::path::PathBuf {
 }
 
 pub fn save_template_to(path: &std::path::Path, tmpl: &ImageTemplate) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
     let mut out = Vec::with_capacity(8 + tmpl.pixels.len() * 4);
     out.extend_from_slice(&(tmpl.w as u32).to_le_bytes());
     out.extend_from_slice(&(tmpl.h as u32).to_le_bytes());

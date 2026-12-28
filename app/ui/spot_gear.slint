@@ -1,0 +1,188 @@
+import { Mac } from "theme.slint";
+import { Tr } from "i18n.slint";
+import { MacBtn, MacGroup, MacDivider, MacInput, MacSegmented } from "widgets.slint";
+import { IconCloseTitle } from "icons.slint";
+
+export component SpotGearWindow inherits Window {
+    default-font-family: Tr.font-family;
+    title: Tr.spot-title;
+    no-frame: true;
+    always-on-top: true;
+    width: 280px;
+    height: 300px;
+    background: Mac.window;
+
+    in-out property <int> spot-index: -1;
+    in-out property <int> spot-order: 1;
+    in-out property <int> spot-max-order: 1;
+    in-out property <int> input-kind: 0; // 0=Mouse button, 1=Keybind
+    in-out property <int> button-idx: 0; // 0=Left, 1=Right, 2=Middle, 3=X1, 4=X2
+    in-out property <string> key-label: "A";
+    in-out property <bool> key-listening: false;
+    in-out property <string> delay-text: "0";
+    in-out property <string> order-text: "1";
+
+    callback apply-settings(int, int, int, string, string);
+    callback capture-key();
+    callback close-window();
+
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(ev) => {
+            if (ev.text == Key.Escape) {
+                root.close-window();
+                return accept;
+            }
+            if (ev.text == Key.Return) {
+                root.apply-settings(root.input-kind, root.button-idx, root.spot-index, root.delay-text, root.order-text);
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Mac.group-border;
+            background: Mac.surface-overlay;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text {
+                        text: Tr.spot-title + " #" + root.spot-order;
+                        font-size: Tr.fs-14;
+                        font-weight: 600;
+                        color: Mac.label;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 6px;
+                        background: close-ta.has-hover ? Mac.danger-soft : transparent;
+                        close-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.close-window(); }
+                        }
+                        IconCloseTitle {
+                            x: (parent.width - 12px) / 2;
+                            y: (parent.height - 12px) / 2;
+                            tint: close-ta.has-hover ? Mac.red : Mac.label-sec;
+                        }
+                    }
+                }
+
+                MacSegmented {
+                    height: 28px;
+                    a: Tr.nav-clicker;
+                    b: Tr.spot-key;
+                    current: root.input-kind;
+                    select(i) => { root.input-kind = i; }
+                }
+
+                MacGroup {
+                    VerticalLayout {
+                        if root.input-kind == 0 : HorizontalLayout {
+                            height: 44px;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            alignment: space-between;
+                            Text { text: Tr.clicker-mouse-button; font-size: 13px; color: Mac.label; vertical-alignment: center; }
+                            MacBtn {
+                                height: 28px;
+                                compact: true;
+                                y: (parent.height - self.height) / 2;
+                                text: root.button-idx == 0 ? Tr.btn-left
+                                    : root.button-idx == 1 ? Tr.btn-right
+                                    : root.button-idx == 2 ? Tr.btn-middle
+                                    : root.button-idx == 3 ? "X1" : "X2";
+                                clicked => { root.button-idx = Math.mod(root.button-idx + 1, 5); }
+                            }
+                        }
+
+                        if root.input-kind == 1 : HorizontalLayout {
+                            height: 44px;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            alignment: space-between;
+                            Text { text: Tr.spot-keybind; font-size: 13px; color: Mac.label; vertical-alignment: center; }
+                            MacBtn {
+                                height: 28px;
+                                compact: true;
+                                y: (parent.height - self.height) / 2;
+                                chip-active: root.key-listening;
+                                text: root.key-listening ? Tr.press-any-key : root.key-label;
+                                clicked => { root.capture-key(); }
+                            }
+                        }
+
+                        MacDivider {}
+
+                        HorizontalLayout {
+                            height: 44px;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            alignment: space-between;
+                            Text { text: Tr.spot-delay-ms; font-size: 13px; color: Mac.label; vertical-alignment: center; }
+                            MacInput {
+                                width: 84px;
+                                height: 28px;
+                                y: (parent.height - self.height) / 2;
+                                text <=> root.delay-text;
+                                placeholder: "0";
+                            }
+                        }
+
+                        MacDivider {}
+
+                        HorizontalLayout {
+                            height: 44px;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            alignment: space-between;
+                            Text { text: Tr.spot-order + " (1-" + root.spot-max-order + ")"; font-size: 13px; color: Mac.label; vertical-alignment: center; }
+                            MacInput {
+                                width: 64px;
+                                height: 28px;
+                                y: (parent.height - self.height) / 2;
+                                text <=> root.order-text;
+                                placeholder: "1";
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    MacBtn {
+                        horizontal-stretch: 1;
+                        height: 32px;
+                        text: Tr.common-cancel;
+                        clicked => { root.close-window(); }
+                    }
+                    MacBtn {
+                        horizontal-stretch: 1;
+                        height: 32px;
+                        primary: true;
+                        text: Tr.common-save;
+                        clicked => {
+                            root.apply-settings(root.input-kind, root.button-idx, root.spot-index, root.delay-text, root.order-text);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

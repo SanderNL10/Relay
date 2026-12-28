@@ -1,5 +1,6 @@
 # Rust build artifacts & binaries (distributed via GitHub Releases)
 target/
+app/target-arm64/
 *.exe
 *.dll
 *.lib
@@ -27,4 +28,5 @@ dist/
 release.ps1
 
 docs/trailer-project/
+graphify-out/
 

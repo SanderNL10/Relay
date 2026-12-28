@@ -30,6 +30,8 @@ fn apply_selected_language(
         storage::save_config(&c);
     }
     i18n::apply_to_main(u);
+    u.set_welcome_lang(meta.native_name.into());
+    u.set_welcome_lang_flag(i18n::flags::flag_image(meta.code));
     if let Some(hud) = s.hud.as_ref() {
         i18n::apply_to_hud(hud);
     }
@@ -48,6 +50,21 @@ fn apply_selected_language(
         s,
         i18n::tf("settings_toast_language", &[meta.native_name]),
     );
+    callbacks_plugins::refresh_nav_tabs(u, e);
+    if u.get_active_tab() == plugins::TAB_PLUGINS {
+        callbacks_plugins::refresh_plugins_ui(u, e);
+    }
+    let theme_cfg = {
+        let c = e.config.lock().unwrap();
+        if c.plugins.is_enabled(plugins::PLUGIN_THEMES) {
+            Some(c.theme.clone())
+        } else {
+            None
+        }
+    };
+    if let Some(tc) = theme_cfg {
+        callbacks_v3::refresh_themes_ui(u, &tc);
+    }
     sync_all(u, e, s, false);
 }
 
@@ -122,6 +139,13 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         let st = state.clone();
         ui.on_rebind_hotkey(move |slot| {
             if !(0..=4).contains(&slot) {
+                return;
+            }
+            if slot == 4
+                && !crate::engine::lock_or_recover(&e.config)
+                    .plugins
+                    .is_enabled(plugins::PLUGIN_SCREEN_TRIGGER)
+            {
                 return;
             }
             sfx::play(sfx::Sound::Tap);
@@ -383,6 +407,11 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 s.pick_armed = false;
                 None
             };
+            let was_capturing = s.capture_keys || s.rebind_step_key || s.rebinding_slot.is_some();
+            let had_armed = s.clear_confirm_until.is_some()
+                || s.delete_preset_confirm.is_some()
+                || s.update_confirm_until.is_some()
+                || s.pending_macro_load.is_some();
             s.capture_keys = false;
             s.rebind_step_key = false;
             s.rebinding_slot = None;
@@ -393,19 +422,57 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             e.suppress_hotkeys.store(false, Ordering::Relaxed);
             let ui = uw.upgrade();
             if let Some(u) = &ui {
+                let cur_tab = u.get_active_tab();
+                if let Some(idx) = slint::Model::iter(&u.get_nav_tabs()).position(|t| t.id == cur_tab) {
+                    u.set_active_nav_index(idx as i32);
+                }
                 u.set_clear_macro_armed(false);
                 u.set_win_menu_open(false);
                 u.set_lang_menu_open(false);
                 u.set_preset_menu_open(false);
                 u.set_color_macro_menu_open(false);
+                if cur_tab != plugins::TAB_PLUGINS {
+                    u.set_plugins_detail_open(false);
+                }
                 s.clear_window_cache(u);
+                i18n::flags::clear_cache();
             }
             drop(s);
             if let (Some(u), Some(cleanup)) = (ui.as_ref(), cleanup) {
                 cleanup.finish(u, &st);
             }
+            // Lazy-load tab-specific plugin UI models/thumbnails only when that tab is opened.
             if let Some(u) = ui.as_ref() {
-                sync_all(u, &e, &st.borrow(), false);
+                match u.get_active_tab() {
+                    plugins::TAB_PLUGINS => callbacks_plugins::refresh_plugins_ui(u, &e),
+                    plugins::TAB_THEMES => {
+                        let cfg = {
+                            let c = crate::engine::lock_or_recover(&e.config);
+                            c.plugins
+                                .is_enabled(plugins::PLUGIN_THEMES)
+                                .then(|| c.theme.clone())
+                        };
+                        if let Some(cfg) = cfg {
+                            callbacks_v3::ensure_theme_thumbs_loaded_async(u, false);
+                            callbacks_v3::refresh_themes_ui(u, &cfg);
+                        }
+                    }
+                    plugins::TAB_SCHEDULER => {
+                        let cfg = {
+                            let c = crate::engine::lock_or_recover(&e.config);
+                            c.plugins
+                                .is_enabled(plugins::PLUGIN_SCHEDULER)
+                                .then(|| c.scheduler.clone())
+                        };
+                        if let Some(cfg) = cfg {
+                            callbacks_v3::refresh_scheduler_ui(u, &cfg);
+                        }
+                    }
+                    _ => {}
+                }
+                if had_pick || was_capturing || had_armed {
+                    sync_all(u, &e, &st.borrow(), false);
+                }
             }
         });
     }
@@ -915,6 +982,12 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
         ui.on_open_github_repo(move || {
             sfx::play(sfx::Sound::Tap);
             win_app::open_url("https://github.com/SanderNL10/Relay");
+        });
+    }
+    {
+        ui.on_open_discord(move || {
+            sfx::play(sfx::Sound::Tap);
+            win_app::open_url("https://discord.gg/AxVB3JEEbJ");
         });
     }
     {

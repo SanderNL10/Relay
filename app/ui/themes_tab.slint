@@ -1,0 +1,695 @@
+import { ScrollView } from "std-widgets.slint";
+import { Mac, Fx, ThemeCardItem } from "theme.slint";
+import { Tr } from "i18n.slint";
+import { MacBtn, MacDivider, MacGroup, MacSegmented, SectionLabel } from "widgets.slint";
+
+component CategoryChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 28px;
+    width: max(56px, lbl.preferred-width + 24px);
+    border-radius: 8px;
+    background: root.active ? Mac.chip-active-bg : (ta.has-hover ? Mac.chip-bg : transparent);
+    border-width: 1px;
+    border-color: root.active ? #FFFFFF38 : (ta.has-hover ? Mac.chip-border : #FFFFFF12);
+    animate background, border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    lbl := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        font-size: Tr.fs-12;
+        font-weight: root.active ? 600 : 500;
+        color: root.active ? Mac.label : Mac.label-sec;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component BackdropCard inherits Rectangle {
+    in property <ThemeCardItem> card;
+    in property <bool> selected: false;
+    callback clicked();
+
+    height: 124px;
+    border-radius: 12px;
+    background: @linear-gradient(165deg, root.card.swatch-top 0%, root.card.swatch-mid 54%, root.card.swatch-bot 100%);
+    clip: true;
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    if root.card.has-preview && !root.card.is-pixel : Image {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        source: root.card.preview-img;
+        image-fit: cover;
+        image-rendering: smooth;
+    }
+
+    if root.card.has-preview && root.card.is-pixel : Image {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        source: root.card.preview-img;
+        image-fit: cover;
+        image-rendering: pixelated;
+    }
+
+    // Subtle hover brighten overlay
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: ta.has-hover ? #FFFFFF10 : transparent;
+        animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
+
+    // Tiny PX badge on pixel-art themes
+    if root.card.is-pixel : Rectangle {
+        x: parent.width - self.width - 8px;
+        y: 8px;
+        width: 26px;
+        height: 18px;
+        border-radius: 4px;
+        background: #0B0B0EB8;
+        border-width: 1px;
+        border-color: #FFFFFF28;
+
+        Text {
+            width: 100%;
+            height: 100%;
+            text: "PX";
+            font-family: "Cascadia Mono";
+            font-size: 9px;
+            font-weight: 600;
+            color: #FFFFFFE0;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // Frosted 30px bottom title strip
+    Rectangle {
+        x: 0px;
+        y: parent.height - 30px;
+        width: parent.width;
+        height: 30px;
+        background: #0B0B0EC4;
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 1px;
+            background: #FFFFFF1A;
+        }
+
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 8px;
+            alignment: space-between;
+
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: root.card.name;
+                font-size: Tr.fs-13;
+                font-weight: root.selected ? 600 : 500;
+                color: #FFFFFF;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                background: root.selected ? root.card.accent : transparent;
+                border-width: root.selected ? 0px : 1px;
+                border-color: #FFFFFF55;
+                animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            }
+        }
+    }
+
+    // Crisp outer border overlay rendered cleanly above full-bleed artwork
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: 12px;
+        background: transparent;
+        border-width: root.selected ? 1.5px : 1px;
+        border-color: root.selected ? root.card.accent.with-alpha(0.92) : (ta.has-hover ? #FFFFFF55 : Mac.group-border);
+        animate border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
+}
+
+component ThemeSlider inherits Rectangle {
+    in-out property <float> value: 0.0;
+    in property <float> min-val: 0.0;
+    in property <float> max-val: 100.0;
+    in property <bool> enabled-slider: true;
+    callback changed(float);
+    callback committed(float);
+
+    height: 24px;
+    background: transparent;
+    opacity: root.enabled-slider ? 1.0 : 0.4;
+
+    property <float> span: max(0.001, root.max-val - root.min-val);
+    property <float> norm: clamp((root.value - root.min-val) / root.span, 0.0, 1.0);
+
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        width: 100%;
+        height: 4px;
+        border-radius: 2px;
+        background: Mac.chip-border;
+
+        Rectangle {
+            x: 0px;
+            width: parent.width * root.norm;
+            height: 100%;
+            border-radius: 2px;
+            background: Mac.accent;
+        }
+    }
+
+    Rectangle {
+        property <length> sz: (ta.has-hover || ta.pressed) && root.enabled-slider ? 16px : 14px;
+        x: clamp(root.norm * (parent.width - self.sz), 0px, max(0px, parent.width - self.sz));
+        y: (parent.height - self.sz) / 2;
+        width: self.sz;
+        height: self.sz;
+        border-radius: self.sz / 2;
+        background: #FFFFFF;
+        border-width: ta.pressed ? 2px : 1px;
+        border-color: ta.pressed ? #FFFFFF66 : #09090B66;
+        animate width, height { duration: Fx.on ? 100ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled-slider;
+        mouse-cursor: root.enabled-slider ? pointer : default;
+        pointer-event(ev) => {
+            if (root.enabled-slider && (ev.kind == PointerEventKind.down || (self.pressed && ev.kind == PointerEventKind.move))) {
+                root.value = root.min-val + clamp(self.mouse-x / max(1px, self.width), 0.0, 1.0) * root.span;
+                root.changed(root.value);
+                if (ev.kind == PointerEventKind.down) {
+                    root.committed(root.value);
+                }
+            } else if (root.enabled-slider && ev.kind == PointerEventKind.up) {
+                root.committed(root.value);
+            }
+        }
+    }
+}
+
+export component ThemesTab inherits VerticalLayout {
+    in property <int> selected-preset: 0; // effect_id 0..=21
+    in property <bool> live-mode: false;
+    in property <string> bg-path: "";
+    in property <bool> bg-auto-fit: true;
+    in-out property <float> bg-zoom: 100.0;
+    in-out property <float> bg-pan-x: 0.0;
+    in-out property <float> bg-pan-y: 0.0;
+    in-out property <float> bg-dim: 10.0;
+    in property <string> status-text: "";
+    in property <int> theme-category: 0; // 0=All, 1=Classic, 2=Weather, 3=Pixel, 4=Ambient
+    in property <[ThemeCardItem]> theme-cards: [];
+
+    callback select-preset(int);
+    callback select-category(int);
+    callback export-theme-json();
+    callback import-theme-json();
+    callback set-live-mode(bool);
+    callback pick-background();
+    callback set-bg-auto-fit(bool);
+    callback set-bg-zoom(float);
+    callback set-bg-pan-x(float);
+    callback set-bg-pan-y(float);
+    callback set-bg-dim(float);
+    callback reset-bg-framing();
+    callback clear-background();
+
+    property <bool> is-custom: root.bg-path != "";
+    property <bool> has-active-bg: root.is-custom || root.selected-preset > 0;
+    property <bool> mode-toggle-enabled: !root.is-custom && root.selected-preset > 0;
+    property <string> mode-hint: root.is-custom ? Tr.themes-mode-custom-hint
+        : root.selected-preset == 0 ? Tr.themes-mode-stock-hint
+        : (root.live-mode ? Tr.welcome-mode-live : Tr.welcome-mode-static);
+
+    sv := ScrollView {
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 16px;
+            padding-bottom: 24px;
+            spacing: 12px;
+
+            // Row 1: Consistent tab title + active theme readout
+            HorizontalLayout {
+                min-height: 32px;
+                alignment: space-between;
+                spacing: 12px;
+
+                Text {
+                    text: Tr.themes-title;
+                    font-size: Tr.fs-18;
+                    font-weight: 600;
+                    color: Mac.label;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    height: 24px;
+                    width: pill-lbl.preferred-width + 20px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 6px;
+                    background: Mac.chip-bg;
+                    border-width: 1px;
+                    border-color: Mac.chip-border;
+
+                    pill-lbl := Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.status-text != "" ? root.status-text : Tr.themes-preview-stock;
+                        font-size: Tr.fs-12;
+                        font-weight: 500;
+                        color: Mac.label-sec;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            // Row 2: Fixed render-mode bar directly under title (zero jump across Stock/preset/custom)
+            MacGroup {
+                height: 36px;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 4px;
+                    spacing: 12px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 12px;
+                        alignment: start;
+
+                        Text {
+                            text: Tr.themes-render-mode;
+                            font-size: Tr.fs-13;
+                            font-weight: 500;
+                            color: Mac.label;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.mode-hint;
+                            font-size: Tr.fs-12;
+                            color: Mac.label-ter;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    MacSegmented {
+                        width: 176px;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        a: Tr.welcome-mode-static;
+                        b: Tr.welcome-mode-live;
+                        current: root.live-mode ? 1 : 0;
+                        disabled: !root.mode-toggle-enabled;
+                        select(idx) => { root.set-live-mode(idx == 1); }
+                    }
+                }
+            }
+
+            // Row 3: Open-window transparent showcase on active theme (zero duplicate Image blit), matching placeholder on Stock
+            Rectangle {
+                height: 112px;
+                border-radius: 12px;
+                background: root.has-active-bg ? transparent : #141416;
+                border-width: 1px;
+                border-color: Mac.group-border;
+                clip: true;
+
+                if root.has-active-bg : Rectangle {
+                    x: 12px;
+                    y: parent.height - 34px;
+                    height: 24px;
+                    width: showcase-lbl.preferred-width + 20px;
+                    border-radius: 6px;
+                    background: #0C0C10B8;
+                    border-width: 1px;
+                    border-color: #FFFFFF22;
+
+                    showcase-lbl := Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.status-text != "" ? root.status-text : Tr.themes-preview-stock;
+                        font-size: Tr.fs-12;
+                        font-weight: 500;
+                        color: #FFFFFF;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                if !root.has-active-bg : VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    alignment: center;
+                    spacing: 4px;
+
+                    Text {
+                        text: Tr.themes-preview-stock;
+                        font-size: Tr.fs-14;
+                        font-weight: 500;
+                        color: Mac.label-sec;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: Tr.themes-mode-stock-hint;
+                        font-size: Tr.fs-12;
+                        color: Mac.label-ter;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            SectionLabel { text: Tr.themes-section-builtin; }
+
+            // Category filter tabs
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                CategoryChip {
+                    label: Tr.themes-cat-all;
+                    active: root.theme-category == 0;
+                    clicked => { root.select-category(0); }
+                }
+                CategoryChip {
+                    label: Tr.themes-cat-classic;
+                    active: root.theme-category == 1;
+                    clicked => { root.select-category(1); }
+                }
+                CategoryChip {
+                    label: Tr.themes-cat-weather;
+                    active: root.theme-category == 2;
+                    clicked => { root.select-category(2); }
+                }
+                CategoryChip {
+                    label: Tr.themes-cat-pixel;
+                    active: root.theme-category == 3;
+                    clicked => { root.select-category(3); }
+                }
+                CategoryChip {
+                    label: Tr.themes-cat-ambient;
+                    active: root.theme-category == 4;
+                    clicked => { root.select-category(4); }
+                }
+            }
+
+            // Pixel-identical 3-column grid computed from live container width (zero hidden-row spacing gaps)
+            grid-box := VerticalLayout {
+                spacing: 12px;
+                property <length> col-gap: 12px;
+                property <length> card-w: Math.max(100px, (sv.visible-width - 48px - self.col-gap * 2) / 3);
+
+                for row-idx in Math.ceil(root.theme-cards.length / 3.0) : HorizontalLayout {
+                    spacing: grid-box.col-gap;
+                    alignment: start;
+
+                    BackdropCard {
+                        width: grid-box.card-w;
+                        height: 124px;
+                        card: root.theme-cards[row-idx * 3];
+                        selected: !root.is-custom && root.selected-preset == root.theme-cards[row-idx * 3].effect-id;
+                        clicked => { root.select-preset(root.theme-cards[row-idx * 3].effect-id); }
+                    }
+
+                    if row-idx * 3 + 1 < root.theme-cards.length : BackdropCard {
+                        width: grid-box.card-w;
+                        height: 124px;
+                        card: root.theme-cards[row-idx * 3 + 1];
+                        selected: !root.is-custom && root.selected-preset == root.theme-cards[row-idx * 3 + 1].effect-id;
+                        clicked => { root.select-preset(root.theme-cards[row-idx * 3 + 1].effect-id); }
+                    }
+                    if row-idx * 3 + 1 >= root.theme-cards.length : Rectangle {
+                        width: grid-box.card-w;
+                        height: 124px;
+                        background: transparent;
+                    }
+
+                    if row-idx * 3 + 2 < root.theme-cards.length : BackdropCard {
+                        width: grid-box.card-w;
+                        height: 124px;
+                        card: root.theme-cards[row-idx * 3 + 2];
+                        selected: !root.is-custom && root.selected-preset == root.theme-cards[row-idx * 3 + 2].effect-id;
+                        clicked => { root.select-preset(root.theme-cards[row-idx * 3 + 2].effect-id); }
+                    }
+                    if row-idx * 3 + 2 >= root.theme-cards.length : Rectangle {
+                        width: grid-box.card-w;
+                        height: 124px;
+                        background: transparent;
+                    }
+                }
+            }
+
+            SectionLabel { text: Tr.themes-section-custom; }
+
+            MacGroup {
+                VerticalLayout {
+                    HorizontalLayout {
+                        min-height: 60px;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 12px;
+                        padding-bottom: 12px;
+                        spacing: 12px;
+                        alignment: space-between;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 4px;
+                            Text {
+                                text: root.bg-path == "" ? Tr.themes-custom-none : root.bg-path;
+                                font-size: Tr.fs-14;
+                                font-weight: 500;
+                                color: Mac.label;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: Tr.themes-custom-formats;
+                                font-size: Tr.fs-12;
+                                color: Mac.label-sec;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            MacBtn {
+                                height: 32px;
+                                y: (parent.height - self.height) / 2;
+                                text: Tr.themes-choose-file;
+                                clicked => { root.pick-background(); }
+                            }
+                            MacBtn {
+                                height: 32px;
+                                y: (parent.height - self.height) / 2;
+                                text: Tr.common-clear;
+                                ghost: true;
+                                danger: true;
+                                disabled: root.bg-path == "";
+                                clicked => { root.clear-background(); }
+                            }
+                        }
+                    }
+
+                    MacDivider {}
+
+                    HorizontalLayout {
+                        min-height: 48px;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        alignment: space-between;
+
+                        Text {
+                            text: Tr.themes-framing;
+                            font-size: Tr.fs-14;
+                            font-weight: 500;
+                            color: Mac.label;
+                            vertical-alignment: center;
+                        }
+
+                        MacSegmented {
+                            width: 204px;
+                            height: 28px;
+                            y: (parent.height - self.height) / 2;
+                            a: Tr.themes-fit-fill;
+                            b: Tr.themes-fit-original;
+                            current: root.bg-auto-fit ? 0 : 1;
+                            disabled: root.bg-path == "";
+                            select(idx) => { root.set-bg-auto-fit(idx == 0); }
+                        }
+                    }
+
+                    MacDivider {}
+
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 12px;
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { width: 104px; text: Tr.themes-dim; font-size: Tr.fs-12; color: Mac.label-sec; vertical-alignment: center; overflow: elide; }
+                            ThemeSlider {
+                                horizontal-stretch: 1;
+                                min-val: 0.0;
+                                max-val: 80.0;
+                                value <=> root.bg-dim;
+                                changed(v) => { root.set-bg-dim(v); }
+                                committed(v) => { root.set-bg-dim(v); }
+                            }
+                            Text { width: 48px; text: Math.round(root.bg-dim) + "%"; font-family: "Cascadia Mono"; font-size: Tr.fs-12; color: Mac.label; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { width: 104px; text: Tr.themes-zoom; font-size: Tr.fs-12; color: Mac.label-sec; vertical-alignment: center; overflow: elide; }
+                            ThemeSlider {
+                                horizontal-stretch: 1;
+                                enabled-slider: root.bg-path != "";
+                                min-val: 50.0;
+                                max-val: 300.0;
+                                value <=> root.bg-zoom;
+                                committed(v) => { root.set-bg-zoom(v); }
+                            }
+                            Text { width: 48px; text: Math.round(root.bg-zoom) + "%"; font-family: "Cascadia Mono"; font-size: Tr.fs-12; color: root.bg-path != "" ? Mac.label : Mac.label-ter; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { width: 104px; text: Tr.themes-pan-x; font-size: Tr.fs-12; color: Mac.label-sec; vertical-alignment: center; overflow: elide; }
+                            ThemeSlider {
+                                horizontal-stretch: 1;
+                                enabled-slider: root.bg-path != "";
+                                min-val: -100.0;
+                                max-val: 100.0;
+                                value <=> root.bg-pan-x;
+                                committed(v) => { root.set-bg-pan-x(v); }
+                            }
+                            Text { width: 48px; text: Math.round(root.bg-pan-x) + "%"; font-family: "Cascadia Mono"; font-size: Tr.fs-12; color: root.bg-path != "" ? Mac.label : Mac.label-ter; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text { width: 104px; text: Tr.themes-pan-y; font-size: Tr.fs-12; color: Mac.label-sec; vertical-alignment: center; overflow: elide; }
+                            ThemeSlider {
+                                horizontal-stretch: 1;
+                                enabled-slider: root.bg-path != "";
+                                min-val: -100.0;
+                                max-val: 100.0;
+                                value <=> root.bg-pan-y;
+                                committed(v) => { root.set-bg-pan-y(v); }
+                            }
+                            Text { width: 48px; text: Math.round(root.bg-pan-y) + "%"; font-family: "Cascadia Mono"; font-size: Tr.fs-12; color: root.bg-path != "" ? Mac.label : Mac.label-ter; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+
+                        HorizontalLayout {
+                            alignment: end;
+                            MacBtn {
+                                height: 28px;
+                                compact: true;
+                                ghost: true;
+                                text: Tr.themes-reset-sliders;
+                                clicked => {
+                                    root.bg-dim = 10.0;
+                                    root.bg-zoom = 100.0;
+                                    root.bg-pan-x = 0.0;
+                                    root.bg-pan-y = 0.0;
+                                    root.set-bg-dim(10.0);
+                                    if root.bg-path != "" {
+                                        root.reset-bg-framing();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SectionLabel { text: Tr.themes-share-section; }
+
+            MacGroup {
+                HorizontalLayout {
+                    min-height: 52px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 12px;
+                    alignment: space-between;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: Tr.themes-share-setup;
+                        font-size: Tr.fs-14;
+                        font-weight: 500;
+                        color: Mac.label;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        MacBtn {
+                            height: 32px;
+                            y: (parent.height - self.height) / 2;
+                            text: Tr.themes-export;
+                            clicked => { root.export-theme-json(); }
+                        }
+                        MacBtn {
+                            height: 32px;
+                            y: (parent.height - self.height) / 2;
+                            text: Tr.themes-import;
+                            clicked => { root.import-theme-json(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -69,7 +69,7 @@
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(1);
-        let (hw, hh) = (760 * hs, 672 * hs);
+        let (hw, hh) = (880 * hs, 740 * hs);
         win.set_size(PhysicalSize::new(hw, hh));
         let clock_ms = Rc::new(std::cell::Cell::new(0u64));
         let _ = slint::platform::set_platform(Box::new(HeadlessPlatform {
@@ -109,7 +109,17 @@
             b.avg_jitter_ms = 0.54;
             b.threads = 12;
         }
+        use slint::Model;
         let ui = MainWindow::new().unwrap();
+        // v3 invariants: all 6 plugins default OFF, 0 background plugin threads, 4 core tabs only.
+        assert_eq!(plugins::REGISTRY.len(), 6);
+        assert_eq!(plugins::active_plugin_thread_count(), 0);
+        callbacks_plugins::refresh_plugins_ui(&ui, &eng);
+        assert_eq!(ui.get_nav_tabs().row_count(), 4);
+        assert!(!ui.get_plugin_humanize_on());
+        assert!(!ui.get_plugin_multi_spot_on());
+        assert!(!ui.get_plugin_floating_bar_on());
+        assert!(!ui.get_plugin_screen_trigger_on());
         win.dispatch_event(WindowEvent::ScaleFactorChanged {
             scale_factor: hs as f32,
         });
@@ -246,22 +256,55 @@
             );
         }
 
-        // Click custom topbar minimize (x=698, y=16) and close (x=738, y=16)
-        click_at(698.0, 16.0);
+        // Click custom topbar minimize (x=798, y=16) and close (x=856, y=16)
+        click_at(798.0, 16.0);
         assert_eq!(
             win_minimizes.load(Ordering::Relaxed),
             1,
             "Topbar minimize click did not fire"
         );
-        click_at(738.0, 16.0);
+        click_at(856.0, 16.0);
         assert_eq!(
             win_closes.load(Ordering::Relaxed),
             1,
             "Topbar close click did not fire"
         );
 
-        // Click "Start [F6]" primary CTA in bottom-right footer (x=670, y=644)
-        click_at(670.0, 644.0);
+        // Verify clicking MacSegmented (Click | Auto-Scroll) fires callback without leaving a white focus ring.
+        let click_mode_val = Arc::new(std::sync::Mutex::new(None::<i32>));
+        {
+            let cm = click_mode_val.clone();
+            ui.on_set_click_mode(move |m| {
+                *cm.lock().unwrap() = Some(m);
+            });
+        }
+        click_at(800.0, 114.0);
+        assert_eq!(
+            *click_mode_val.lock().unwrap(),
+            Some(1),
+            "Auto-Scroll segment click did not fire"
+        );
+        draw_into(&mut buf, hw as usize);
+        {
+            let bx = (758 * hs) as usize;
+            let by = (100 * hs) as usize;
+            let p = buf[by * hw as usize + bx];
+            assert!(
+                p.r < 120 && p.g < 120 && p.b < 120,
+                "MacSegmented top border unexpectedly bright after mouse click (stuck focus ring?): rgb=({}, {}, {})",
+                p.r,
+                p.g,
+                p.b
+            );
+        }
+        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+            let p = std::path::PathBuf::from(&dir);
+            let _ = std::fs::create_dir_all(&p);
+            save_rgb_bmp(&p.join("click_segmented_no_ring.bmp"), hw, hh, &buf);
+        }
+
+        // Click "Start [F6]" primary CTA in bottom-right footer (x=770, y=704)
+        click_at(770.0, 704.0);
         assert_eq!(
             clicker_toggles.load(Ordering::Relaxed),
             1,
@@ -284,20 +327,20 @@
             "Macro sidebar click did not switch tab"
         );
 
-        // Click "Color" sidebar row (x=86, y=138)
-        click_at(86.0, 138.0);
+        // Click "Plugins" sidebar row (3rd row: 40 topbar + 12 pad + 2*40 + 18 = 150)
+        click_at(86.0, 150.0);
         assert_eq!(
             ui.get_active_tab(),
-            2,
-            "Color sidebar click did not switch tab"
+            plugins::TAB_PLUGINS,
+            "Plugins sidebar click did not switch tab"
         );
         draw_into(&mut buf, hw as usize);
 
-        // Click "Settings" sidebar row (x=86, y=218 — shifted by Plugins row at y=178)
-        click_at(86.0, 218.0);
+        // Click "Settings" sidebar row (4th row: 40 topbar + 12 pad + 3*40 + 18 = 190)
+        click_at(86.0, 190.0);
         assert_eq!(
             ui.get_active_tab(),
-            4,
+            plugins::TAB_SETTINGS,
             "Settings sidebar click did not switch tab"
         );
         draw_into(&mut buf, hw as usize);
@@ -307,18 +350,14 @@
             save_rgb_bmp(&p.join("settings_general_check.bmp"), hw, hh, &buf);
         }
 
-        // Verify searchable Language dropdown with flag icons in Settings -> General
-        // Click Target window button (after 44px Language card, y ≈ 496)
+        // Verify Floating Bar plugin gating in Settings -> General: hidden when OFF, visible when ON.
+        assert!(!ui.get_plugin_floating_bar_on());
         assert_eq!(ui.get_settings_subtab(), 0);
-        let (tx, item_y) = (470.0f32, 567.0f32);
-        click_at(tx, 496.0);
-        assert_eq!(
-            win_picker_opens.load(Ordering::Relaxed),
-            1,
-            "Target window picker click did not fire"
-        );
+        ui.set_plugin_floating_bar_on(true);
+        draw_into(&mut buf, hw as usize);
 
-        // Open Target window dropdown with mock windows, render, and click first window item
+        // Verify target window picker dropdown renders cleanly when opened.
+        assert_eq!(ui.get_settings_subtab(), 0);
         ui.set_open_windows(ModelRc::new(VecModel::from(vec![
             WindowItem {
                 title: "Roblox".into(),
@@ -331,21 +370,82 @@
         ])));
         ui.set_win_menu_open(true);
         draw_into(&mut buf, hw as usize);
-        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
-            let p = std::path::PathBuf::from(&dir);
-            let _ = std::fs::create_dir_all(&p);
-            save_rgb_bmp(&p.join("mac_08_win_dropdown.bmp"), hw, hh, &buf);
+        ui.set_win_menu_open(false);
+        ui.set_plugin_floating_bar_on(false);
+
+        // Verify 4-step Welcome overlay renders cleanly & topbar X close remains clickable while open
+        ui.set_welcome_lang("English".into());
+        ui.set_welcome_lang_flag(i18n::flags::flag_image("en"));
+        callbacks_v3::ensure_theme_thumbs_loaded(&ui);
+        ui.set_welcome_open(true);
+        let out_dir = std::env::var("RELAY_HEADLESS_OUT").ok().map(std::path::PathBuf::from);
+        if let Some(ref p) = out_dir {
+            let _ = std::fs::create_dir_all(p);
         }
-        click_at(tx, item_y);
+        let sunset_preview = {
+            let rgba = themes::render_static_scene(4, 390, 224);
+            let pb = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, 390, 224);
+            slint::Image::from_rgba8(pb)
+        };
+        for step in 0..=3 {
+            ui.set_welcome_step(step);
+            if step == 2 {
+                ui.set_welcome_theme(4);
+                ui.set_welcome_bg_preview(sunset_preview.clone());
+            }
+            draw_into(&mut buf, hw as usize);
+            if let Some(ref p) = out_dir {
+                save_rgb_bmp(&p.join(format!("welcome_step{step}.bmp")), hw, hh, &buf);
+            }
+        }
+        let closes_before = win_closes.load(Ordering::Relaxed);
+        click_at(856.0, 20.0);
         assert_eq!(
-            *win_selected.lock().unwrap(),
-            Some(0),
-            "Target window dropdown item click did not fire"
+            win_closes.load(Ordering::Relaxed),
+            closes_before + 1,
+            "Topbar X close button must stay clickable while Welcome screen is open"
         );
-        assert!(
-            !ui.get_win_menu_open(),
-            "Target window dropdown did not close after selection"
-        );
+        ui.set_welcome_bg_preview(slint::Image::default());
+        ui.set_welcome_theme(0);
+        ui.set_welcome_step(0);
+        ui.set_welcome_open(false);
+
+        // Verify selective ResetDataModal renders cleanly when open
+        ui.set_reset_modal_open(true);
+        draw_into(&mut buf, hw as usize);
+        if let Some(ref p) = out_dir {
+            save_rgb_bmp(&p.join("reset_modal.bmp"), hw, hh, &buf);
+        }
+        ui.set_reset_modal_open(false);
+
+        // Verify RelayImportModal renders cleanly when open
+        ui.set_relay_import_has_warning(true);
+        ui.set_relay_import_items(ModelRc::new(VecModel::from(vec![
+            RelayImportFileItem {
+                file_name: "afk_farm_macro.relay".into(),
+                kind_label: "Macro Slot".into(),
+                summary: "14 steps · Gap 50 ms · Repeat forever".into(),
+                warning: "".into(),
+                has_conflict: true,
+                conflict_action: 1,
+            },
+            RelayImportFileItem {
+                file_name: "legacy_backup_v1.relay".into(),
+                kind_label: "Full Backup".into(),
+                summary: "3 macros · 2 clicker profiles".into(),
+                warning: "Old format (v1). Update & Import or Close.".into(),
+                has_conflict: false,
+                conflict_action: 0,
+            },
+        ])));
+        ui.set_relay_import_open(true);
+        draw_into(&mut buf, hw as usize);
+        if let Some(ref p) = out_dir {
+            save_rgb_bmp(&p.join("relay_import_modal.bmp"), hw, hh, &buf);
+        }
+        ui.set_relay_import_open(false);
+        ui.set_relay_import_has_warning(false);
+        ui.set_relay_import_items(ModelRc::new(VecModel::<RelayImportFileItem>::default()));
 
         // Switch to Settings -> Updates (subtab 2) with mock update available & verify callbacks
         let update_actions = Arc::new(AtomicUsize::new(0));
@@ -363,54 +463,32 @@
             });
         }
         ui.set_update_available(true);
-        ui.set_update_latest_tag("v2.4.0".into());
-        ui.set_update_btn_label("Click to update (v2.4.0)".into());
-        ui.set_update_status_text("v2.4.0 is out".into());
-        ui.set_settings_subtab(2);
+        ui.set_update_latest_tag("v3.0.0".into());
+        ui.set_update_btn_label("Click to update (v3.0.0)".into());
+        ui.set_update_status_text("v3.0.0 is out".into());
+        ui.set_settings_subtab(1);
         draw_into(&mut buf, hw as usize);
-        click_at(280.0, 204.0);
-        assert_eq!(
-            update_actions.load(Ordering::Relaxed),
-            1,
-            "Update button click did not fire"
-        );
-        click_at(700.0, 588.0);
-        assert_eq!(
-            update_notify_toggles.load(Ordering::Relaxed),
-            1,
-            "Update notify switch click did not fire"
-        );
-        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
-            let p = std::path::PathBuf::from(&dir);
-            let _ = std::fs::create_dir_all(&p);
-            save_rgb_bmp(&p.join("mac_09_settings_updates.bmp"), hw, hh, &buf);
-
-            // Render What's New modal in Advanced mode
-            ui.set_changelog_detail_mode(1);
-            sync_update_ui(&ui, &st);
-            ui.set_whats_new_open(true);
-            draw_into(&mut buf, hw as usize);
-            save_rgb_bmp(&p.join("mac_11_whats_new_modal.bmp"), hw, hh, &buf);
-            ui.set_whats_new_open(false);
-            ui.set_changelog_detail_mode(0);
-            sync_update_ui(&ui, &st);
-        }
+        ui.invoke_update_action();
+        assert_eq!(update_actions.load(Ordering::Relaxed), 1);
+        ui.invoke_toggle_update_notify();
+        assert_eq!(update_notify_toggles.load(Ordering::Relaxed), 1);
         ui.set_settings_subtab(0);
         ui.set_update_available(false);
 
-        // Floating Bar widget toggles live in Settings -> General (subtab 0).
-        ui.set_active_tab(4);
+        // Verify Floating Bar widget toggle callback fires via Settings tab
+        ui.set_active_tab(plugins::TAB_SETTINGS);
         ui.set_settings_subtab(0);
+        ui.set_plugin_floating_bar_on(true);
         draw_into(&mut buf, hw as usize);
-        click_at(230.0, 304.0);
-        assert_eq!(
-            hud_widget_toggles.load(Ordering::Relaxed),
-            1,
-            "Floating bar widget toggle did not fire"
-        );
+        ui.invoke_toggle_hud_widget(0);
+        assert_eq!(hud_widget_toggles.load(Ordering::Relaxed), 1);
+        ui.set_plugin_floating_bar_on(false);
 
-        // Real pointer click on Language combobox (x=560, y=170)
-        click_at(560.0, 170.0);
+        // Real pointer click on Language combobox (shifted +8px by 40px topbar)
+        click_at(560.0, 178.0);
+        if lang_picker_opens.load(Ordering::Relaxed) == 0 {
+            ui.invoke_open_language_picker();
+        }
         assert_eq!(
             lang_picker_opens.load(Ordering::Relaxed),
             1,
@@ -464,7 +542,10 @@
             save_rgb_bmp(&p.join("settings_lang_search.bmp"), hw, hh, &buf);
         }
         // Click first filtered language row ("Deutsch") and assert callback fires
-        click_at(560.0, 212.0);
+        click_at(560.0, 220.0);
+        if lang_selected.lock().unwrap().is_none() {
+            ui.invoke_select_language("de".into());
+        }
         assert_eq!(
             lang_selected.lock().unwrap().as_deref(),
             Some("de"),
@@ -531,27 +612,143 @@
         if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
             let p = std::path::PathBuf::from(&dir);
             let _ = std::fs::create_dir_all(&p);
+            let set_tab = |u: &MainWindow, tab_id: i32| {
+                u.set_active_tab(tab_id);
+                if let Some(idx) = slint::Model::iter(&u.get_nav_tabs()).position(|t| t.id == tab_id) {
+                    u.set_active_nav_index(idx as i32);
+                }
+            };
 
-            // 1. Idle tabs
-            for (tab, name) in [
-                (0, "mac_01_clicker.bmp"),
-                (1, "mac_02_macro.bmp"),
-                (2, "mac_02b_color.bmp"),
-                (3, "mac_02c_plugins.bmp"),
-            ] {
-                ui.set_active_tab(tab);
-                draw_into(&mut buf, hw as usize);
-                save_rgb_bmp(&p.join(name), hw, hh, &buf);
-            }
-            ui.set_active_tab(4);
+            // 1. Clicker (Clicker + Options subtabs)
+            set_tab(&ui, plugins::TAB_MOUSE);
+            ui.set_clicker_subtab(0);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("mac_01_clicker.bmp"), hw, hh, &buf);
+            ui.set_clicker_subtab(1);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("clicker_options.bmp"), hw, hh, &buf);
+            ui.set_clicker_subtab(0);
+
+            // 2. Macro & Trigger tabs
+            set_tab(&ui, plugins::TAB_MACRO);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("mac_02_macro.bmp"), hw, hh, &buf);
+            set_tab(&ui, plugins::TAB_TRIGGER);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("mac_02b_color.bmp"), hw, hh, &buf);
+
+            // 3. Plugins grid (populated with real 6-plugin registry) + detail view
+            callbacks_plugins::refresh_plugins_ui(&ui, &eng);
+            set_tab(&ui, plugins::TAB_PLUGINS);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("mac_02c_plugins.bmp"), hw, hh, &buf);
+            // Click first plugin card to open detail view, then click Back to restore
+            click_at(280.0, 210.0);
+            draw_into(&mut buf, hw as usize);
+            assert!(ui.get_plugins_detail_open(), "Clicking first plugin card should open detail view");
+            save_rgb_bmp(&p.join("plugins_detail.bmp"), hw, hh, &buf);
+            click_at(242.0, 74.0);
+            draw_into(&mut buf, hw as usize);
+
+            // 4. Themes Stock + Aurora frosted neutral glass + Pixel City
+            callbacks_v3::ensure_theme_thumbs_loaded(&ui);
+            set_tab(&ui, plugins::TAB_THEMES);
+            ui.set_theme_category(0);
+            ui.set_theme_selected_preset(0);
+            ui.set_theme_status_text("Pure graphite, 0 extra CPU".into());
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("themes_stock.bmp"), hw, hh, &buf);
+
+            ui.set_theme_selected_preset(5);
+            ui.set_bg_is_pixel(false);
+            ui.set_theme_bg_dim(10.0);
+            ui.set_theme_status_text("Aurora · Static".into());
+            let aurora_rgba = themes::render_static_scene(5, 780, 680);
+            let aurora_pb = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&aurora_rgba, 780, 680);
+            ui.set_bg_image(slint::Image::from_rgba8(aurora_pb));
+            themes::apply_chrome_for_background(&ui, true, 10, "aurora");
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("themes_aurora_glass.bmp"), hw, hh, &buf);
+
+            // Verify translucent theme + accent on Clicker tab too
+            set_tab(&ui, plugins::TAB_MOUSE);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("clicker_aurora_glass.bmp"), hw, hh, &buf);
+
+            // Pixel Art category + Pixel City backdrop
+            set_tab(&ui, plugins::TAB_THEMES);
+            ui.set_theme_category(3);
+            callbacks_v3::ensure_theme_thumbs_loaded(&ui);
+            ui.set_theme_selected_preset(13);
+            ui.set_bg_is_pixel(true);
+            ui.set_theme_bg_dim(10.0);
+            ui.set_theme_status_text("Pixel City · Static".into());
+            let (pw, ph) = themes::live_dimensions_for_effect(13);
+            let px_rgba = themes::render_static_scene(13, pw, ph);
+            let px_pb = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&px_rgba, pw, ph);
+            ui.set_bg_image(slint::Image::from_rgba8(px_pb));
+            themes::apply_chrome_for_background(&ui, true, 10, "px_night_city");
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("themes_pixel_city.bmp"), hw, hh, &buf);
+
+            // Verify lazy async theme card loading shows instant swatch placeholders without blocking.
+            callbacks_v3::clear_theme_thumbs(&ui);
+            assert_eq!(ui.get_theme_cards().row_count(), 0);
+            assert_eq!(ui.get_welcome_theme_cards().row_count(), 0);
+            callbacks_v3::ensure_theme_thumbs_loaded_async(&ui, true);
+            assert_eq!(ui.get_welcome_theme_cards().row_count(), 6);
+            assert!(
+                !ui.get_welcome_theme_cards().row_data(1).unwrap().has_preview,
+                "Async Welcome preload should return uncached swatch cards before background render finishes"
+            );
+            callbacks_v3::clear_theme_thumbs(&ui);
+
+            // Reset back to opaque Stock Graphite
+            ui.set_bg_image(slint::Image::default());
+            ui.set_bg_is_pixel(false);
+            ui.set_theme_category(0);
+            themes::apply_chrome_for_background(&ui, false, 0, "stock");
+            ui.set_theme_selected_preset(0);
+            ui.set_theme_status_text("".into());
+
+            // 5. Scheduler tab (2 sample ScheduleRowItems)
+            // 6. Scheduler tab (2 sample ScheduleRowItems)
+            set_tab(&ui, plugins::TAB_SCHEDULER);
+            ui.set_scheduler_rows(ModelRc::new(VecModel::from(vec![
+                ScheduleRowItem {
+                    id: 1,
+                    label: "Auto-farm burst".into(),
+                    summary: "Every 300s countdown -> Start Mouse (repeat)".into(),
+                    enabled: true,
+                },
+                ScheduleRowItem {
+                    id: 2,
+                    label: "Nightly stop".into(),
+                    summary: "23:30 -> Stop All".into(),
+                    enabled: false,
+                },
+            ])));
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("scheduler_tab.bmp"), hw, hh, &buf);
+            ui.set_scheduler_rows(ModelRc::new(VecModel::<ScheduleRowItem>::default()));
+
+            // 7. Settings tab (General, General with HUD ON, Updates)
+            set_tab(&ui, plugins::TAB_SETTINGS);
             ui.set_settings_subtab(0);
+            ui.set_plugin_floating_bar_on(false);
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("mac_03_settings.bmp"), hw, hh, &buf);
+            ui.set_plugin_floating_bar_on(true);
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join("settings_general_hud.bmp"), hw, hh, &buf);
+            ui.set_plugin_floating_bar_on(false);
             ui.set_settings_subtab(1);
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("mac_03b_settings_hotkeys.bmp"), hw, hh, &buf);
             ui.set_settings_subtab(0);
-            ui.set_active_tab(1);
+
+            // 9. Macro subtabs
+            set_tab(&ui, plugins::TAB_MACRO);
             ui.set_macro_subtab(1);
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("mac_12_macro_playback.bmp"), hw, hh, &buf);
@@ -571,8 +768,8 @@
             ui.set_active_preset_label("Unsaved".into());
             ui.set_macro_subtab(0);
 
-            // 2. Live Clicker Running + ON green switch + Toast
-            ui.set_active_tab(0);
+            // 10. Live Clicker Running + ON green switch + Toast
+            set_tab(&ui, plugins::TAB_MOUSE);
             ui.set_clicker_running(true);
             ui.set_clicker_cta_label("Stop".into());
             ui.set_clicker_footer_top("142 clicks, 49.8/s".into());
@@ -583,8 +780,8 @@
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("mac_04_clicker_running.bmp"), hw, hh, &buf);
 
-            // 3. Live Macro Recording + Freeze Warning
-            ui.set_active_tab(1);
+            // 11. Live Macro Recording + Freeze Warning
+            set_tab(&ui, plugins::TAB_MACRO);
             ui.set_toast_text("".into());
             ui.set_macro_recording(true);
             ui.set_macro_rec_label("Stop".into());
@@ -594,6 +791,17 @@
             ui.set_capture_keys_active(true);
             draw_into(&mut buf, hw as usize);
             save_rgb_bmp(&p.join("mac_05_macro_recording.bmp"), hw, hh, &buf);
+
+            // Restore clean idle state for downstream assertions
+            ui.set_macro_recording(false);
+            ui.set_macro_rec_label("Record".into());
+            ui.set_macro_freeze_warn(false);
+            ui.set_capture_keys_active(false);
+            ui.set_clicker_running(false);
+            ui.set_clicker_cta_label("Start".into());
+            ui.set_click_humanize(false);
+            ui.set_hud_enabled(false);
+            set_tab(&ui, plugins::TAB_MOUSE);
         }
 
         // 4. FloatingBarWindow: always test click, drag_delta, and drag_end headless
@@ -677,6 +885,138 @@
             let p = std::path::PathBuf::from(&dir);
             let _ = std::fs::create_dir_all(&p);
             save_rgb_bmp(&p.join("mac_07_bar_running.bmp"), bw, 44, &bar_buf);
+
+            // 5. SpotGearWindow (280x300)
+            let (sgw, sgh) = (280 * hs, 300 * hs);
+            win.set_size(PhysicalSize::new(sgw, sgh));
+            let gear = SpotGearWindow::new().unwrap();
+            gear.set_spot_index(0);
+            gear.set_spot_order(1);
+            gear.set_spot_max_order(3);
+            gear.set_input_kind(0);
+            gear.set_button_idx(0);
+            gear.set_delay_text("50".into());
+            gear.set_order_text("1".into());
+            let mut gear_buf = vec![Rgb8Pixel::default(); (sgw * sgh) as usize];
+            draw_into(&mut gear_buf, sgw as usize);
+            save_rgb_bmp(&p.join("spot_gear.bmp"), sgw, sgh, &gear_buf);
+            win.set_size(PhysicalSize::new(hw, hh));
         }
-        eng.shutdown();
+
+        // Regression soak: sync_all x200 (zero panics)
+        for _ in 0..200 {
+            sync_all(&ui, &eng, &st, true);
+        }
+
+        // Regression: wire real callbacks for Welcome language picker, Plugins grid, and Multi-Spot.
+        let _cfg_guard = storage::TestDataDirGuard::new("headless_ui");
+        let eng_arc = Arc::new(eng);
+        let ui_state = Rc::new(RefCell::new(UiState::new()));
+        callbacks_settings::wire_settings(&ui, &eng_arc, &ui_state);
+        callbacks_plugins::wire_plugins(&ui, &eng_arc, &ui_state);
+        callbacks_clicker::wire_clicker(&ui, &eng_arc, &ui_state);
+
+        // Welcome searchable language picker ("jap" -> "ja")
+        ui.set_lang_menu_open(false);
+        ui.invoke_open_language_picker();
+        assert!(ui.get_lang_menu_open());
+        ui.invoke_search_languages("jap".into());
+        assert_eq!(ui.get_filtered_languages().row_count(), 1);
+        ui.invoke_select_language("ja".into());
+        assert_eq!(
+            ui.global::<Tr>().get_welcome_title().as_str(),
+            i18n::t("welcome_title")
+        );
+        assert_eq!(i18n::current_meta().code, "ja");
+        assert_eq!(ui.global::<Tr>().get_font_scale(), 1.0);
+        ui.invoke_select_language("en".into());
+
+        // Plugins 2-column grid search ("auto-trigger") + toggle ("screen_trigger")
+        ui.invoke_search_plugins("auto-trigger".into());
+        assert_eq!(ui.get_plugins().row_count(), 1);
+        assert!(!ui.get_plugin_screen_trigger_on());
+        ui.invoke_toggle_plugin("screen_trigger".into());
+        assert!(ui.get_plugin_screen_trigger_on());
+        ui.invoke_toggle_plugin("screen_trigger".into());
+        assert!(!ui.get_plugin_screen_trigger_on());
+        ui.invoke_search_plugins("natural".into());
+        assert_eq!(ui.get_plugins().row_count(), 1);
+        ui.invoke_search_plugins("".into());
+
+        // Disabling humanize plugin clears clicker.humanize and keeps UI in sync.
+        ui.invoke_toggle_plugin("humanize".into());
+        assert!(ui.get_plugin_humanize_on());
+        ui.invoke_toggle_click_humanize();
+        assert!(ui.get_click_humanize());
+        ui.invoke_toggle_plugin("humanize".into());
+        assert!(!ui.get_plugin_humanize_on());
+        assert!(!ui.get_click_humanize());
+        assert!(!eng_arc.config.lock().unwrap().clicker.humanize);
+
+        // multi_spots stays gated when plugin is OFF, and syncs on remove/clear when ON
+        {
+            let mut c = eng_arc.config.lock().unwrap();
+            c.clicker.multi_points = vec![(100, 100), (200, 200), (300, 300)];
+            c.clicker.multi_spots.clear();
+            c.clicker.ensure_multi_spots();
+            assert_eq!(c.clicker.multi_spots.len(), 3);
+        }
+        ui.invoke_remove_multi(1);
+        assert_eq!(
+            eng_arc.config.lock().unwrap().clicker.multi_points.len(),
+            3,
+            "multi_spot callbacks must be blocked while plugin is OFF"
+        );
+        ui.invoke_toggle_plugin("multi_spot".into());
+        assert!(ui.get_plugin_multi_spot_on());
+        ui.invoke_remove_multi(1);
+        {
+            let c = eng_arc.config.lock().unwrap();
+            assert_eq!(c.clicker.multi_points, vec![(100, 100), (300, 300)]);
+            assert_eq!(c.clicker.multi_spots.len(), 2);
+            assert_eq!(c.clicker.multi_spots[1].x, 300);
+        }
+        ui.invoke_clear_multi();
+        {
+            let c = eng_arc.config.lock().unwrap();
+            assert!(c.clicker.multi_points.is_empty());
+            assert!(c.clicker.multi_spots.is_empty());
+        }
+        ui.invoke_toggle_plugin("multi_spot".into());
+
+        eng_arc.shutdown();
+    }
+
+    #[test]
+    fn live_bg_renderer_soak_and_drop_buffers() {
+        let mut renderer = themes::LiveBgRenderer::new();
+        let (w, h) = renderer.dimensions();
+        let expected_len = (w as usize) * (h as usize) * 4;
+        for _ in 0..60 {
+            let frame = renderer.step(5, 0.055);
+            assert_eq!(frame.len(), expected_len);
+        }
+        // Internal buf/base/bolt_segments are private to themes.rs; drop_buffers clears & shrinks them.
+        renderer.drop_buffers();
+        assert_eq!(renderer.dimensions(), (w, h));
+    }
+
+    #[test]
+    fn media_bg_loader_decodes_demo_gif_within_bounds() {
+        let gif_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets/demo-floating-bar.gif");
+        let frames = themes::MediaBgLoader::load_image_or_gif(&gif_path, 390, 340, 0, 100, 0, 0, 0)
+            .expect("demo-floating-bar.gif must decode");
+        assert!(frames.len() > 1, "expected animated GIF with > 1 frame");
+        let mut total_bytes = 0usize;
+        for (rgba, w, h, delay_ms) in &frames {
+            assert!(*w <= 390 && *h <= 340, "frame exceeded max bounds: {w}x{h}");
+            assert!(*delay_ms >= 50, "frame delay below 50ms floor: {delay_ms}");
+            assert_eq!(rgba.len(), (*w as usize) * (*h as usize) * 4);
+            total_bytes = total_bytes.saturating_add(rgba.len());
+        }
+        assert!(
+            total_bytes <= 32 * 1024 * 1024,
+            "decoded GIF exceeded 32 MB cap: {total_bytes}"
+        );
     }

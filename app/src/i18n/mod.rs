@@ -301,6 +301,51 @@ pub fn set_language(code: &str) -> &'static LanguageMeta {
     &LANGUAGES[idx]
 }
 
+/// Maps a BCP-47 locale tag (e.g. "nl-NL", "zh-TW", "pt-BR", "nb-NO") to a supported Relay language code.
+pub fn map_locale_to_language(locale: &str) -> &'static str {
+    let tag = locale.trim().to_ascii_lowercase().replace('_', "-");
+    if tag.is_empty() {
+        return "en";
+    }
+    if tag.starts_with("zh-tw")
+        || tag.starts_with("zh-hk")
+        || tag.starts_with("zh-mo")
+        || tag.contains("hant")
+    {
+        return "zh-TW";
+    }
+    if tag.starts_with("zh") {
+        return "zh-CN";
+    }
+    let primary = tag.split('-').next().unwrap_or("");
+    let mapped = match primary {
+        "nb" | "nn" | "no" => "no",
+        other => other,
+    };
+    LANGUAGES
+        .iter()
+        .find(|l| l.code.eq_ignore_ascii_case(mapped))
+        .map(|l| l.code)
+        .unwrap_or("en")
+}
+
+/// Detects the user's Windows region/language via `GetUserDefaultLocaleName`.
+pub fn detect_system_language() -> &'static str {
+    let mut buf = [0u16; 85];
+    let len = unsafe {
+        windows_sys::Win32::Globalization::GetUserDefaultLocaleName(
+            buf.as_mut_ptr(),
+            buf.len() as i32,
+        )
+    };
+    if len <= 1 {
+        return "en";
+    }
+    let end = (len as usize - 1).min(buf.len());
+    let locale = String::from_utf16_lossy(&buf[..end]);
+    map_locale_to_language(&locale)
+}
+
 pub fn current_code() -> &'static str {
     current_meta().code
 }
@@ -392,17 +437,9 @@ pub fn font_for_code(code: &str) -> &'static str {
     }
 }
 
-/// Visual size multiplier calibrated against Windows TTF/TTC cap-height metrics
-/// so every language matches Segoe UI's optical size.
-pub fn font_scale_for_code(code: &str) -> f32 {
-    match code {
-        "zh-CN" | "zh-TW" => 0.90,
-        "ko" => 0.91,
-        "ja" => 0.92,
-        "ar" | "hi" => 0.95,
-        "th" => 1.04,
-        _ => 1.00,
-    }
+/// Uniform font scale across all 29 languages (no per-language size drift).
+pub fn font_scale_for_code(_code: &str) -> f32 {
+    1.0
 }
 
 /// Fonts without a SemiBold (600) face snap 600 up to heavy 700 Bold; use 500
@@ -613,6 +650,192 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_hud_clicks_label(hud_clicks.into());
     tr.set_hud_preview_metrics(t("hud_preview_metrics").into());
     tr.set_hud_preview_clicks(t("hud_preview_clicks").into());
+
+    tr.set_welcome_title(t("welcome_title").into());
+    tr.set_welcome_subtitle(t("welcome_subtitle").into());
+    tr.set_welcome_lang_change(t("welcome_lang_change").into());
+    tr.set_welcome_get_started(t("welcome_get_started").into());
+    tr.set_welcome_skip(t("welcome_skip").into());
+    tr.set_welcome_mouse_label(t("welcome_mouse_label").into());
+    tr.set_welcome_interval_fixed(t("welcome_interval_fixed").into());
+    tr.set_welcome_steps_count(t("welcome_steps_count").into());
+    tr.set_welcome_step_click(t("welcome_step_click").into());
+    tr.set_welcome_step_wait(t("welcome_step_wait").into());
+    tr.set_welcome_step_key(t("welcome_step_key").into());
+    tr.set_welcome_guide_title(t("welcome_guide_title").into());
+    tr.set_welcome_guide_subtitle(t("welcome_guide_subtitle").into());
+    tr.set_welcome_guide_mouse_desc(t("welcome_guide_mouse_desc").into());
+    tr.set_welcome_guide_macro_desc(t("welcome_guide_macro_desc").into());
+    tr.set_welcome_guide_stop_title(t("welcome_guide_stop_title").into());
+    tr.set_welcome_guide_stop_desc(t("welcome_guide_stop_desc").into());
+    tr.set_welcome_status_mouse(t("welcome_status_mouse").into());
+    tr.set_welcome_status_macro(t("welcome_status_macro").into());
+    tr.set_welcome_status_stopped(t("welcome_status_stopped").into());
+    tr.set_welcome_bg_title(t("welcome_bg_title").into());
+    tr.set_welcome_bg_subtitle(t("welcome_bg_subtitle").into());
+    tr.set_welcome_mode_static(t("welcome_mode_static").into());
+    tr.set_welcome_mode_live(t("welcome_mode_live").into());
+    tr.set_welcome_theme_stock(t("welcome_theme_stock").into());
+    tr.set_welcome_theme_sunset(t("welcome_theme_sunset").into());
+    tr.set_welcome_theme_rain(t("welcome_theme_rain").into());
+    tr.set_welcome_theme_snow(t("welcome_theme_snow").into());
+    tr.set_welcome_theme_thunder(t("welcome_theme_thunder").into());
+    tr.set_welcome_theme_aurora(t("welcome_theme_aurora").into());
+    tr.set_welcome_preview_rate(t("welcome_preview_rate").into());
+    tr.set_welcome_plugins_title(t("welcome_plugins_title").into());
+    tr.set_welcome_plugins_subtitle(t("welcome_plugins_subtitle").into());
+    tr.set_welcome_plugins_enabled(t("welcome_plugins_enabled").into());
+    tr.set_welcome_back(t("welcome_back").into());
+    tr.set_welcome_continue(t("welcome_continue").into());
+    tr.set_welcome_open_relay(t("welcome_open_relay").into());
+
+    tr.set_plugin_screen_trigger_name(t("plugin_screen_trigger_name").into());
+    tr.set_plugin_screen_trigger_desc(t("plugin_screen_trigger_desc").into());
+    tr.set_plugin_floating_bar_name(t("plugin_floating_bar_name").into());
+    tr.set_plugin_floating_bar_desc(t("plugin_floating_bar_desc").into());
+    tr.set_plugin_multi_spot_name(t("plugin_multi_spot_name").into());
+    tr.set_plugin_multi_spot_desc(t("plugin_multi_spot_desc").into());
+    tr.set_plugin_humanize_name(t("plugin_humanize_name").into());
+    tr.set_plugin_humanize_desc(t("plugin_humanize_desc").into());
+    tr.set_plugin_themes_name(t("plugin_themes_name").into());
+    tr.set_plugin_themes_desc(t("plugin_themes_desc").into());
+    tr.set_plugin_scheduler_name(t("plugin_scheduler_name").into());
+    tr.set_plugin_scheduler_desc(t("plugin_scheduler_desc").into());
+
+    tr.set_common_cancel(t("common_cancel").into());
+    tr.set_common_clear(t("common_clear").into());
+    tr.set_common_close(t("common_close").into());
+    tr.set_common_delete(t("common_delete").into());
+    tr.set_common_save(t("common_save").into());
+    tr.set_btn_left(t("common_left").into());
+    tr.set_btn_middle(t("common_middle").into());
+    tr.set_btn_right(t("common_right").into());
+    tr.set_press_any_key(t("common_press_key_dots").into());
+
+    tr.set_clicker_mode_click(t("clicker_mode_click").into());
+    tr.set_clicker_mode_scroll(t("clicker_mode_scroll").into());
+    tr.set_clicker_scroll_label(t("clicker_scroll_label").into());
+    tr.set_clicker_scroll_up(t("clicker_scroll_up").into());
+    tr.set_clicker_scroll_down(t("clicker_scroll_down").into());
+    tr.set_macro_add_screen(t("macro_add_screen").into());
+
+    tr.set_plugins_back(t("plugins_back").into());
+    tr.set_plugins_open_tab(t("plugins_open_tab").into());
+    tr.set_plugins_mock_ready(t("plugins_mock_ready").into());
+    tr.set_plugins_mock_clicks(t("plugins_mock_clicks").into());
+    tr.set_plugins_mock_rec(t("plugins_mock_rec").into());
+    tr.set_plugins_mock_start_mouse(t("plugins_mock_start_mouse").into());
+
+    tr.set_welcome_mode_static_hint(t("welcome_mode_static_hint").into());
+    tr.set_welcome_mode_live_hint(t("welcome_mode_live_hint").into());
+
+    tr.set_themes_title(t("themes_title").into());
+    tr.set_themes_section_builtin(t("themes_section_builtin").into());
+    tr.set_themes_section_motion(t("themes_section_motion").into());
+    tr.set_themes_render_mode(t("themes_render_mode").into());
+    tr.set_themes_section_custom(t("themes_section_custom").into());
+    tr.set_themes_custom_none(t("themes_custom_none").into());
+    tr.set_themes_custom_formats(t("themes_custom_formats").into());
+    tr.set_themes_choose_file(t("themes_choose_file").into());
+    tr.set_themes_framing(t("themes_framing").into());
+    tr.set_themes_fit_fill(t("themes_fit_fill").into());
+    tr.set_themes_fit_original(t("themes_fit_original").into());
+    tr.set_themes_dim(t("themes_dim").into());
+    tr.set_themes_zoom(t("themes_zoom").into());
+    tr.set_themes_pan_x(t("themes_pan_x").into());
+    tr.set_themes_pan_y(t("themes_pan_y").into());
+    tr.set_themes_share_setup(t("themes_share_setup").into());
+    tr.set_themes_export(t("themes_export").into());
+    tr.set_themes_import(t("themes_import").into());
+
+    tr.set_scheduler_title(t("scheduler_title").into());
+    tr.set_scheduler_add_section(t("scheduler_add_section").into());
+    tr.set_scheduler_action(t("scheduler_action").into());
+    tr.set_scheduler_start_mouse(t("scheduler_start_mouse").into());
+    tr.set_scheduler_stop_all(t("scheduler_stop_all").into());
+    tr.set_scheduler_start_macro(t("scheduler_start_macro").into());
+    tr.set_scheduler_start_trigger(t("scheduler_start_trigger").into());
+    tr.set_scheduler_repeat(t("scheduler_repeat").into());
+    tr.set_scheduler_add(t("scheduler_add").into());
+    tr.set_scheduler_list_section(t("scheduler_list_section").into());
+    tr.set_scheduler_empty(t("scheduler_empty").into());
+    tr.set_scheduler_delete(t("scheduler_delete").into());
+
+    tr.set_settings_data_backups(t("settings_data_backups").into());
+    tr.set_settings_data_folder(t("settings_data_folder").into());
+    tr.set_settings_open_folder(t("settings_open_folder").into());
+    tr.set_settings_backup_label(t("settings_backup_label").into());
+    tr.set_settings_export_backup(t("settings_export_backup").into());
+    tr.set_settings_import_relay(t("settings_import_relay").into());
+
+    tr.set_spot_title(t("spot_title").into());
+    tr.set_spot_key(t("spot_key").into());
+    tr.set_spot_keybind(t("spot_keybind").into());
+    tr.set_spot_delay_ms(t("spot_delay_ms").into());
+    tr.set_spot_order(t("spot_order").into());
+
+    tr.set_import_modal_title(t("import_modal_title").into());
+    tr.set_import_modal_subtitle(t("import_modal_subtitle").into());
+    tr.set_import_modal_legacy_note(t("import_modal_legacy_note").into());
+    tr.set_import_modal_replace(t("import_modal_replace").into());
+    tr.set_import_modal_keep_both(t("import_modal_keep_both").into());
+    tr.set_import_modal_skip(t("import_modal_skip").into());
+    tr.set_import_modal_update_import(t("import_modal_update_import").into());
+    tr.set_import_modal_import(t("import_modal_import").into());
+
+    tr.set_settings_reset_label(t("settings_reset_label").into());
+    tr.set_settings_reset_btn(t("settings_reset_btn").into());
+    tr.set_reset_modal_title(t("reset_modal_title").into());
+    tr.set_reset_modal_subtitle(t("reset_modal_subtitle").into());
+    tr.set_reset_select_all(t("reset_select_all").into());
+    tr.set_reset_select_none(t("reset_select_none").into());
+    tr.set_reset_opt_settings(t("reset_opt_settings").into());
+    tr.set_reset_opt_settings_hint(t("reset_opt_settings_hint").into());
+    tr.set_reset_opt_macros(t("reset_opt_macros").into());
+    tr.set_reset_opt_macros_hint(t("reset_opt_macros_hint").into());
+    tr.set_reset_opt_mouse(t("reset_opt_mouse").into());
+    tr.set_reset_opt_mouse_hint(t("reset_opt_mouse_hint").into());
+    tr.set_reset_opt_plugins(t("reset_opt_plugins").into());
+    tr.set_reset_opt_plugins_hint(t("reset_opt_plugins_hint").into());
+    tr.set_reset_opt_themes(t("reset_opt_themes").into());
+    tr.set_reset_opt_themes_hint(t("reset_opt_themes_hint").into());
+    tr.set_reset_opt_windows_app(t("reset_opt_windows_app").into());
+    tr.set_reset_opt_windows_app_hint(t("reset_opt_windows_app_hint").into());
+    tr.set_reset_confirm_fresh(t("reset_confirm_fresh").into());
+    tr.set_reset_confirm_selected(t("reset_confirm_selected").into());
+
+    tr.set_clicker_pacing(t("clicker_pacing").into());
+    tr.set_themes_share_section(t("themes_share_section").into());
+    tr.set_themes_reset_sliders(t("themes_reset_sliders").into());
+    tr.set_scheduler_countdown(t("scheduler_countdown").into());
+    tr.set_scheduler_clock_time(t("scheduler_clock_time").into());
+    tr.set_scheduler_label_placeholder(t("scheduler_label_placeholder").into());
+    tr.set_theme_mode_modal_subtitle(t("theme_mode_modal_subtitle").into());
+    tr.set_theme_mode_static_badge(t("theme_mode_static_badge").into());
+    tr.set_theme_mode_static_desc(t("theme_mode_static_desc").into());
+    tr.set_theme_mode_live_badge(t("theme_mode_live_badge").into());
+    tr.set_theme_mode_live_desc(t("theme_mode_live_desc").into());
+    tr.set_plugins_filter_all(t("plugins_filter_all").into());
+    tr.set_plugins_filter_active(t("plugins_filter_active").into());
+    tr.set_plugins_filter_off(t("plugins_filter_off").into());
+    tr.set_plugins_card_details(t("plugins_card_details").into());
+    tr.set_plugins_status_on(t("plugins_status_on").into());
+    tr.set_plugins_status_off(t("plugins_status_off").into());
+    tr.set_plugins_detail_what_title(t("plugins_detail_what_title").into());
+    tr.set_plugins_detail_how_title(t("plugins_detail_how_title").into());
+    tr.set_plugins_detail_storage_title(t("plugins_detail_storage_title").into());
+    tr.set_plugins_enable_btn(t("plugins_enable_btn").into());
+    tr.set_plugins_mock_fixed(t("plugins_mock_fixed").into());
+    tr.set_plugins_mock_natural(t("plugins_mock_natural").into());
+
+    tr.set_themes_cat_all(t("themes_cat_all").into());
+    tr.set_themes_cat_classic(t("themes_cat_classic").into());
+    tr.set_themes_cat_weather(t("themes_cat_weather").into());
+    tr.set_themes_cat_pixel(t("themes_cat_pixel").into());
+    tr.set_themes_cat_ambient(t("themes_cat_ambient").into());
+    tr.set_themes_mode_stock_hint(t("themes_mode_stock_hint").into());
+    tr.set_themes_mode_custom_hint(t("themes_mode_custom_hint").into());
+    tr.set_themes_preview_stock(t("themes_preview_stock").into());
 }
 
 pub fn apply_to_hud(hud: &FloatingBarWindow) {
@@ -736,8 +959,8 @@ mod tests {
         for lang in LANGUAGES {
             let scale = font_scale_for_code(lang.code);
             assert!(
-                (0.85..=1.10).contains(&scale),
-                "font scale out of range for {}: {scale}",
+                (scale - 1.0).abs() < f32::EPSILON,
+                "expected uniform font scale 1.0 for {}: {scale}",
                 lang.code
             );
             let w = ui_weight_for_code(lang.code);
@@ -747,5 +970,23 @@ mod tests {
                 lang.code
             );
         }
+    }
+
+    #[test]
+    fn map_locale_handles_windows_region_tags() {
+        assert_eq!(map_locale_to_language("nl-NL"), "nl");
+        assert_eq!(map_locale_to_language("en-US"), "en");
+        assert_eq!(map_locale_to_language("zh-TW"), "zh-TW");
+        assert_eq!(map_locale_to_language("zh-HK"), "zh-TW");
+        assert_eq!(map_locale_to_language("zh-CN"), "zh-CN");
+        assert_eq!(map_locale_to_language("zh-SG"), "zh-CN");
+        assert_eq!(map_locale_to_language("pt-BR"), "pt");
+        assert_eq!(map_locale_to_language("nb-NO"), "no");
+        assert_eq!(map_locale_to_language("nn-NO"), "no");
+        assert_eq!(map_locale_to_language("de-AT"), "de");
+        assert_eq!(map_locale_to_language("fr-CA"), "fr");
+        assert_eq!(map_locale_to_language("ja-JP"), "ja");
+        assert_eq!(map_locale_to_language("xx-ZZ"), "en");
+        assert_eq!(map_locale_to_language(""), "en");
     }
 }

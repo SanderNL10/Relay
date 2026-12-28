@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 pub const MACRO_SCHEMA_VERSION: u32 = 1;
 const MAX_IMPORT_BYTES: u64 = 2 * 1024 * 1024;
-const MAX_IMPORT_STEPS: usize = 5_000;
+pub(crate) const MAX_IMPORT_STEPS: usize = 5_000;
 const MAX_TEXT_CHARS: usize = 4_096;
 
 #[derive(serde::Serialize)]
@@ -15,7 +15,48 @@ struct ExportedMacro<'a> {
     doc: &'a MacroDoc,
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_DATA_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) struct TestDataDirGuard {
+    dir: PathBuf,
+}
+
+#[cfg(test)]
+impl TestDataDirGuard {
+    pub(crate) fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "relay_test_{}_{}_{}",
+            tag,
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = fs::create_dir_all(&dir);
+        TEST_DATA_DIR.with(|slot| *slot.borrow_mut() = Some(dir.clone()));
+        Self { dir }
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestDataDirGuard {
+    fn drop(&mut self) {
+        TEST_DATA_DIR.with(|slot| *slot.borrow_mut() = None);
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
 pub fn data_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(dir) = TEST_DATA_DIR.with(|slot| slot.borrow().clone()) {
+        let _ = fs::create_dir_all(&dir);
+        return dir;
+    }
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
@@ -24,26 +65,111 @@ pub fn data_dir() -> PathBuf {
     dir
 }
 
-/// Windows device names cannot be used as file stems: `macros\NUL.json` writes
-/// to the NUL device and never appears as a file.
-fn is_reserved_device_name(name: &str) -> bool {
-    let upper = name.trim_end_matches([' ', '.']).to_ascii_uppercase();
-    let prefix3 = upper.get(..3);
-    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
-        return true;
-    }
-    match prefix3 {
-        Some("COM" | "LPT") => {
-            let rest = &upper[3..];
-            rest.len() == 1 && matches!(rest.as_bytes()[0], b'1'..=b'9')
+pub fn plugins_dir() -> PathBuf {
+    data_dir().join("plugins")
+}
+
+pub fn plugin_cache_dir(id: &str) -> PathBuf {
+    plugins_dir().join(sanitize_name(id))
+}
+
+pub fn mouse_slots_dir() -> PathBuf {
+    data_dir().join("mouse")
+}
+
+pub fn themes_dir() -> PathBuf {
+    data_dir().join("themes")
+}
+
+/// Selectively removes Relay data under `dir`. When all 5 flags are true, removes `dir` itself.
+pub fn wipe_selected_in_dir(
+    dir: &Path,
+    wipe_settings: bool,
+    wipe_macros: bool,
+    wipe_mouse: bool,
+    wipe_plugins: bool,
+    wipe_themes: bool,
+) -> std::io::Result<()> {
+    let rm_file = |p: PathBuf| -> std::io::Result<()> {
+        match fs::remove_file(p) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
         }
-        _ => false,
+    };
+    let rm_dir = |p: PathBuf| -> std::io::Result<()> {
+        match fs::remove_dir_all(p) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    };
+    if wipe_settings && wipe_macros && wipe_mouse && wipe_plugins && wipe_themes {
+        return rm_dir(dir.to_path_buf());
     }
+    if wipe_settings {
+        rm_file(dir.join("config_rs.json"))?;
+        rm_file(dir.join("config_rs.json.bak"))?;
+    }
+    if wipe_macros {
+        rm_dir(dir.join("macros"))?;
+    }
+    if wipe_mouse {
+        rm_dir(dir.join("mouse"))?;
+    }
+    if wipe_plugins {
+        rm_dir(dir.join("plugins"))?;
+        rm_file(dir.join("color_template.bin"))?;
+    }
+    if wipe_themes {
+        rm_dir(dir.join("themes"))?;
+        rm_file(dir.join("crash.log"))?;
+    }
+    Ok(())
+}
+
+pub fn wipe_selected_data(
+    wipe_settings: bool,
+    wipe_macros: bool,
+    wipe_mouse: bool,
+    wipe_plugins: bool,
+    wipe_themes: bool,
+) -> std::io::Result<()> {
+    let base = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    wipe_selected_in_dir(
+        &base.join("Relay"),
+        wipe_settings,
+        wipe_macros,
+        wipe_mouse,
+        wipe_plugins,
+        wipe_themes,
+    )
+}
+
+/// Returns total disk usage in bytes for a directory tree (0 if missing).
+pub fn dir_size_bytes(dir: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut total: u64 = 0;
+    for e in entries.flatten() {
+        let p = e.path();
+        if let Ok(meta) = e.metadata() {
+            if meta.is_dir() {
+                total = total.saturating_add(dir_size_bytes(&p));
+            } else {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
 }
 
 /// Writes bytes to a sibling temp file, then renames it over `path` so a crash
 /// or power loss mid-write never leaves a truncated file behind.
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -130,8 +256,8 @@ fn sanitize_macro_doc(doc: &mut MacroDoc) {
     doc.playback.min_safety_delay_ms = doc.playback.min_safety_delay_ms.min(1_000);
 
     for step in &mut doc.steps {
-        step.step_type = step.step_type.min(4);
-        step.button = step.button.min(2);
+        step.step_type = step.step_type.min(5);
+        step.button = step.button.min(4);
         step.vk_code = step.vk_code.min(0xFF);
         step.modifiers &= 0x7;
         step.scroll_delta = step.scroll_delta.clamp(-12_000, 12_000);
@@ -153,6 +279,9 @@ fn sanitize_macro_doc(doc: &mut MacroDoc) {
         step.repeat_count = step.repeat_count.clamp(1, 1000);
         step.text = step.text.chars().take(MAX_TEXT_CHARS).collect();
         step.name = step.name.chars().take(40).collect();
+        step.wait_screen_mode = step.wait_screen_mode.min(1);
+        step.wait_screen_text = step.wait_screen_text.chars().take(256).collect();
+        step.wait_screen_timeout_ms = step.wait_screen_timeout_ms.clamp(500, 300_000);
     }
 }
 
@@ -217,10 +346,13 @@ pub fn load_config() -> AppConfig {
 fn load_config_from_dir(dir: &Path) -> AppConfig {
     for name in ["config_rs.json", "config_rs.json.bak"] {
         let path = dir.join(name);
-        if let Some(cfg) = fs::read_to_string(path)
+        if let Some(mut cfg) = fs::read_to_string(path)
             .ok()
             .and_then(|s| serde_json::from_str::<AppConfig>(&s).ok())
         {
+            cfg.plugins
+                .enabled_ids
+                .retain(|id| crate::plugins::REGISTRY.iter().any(|m| m.id == id));
             return cfg;
         }
     }
@@ -380,6 +512,64 @@ pub fn list_named_macros() -> Vec<String> {
     list_json_stems(data_dir().join("macros"))
 }
 
+pub fn unique_mouse_name(base: &str, existing: &[String]) -> String {
+    unique_macro_name(base, existing)
+}
+
+pub fn try_save_mouse_slot(name: &str, slot: &crate::types::MouseSlot) -> Result<String, String> {
+    let safe = sanitize_name(name);
+    let dir = mouse_slots_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("Couldn't create mouse folder: {e}"))?;
+    let mut copy = slot.clone();
+    copy.name = safe.clone();
+    copy.config.slot_name = safe.clone();
+    copy.config.hotkey = Some(copy.hotkey);
+    let json = serde_json::to_string_pretty(&copy)
+        .map_err(|e| format!("Failed to encode mouse slot: {e}"))?;
+    write_atomic(&dir.join(format!("{safe}.json")), json.as_bytes())
+        .map_err(|e| format!("Couldn't save \"{safe}\": {e}"))?;
+    Ok(safe)
+}
+
+pub fn load_mouse_slot(name: &str) -> Option<crate::types::MouseSlot> {
+    let safe = sanitize_name(name);
+    let path = mouse_slots_dir().join(format!("{safe}.json"));
+    let mut slot: crate::types::MouseSlot = fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())?;
+    slot.config.ensure_multi_spots();
+    Some(slot)
+}
+
+#[cfg(test)]
+pub fn delete_mouse_slot(name: &str) {
+    let safe = sanitize_name(name);
+    let _ = fs::remove_file(mouse_slots_dir().join(format!("{safe}.json")));
+}
+
+pub fn list_mouse_slots() -> Vec<String> {
+    list_json_stems(mouse_slots_dir())
+}
+
+pub(crate) fn sanitize_macro_doc_pub(doc: &mut MacroDoc) {
+    sanitize_macro_doc(doc);
+}
+
+fn is_reserved_device_name(name: &str) -> bool {
+    let upper = name.trim_end_matches([' ', '.']).to_ascii_uppercase();
+    let prefix3 = upper.get(..3);
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    match prefix3 {
+        Some("COM" | "LPT") => {
+            let rest = &upper[3..];
+            rest.len() == 1 && matches!(rest.as_bytes()[0], b'1'..=b'9')
+        }
+        _ => false,
+    }
+}
+
 fn list_json_stems(dir: PathBuf) -> Vec<String> {
     let mut out = Vec::new();
     if let Ok(entries) = fs::read_dir(dir) {
@@ -476,6 +666,33 @@ mod tests {
         let loaded = load_config_from_dir(&dir);
         assert_eq!(loaded.clicker.cps, 42.0);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wipe_selected_in_dir_respects_individual_and_full_flags() {
+        let dir = std::env::temp_dir().join(format!("relay_wipe_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("macros")).unwrap();
+        fs::create_dir_all(dir.join("mouse")).unwrap();
+        fs::create_dir_all(dir.join("plugins").join("cache_sample")).unwrap();
+        fs::create_dir_all(dir.join("themes")).unwrap();
+        fs::write(dir.join("config_rs.json"), "{}").unwrap();
+        fs::write(dir.join("color_template.bin"), [1u8, 2, 3]).unwrap();
+        fs::write(dir.join("crash.log"), "err").unwrap();
+        fs::write(dir.join("macros").join("a.json"), "{}").unwrap();
+
+        // Wipe only macros + plugins
+        wipe_selected_in_dir(&dir, false, true, false, true, false).unwrap();
+        assert!(!dir.join("macros").exists());
+        assert!(!dir.join("plugins").exists());
+        assert!(!dir.join("color_template.bin").exists());
+        assert!(dir.join("config_rs.json").exists());
+        assert!(dir.join("mouse").exists());
+        assert!(dir.join("themes").exists());
+
+        // Full wipe removes root dir cleanly
+        wipe_selected_in_dir(&dir, true, true, true, true, true).unwrap();
+        assert!(!dir.exists());
     }
 
     #[test]

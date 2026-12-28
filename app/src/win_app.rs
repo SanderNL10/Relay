@@ -54,6 +54,190 @@ pub fn open_url(url: &str) {
     }
 }
 
+pub fn open_folder(path: &Path) {
+    let _ = fs::create_dir_all(path);
+    let op = wide("explore");
+    let target = wide(&path.to_string_lossy());
+    unsafe {
+        ShellExecuteW(
+            ptr::null_mut(),
+            op.as_ptr(),
+            target.as_ptr(),
+            ptr::null(),
+            ptr::null(),
+            SW_SHOWNORMAL,
+        );
+    }
+}
+
+fn relay_file_filter() -> Vec<u16> {
+    wide("Relay Files (*.relay)\0*.relay\0Legacy Macros (*.relay.json;*.json)\0*.relay.json;*.json\0All Files (*.*)\0*.*\0")
+}
+
+/// Parses Win32 `GetOpenFileNameW` multi-select UTF-16 buffer.
+/// Handles both single-file (`dir\file\0\0`) and multi-file (`dir\0f1\0f2\0\0`).
+pub fn parse_multiselect_buffer(buf: &[u16]) -> Vec<PathBuf> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut start = 0usize;
+    while start < buf.len() {
+        let Some(rel_end) = buf[start..].iter().position(|&c| c == 0) else {
+            break;
+        };
+        if rel_end == 0 {
+            break;
+        }
+        parts.push(String::from_utf16_lossy(&buf[start..start + rel_end]));
+        start += rel_end + 1;
+    }
+    if parts.is_empty() {
+        return Vec::new();
+    }
+    if parts.len() == 1 {
+        return vec![PathBuf::from(&parts[0])];
+    }
+    let dir = PathBuf::from(&parts[0]);
+    parts[1..].iter().map(|name| dir.join(name)).collect()
+}
+
+pub fn save_relay_dialog(default_name: &str) -> Option<PathBuf> {
+    let mut file_buf = vec![0u16; 4096];
+    let suggested = if default_name.ends_with(".relay") {
+        default_name.to_string()
+    } else {
+        format!("{default_name}.relay")
+    };
+    let sug_w: Vec<u16> = suggested.encode_utf16().take(file_buf.len() - 1).collect();
+    file_buf[..sug_w.len()].copy_from_slice(&sug_w);
+
+    let filter = relay_file_filter();
+    let title = wide(crate::i18n::t("dialog_export_relay"));
+    let def_ext = wide("relay");
+
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = unsafe { GetActiveWindow() };
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = file_buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.lpstrDefExt = def_ext.as_ptr();
+    ofn.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    let ok = unsafe { GetSaveFileNameW(&mut ofn) };
+    (ok != 0).then(|| {
+        let len = file_buf
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(file_buf.len());
+        PathBuf::from(String::from_utf16_lossy(&file_buf[..len]))
+    })
+}
+
+pub fn open_relay_files_dialog() -> Vec<PathBuf> {
+    use windows_sys::Win32::UI::Controls::Dialogs::OFN_ALLOWMULTISELECT;
+    let mut file_buf = vec![0u16; 65536];
+    let filter = relay_file_filter();
+    let title = wide(crate::i18n::t("dialog_import_relay"));
+
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = unsafe { GetActiveWindow() };
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = file_buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.Flags = OFN_EXPLORER
+        | OFN_ALLOWMULTISELECT
+        | OFN_FILEMUSTEXIST
+        | OFN_PATHMUSTEXIST
+        | OFN_HIDEREADONLY
+        | OFN_NOCHANGEDIR;
+
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    if ok == 0 {
+        return Vec::new();
+    }
+    parse_multiselect_buffer(&file_buf)
+}
+
+pub fn open_media_dialog() -> Option<PathBuf> {
+    let mut file_buf = vec![0u16; 4096];
+    let filter = wide("Background Media (*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif;*.mp4;*.webm;*.mov;*.avi)\0*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif;*.mp4;*.webm;*.mov;*.avi\0Images (*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif)\0*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif\0Videos (*.mp4;*.webm;*.mov;*.avi)\0*.mp4;*.webm;*.mov;*.avi\0All Files (*.*)\0*.*\0");
+    let title = wide("Select background image, GIF, or video");
+
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = unsafe { GetActiveWindow() };
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = file_buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.Flags =
+        OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    (ok != 0).then(|| {
+        let len = file_buf
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(file_buf.len());
+        PathBuf::from(String::from_utf16_lossy(&file_buf[..len]))
+    })
+}
+
+pub fn save_json_dialog(default_name: &str) -> Option<PathBuf> {
+    let mut file_buf = vec![0u16; 4096];
+    let sug_w: Vec<u16> = default_name.encode_utf16().take(file_buf.len() - 1).collect();
+    file_buf[..sug_w.len()].copy_from_slice(&sug_w);
+    let filter = wide("Theme JSON (*.json)\0*.json\0All Files (*.*)\0*.*\0");
+    let title = wide("Export theme");
+    let def_ext = wide("json");
+
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = unsafe { GetActiveWindow() };
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = file_buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.lpstrDefExt = def_ext.as_ptr();
+    ofn.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    let ok = unsafe { GetSaveFileNameW(&mut ofn) };
+    (ok != 0).then(|| {
+        let len = file_buf
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(file_buf.len());
+        PathBuf::from(String::from_utf16_lossy(&file_buf[..len]))
+    })
+}
+
+pub fn open_json_dialog() -> Option<PathBuf> {
+    let mut file_buf = vec![0u16; 4096];
+    let filter = wide("Theme JSON (*.json)\0*.json\0All Files (*.*)\0*.*\0");
+    let title = wide("Import theme");
+
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = unsafe { GetActiveWindow() };
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = file_buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.Flags =
+        OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    (ok != 0).then(|| {
+        let len = file_buf
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(file_buf.len());
+        PathBuf::from(String::from_utf16_lossy(&file_buf[..len]))
+    })
+}
+
 fn macro_file_filter() -> Vec<u16> {
     wide("Relay Macros (*.relay.json;*.json)\0*.relay.json;*.json\0All Files (*.*)\0*.*\0")
 }

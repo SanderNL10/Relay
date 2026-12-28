@@ -1,0 +1,243 @@
+import { Mac, Fx } from "theme.slint";
+import { Tr } from "i18n.slint";
+import { MacBtn, MacGroup, MacDivider } from "widgets.slint";
+
+component ResetCheckRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in-out property <bool> checked: false;
+    callback toggled();
+
+    min-height: 52px;
+    background: ta.has-hover ? #FFFFFF08 : transparent;
+    animate background { duration: Fx.on ? 100ms : 0ms; }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+
+        // Crisp monochrome checkbox
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            background: root.checked ? #FFFFFF : #FFFFFF0A;
+            border-width: 1px;
+            border-color: root.checked ? #FFFFFF : #FFFFFF38;
+            animate background, border-color { duration: Fx.on ? 110ms : 0ms; }
+
+            if root.checked : Path {
+                x: 3px;
+                y: 4px;
+                width: 12px;
+                height: 10px;
+                viewbox-width: 12;
+                viewbox-height: 10;
+                stroke: #141416;
+                stroke-width: 2px;
+                MoveTo { x: 1.5; y: 5.2; }
+                LineTo { x: 4.5; y: 8.2; }
+                LineTo { x: 10.5; y: 1.8; }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+            Text {
+                text: root.label;
+                font-size: Tr.fs-13;
+                font-weight: 600;
+                color: Mac.label;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.hint;
+                font-size: Tr.fs-12;
+                font-weight: 400;
+                color: Mac.label-sec;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component ResetDataModal inherits Rectangle {
+    in-out property <bool> wipe-settings: true;
+    in-out property <bool> wipe-macros: true;
+    in-out property <bool> wipe-mouse: true;
+    in-out property <bool> wipe-plugins: true;
+    in-out property <bool> wipe-themes: true;
+    in-out property <bool> wipe-windows-app: false;
+
+    property <bool> any-selected: root.wipe-settings || root.wipe-macros || root.wipe-mouse
+        || root.wipe-plugins || root.wipe-themes || root.wipe-windows-app;
+    property <bool> all-app-selected: root.wipe-settings && root.wipe-macros && root.wipe-mouse
+        && root.wipe-plugins && root.wipe-themes;
+
+    callback confirm-reset(bool, bool, bool, bool, bool, bool);
+    callback cancel-reset();
+
+    background: #000000A8;
+
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+        init => { self.focus(); }
+        key-pressed(ev) => {
+            if ev.text == Key.Escape {
+                root.cancel-reset();
+                return accept;
+            }
+            return reject;
+        }
+        TouchArea { clicked => { root.cancel-reset(); } }
+    }
+
+    Rectangle {
+        width: min(500px, parent.width - 48px);
+        height: min(content-col.preferred-height + 40px, parent.height - 64px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 16px;
+        background: #1B1B1D;
+        border-width: 1px;
+        border-color: #FFFFFF22;
+        drop-shadow-blur: 28px;
+        drop-shadow-color: #000000B0;
+
+        TouchArea {}
+
+        content-col := VerticalLayout {
+            padding: 20px;
+            spacing: 14px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text {
+                        text: Tr.reset-modal-title;
+                        font-size: Tr.fs-17;
+                        font-weight: Tr.weight-ui;
+                        color: Mac.label;
+                    }
+                    Text {
+                        text: Tr.reset-modal-subtitle;
+                        font-size: Tr.fs-12;
+                        font-weight: 400;
+                        color: Mac.label-sec;
+                        wrap: word-wrap;
+                    }
+                }
+                MacBtn {
+                    height: 30px;
+                    compact: true;
+                    ghost: true;
+                    y: 0px;
+                    text: root.all-app-selected ? Tr.reset-select-none : Tr.reset-select-all;
+                    clicked => {
+                        if root.all-app-selected {
+                            root.wipe-settings = false;
+                            root.wipe-macros = false;
+                            root.wipe-mouse = false;
+                            root.wipe-plugins = false;
+                            root.wipe-themes = false;
+                            root.wipe-windows-app = false;
+                        } else {
+                            root.wipe-settings = true;
+                            root.wipe-macros = true;
+                            root.wipe-mouse = true;
+                            root.wipe-plugins = true;
+                            root.wipe-themes = true;
+                        }
+                    }
+                }
+            }
+
+            MacGroup {
+                VerticalLayout {
+                    ResetCheckRow {
+                        label: Tr.reset-opt-settings;
+                        hint: Tr.reset-opt-settings-hint;
+                        checked <=> root.wipe-settings;
+                    }
+                    MacDivider {}
+                    ResetCheckRow {
+                        label: Tr.reset-opt-macros;
+                        hint: Tr.reset-opt-macros-hint;
+                        checked <=> root.wipe-macros;
+                    }
+                    MacDivider {}
+                    ResetCheckRow {
+                        label: Tr.reset-opt-mouse;
+                        hint: Tr.reset-opt-mouse-hint;
+                        checked <=> root.wipe-mouse;
+                    }
+                    MacDivider {}
+                    ResetCheckRow {
+                        label: Tr.reset-opt-plugins;
+                        hint: Tr.reset-opt-plugins-hint;
+                        checked <=> root.wipe-plugins;
+                    }
+                    MacDivider {}
+                    ResetCheckRow {
+                        label: Tr.reset-opt-themes;
+                        hint: Tr.reset-opt-themes-hint;
+                        checked <=> root.wipe-themes;
+                    }
+                    MacDivider {}
+                    ResetCheckRow {
+                        label: Tr.reset-opt-windows-app;
+                        hint: Tr.reset-opt-windows-app-hint;
+                        checked <=> root.wipe-windows-app;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                MacBtn {
+                    height: 32px;
+                    compact: true;
+                    ghost: true;
+                    text: Tr.common-cancel;
+                    clicked => { root.cancel-reset(); }
+                }
+                MacBtn {
+                    height: 32px;
+                    compact: true;
+                    running: true;
+                    disabled: !root.any-selected;
+                    text: root.all-app-selected ? Tr.reset-confirm-fresh : Tr.reset-confirm-selected;
+                    clicked => {
+                        root.confirm-reset(
+                            root.wipe-settings,
+                            root.wipe-macros,
+                            root.wipe-mouse,
+                            root.wipe-plugins,
+                            root.wipe-themes,
+                            root.wipe-windows-app,
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

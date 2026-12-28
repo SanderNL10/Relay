@@ -53,7 +53,13 @@ pub(crate) fn clicker_start_block_reason(cfg: &crate::types::AppConfig) -> Optio
         );
         return Some(i18n::tf("clicker_block_hold", &[&hk]));
     }
-    if c.target_mode == 2 && c.multi_points.is_empty() {
+    let multi_on = cfg.plugins.is_enabled(plugins::PLUGIN_MULTI_SPOT);
+    let target_mode = if c.target_mode == 2 && !multi_on {
+        0
+    } else {
+        c.target_mode
+    };
+    if target_mode == 2 && c.multi_points.is_empty() {
         return Some(i18n::t("clicker_block_multi").to_string());
     }
     if cfg.safety.background_window_mode && cfg.safety.target_hwnd == 0 {
@@ -63,6 +69,23 @@ pub(crate) fn clicker_start_block_reason(cfg: &crate::types::AppConfig) -> Optio
 }
 
 pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_fields: bool) {
+    use std::hash::{Hash, Hasher};
+    thread_local! {
+        static LAST_MODEL_HASHES: RefCell<[Option<u64>; 5]> = const { RefCell::new([None; 5]) };
+    }
+    let model_changed = |slot: usize, h: u64| -> bool {
+        LAST_MODEL_HASHES.with(|cell| {
+            let mut arr = cell.borrow_mut();
+            if arr[slot] == Some(h) {
+                false
+            } else {
+                arr[slot] = Some(h);
+                true
+            }
+        })
+    };
+    let locale_code = i18n::current_meta().code;
+
     let cfg = eng.config.lock().unwrap().clone();
     let doc = eng.macro_doc.lock().unwrap().clone();
     let live = eng.live_stats();
@@ -72,80 +95,82 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     ui.set_whats_new_after_update(cfg.safety.show_whats_new_after_update);
     ui.set_windows_app_registered(cfg.safety.windows_app_registered);
     // Trigger sync
-    let col = &cfg.color;
-    ui.set_color_search_scope(col.search_scope.min(1) as i32);
-    if let Ok(tmpl_guard) = eng.color_template.lock() {
-        if let Some(ref tmpl) = *tmpl_guard {
-            ui.set_color_image_captured(true);
-            // Converting the template to RGBA and uploading a Slint image is
-            // costly, so only redo it when the captured template changed.
-            let preview_changed = {
-                let cached = st.preview_tmpl.borrow();
-                !cached
-                    .as_ref()
-                    .is_some_and(|old| Arc::ptr_eq(old, tmpl))
-            };
-            if preview_changed {
-                let rgba = tmpl.to_rgba8();
-                let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-                    &rgba,
-                    tmpl.w as u32,
-                    tmpl.h as u32,
+    if cfg.plugins.is_enabled(plugins::PLUGIN_SCREEN_TRIGGER) {
+        let col = &cfg.color;
+        ui.set_color_search_scope(col.search_scope.min(1) as i32);
+        if let Ok(tmpl_guard) = eng.color_template.lock() {
+            if let Some(ref tmpl) = *tmpl_guard {
+                ui.set_color_image_captured(true);
+                // Converting the template to RGBA and uploading a Slint image is
+                // costly, so only redo it when the captured template changed.
+                let preview_changed = {
+                    let cached = st.preview_tmpl.borrow();
+                    !cached
+                        .as_ref()
+                        .is_some_and(|old| Arc::ptr_eq(old, tmpl))
+                };
+                if preview_changed {
+                    let rgba = tmpl.to_rgba8();
+                    let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                        &rgba,
+                        tmpl.w as u32,
+                        tmpl.h as u32,
+                    );
+                    ui.set_color_image_preview(slint::Image::from_rgba8(buf));
+                    *st.preview_tmpl.borrow_mut() = Some(Arc::clone(tmpl));
+                }
+                ui.set_color_image_text(
+                    i18n::tf("trigger_captured", &[&tmpl.w.to_string(), &tmpl.h.to_string()]).into(),
                 );
-                ui.set_color_image_preview(slint::Image::from_rgba8(buf));
-                *st.preview_tmpl.borrow_mut() = Some(Arc::clone(tmpl));
+                ui.set_color_image_sub(i18n::t("trigger_captured_sub").into());
+            } else {
+                *st.preview_tmpl.borrow_mut() = None;
+                ui.set_color_image_captured(false);
+                ui.set_color_image_text(i18n::t("trigger_no_image").into());
+                ui.set_color_image_sub(i18n::t("trigger_no_image_sub").into());
             }
-            ui.set_color_image_text(
-                i18n::tf("trigger_captured", &[&tmpl.w.to_string(), &tmpl.h.to_string()]).into(),
-            );
-            ui.set_color_image_sub(i18n::t("trigger_captured_sub").into());
-        } else {
-            *st.preview_tmpl.borrow_mut() = None;
-            ui.set_color_image_captured(false);
-            ui.set_color_image_text(i18n::t("trigger_no_image").into());
-            ui.set_color_image_sub(i18n::t("trigger_no_image_sub").into());
         }
+        ui.set_color_area_text(
+            if col.area_picked {
+                i18n::tf(
+                    "trigger_area_val",
+                    &[
+                        &col.area_w.to_string(),
+                        &col.area_h.to_string(),
+                        &col.area_x.to_string(),
+                        &col.area_y.to_string(),
+                    ],
+                )
+            } else {
+                i18n::t("trigger_no_area").to_string()
+            }
+            .into(),
+        );
+        ui.set_color_tol_preset(col.tolerance_preset.min(2) as i32);
+        ui.set_color_action(col.action.min(1) as i32);
+        let (macro_label, is_current_macro) = match col.macro_target_kind {
+            1 if !col.macro_target_name.trim().is_empty() => (
+                i18n::tf("trigger_saved_macro", &[&col.macro_target_name]),
+                false,
+            ),
+            2 if !col.macro_target_name.trim().is_empty() => {
+                let fname = std::path::Path::new(&col.macro_target_name)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&col.macro_target_name);
+                (i18n::tf("trigger_file_macro", &[fname]), false)
+            }
+            _ => (i18n::t("trigger_current_macro").to_string(), true),
+        };
+        ui.set_color_macro_label(macro_label.into());
+        ui.set_color_macro_is_current(is_current_macro);
+        ui.set_color_button(col.button.min(2) as i32);
+        ui.set_color_after_match(if col.stop_after_match { 1 } else { 0 });
+        if update_text_fields {
+            ui.set_color_cooldown_text(col.cooldown_ms.to_string().into());
+        }
+        ui.set_hk_color(format_hotkey(cfg.hotkeys.color_toggle.vk, cfg.hotkeys.color_toggle.modifiers).into());
     }
-    ui.set_color_area_text(
-        if col.area_picked {
-            i18n::tf(
-                "trigger_area_val",
-                &[
-                    &col.area_w.to_string(),
-                    &col.area_h.to_string(),
-                    &col.area_x.to_string(),
-                    &col.area_y.to_string(),
-                ],
-            )
-        } else {
-            i18n::t("trigger_no_area").to_string()
-        }
-        .into(),
-    );
-    ui.set_color_tol_preset(col.tolerance_preset.min(2) as i32);
-    ui.set_color_action(col.action.min(1) as i32);
-    let (macro_label, is_current_macro) = match col.macro_target_kind {
-        1 if !col.macro_target_name.trim().is_empty() => (
-            i18n::tf("trigger_saved_macro", &[&col.macro_target_name]),
-            false,
-        ),
-        2 if !col.macro_target_name.trim().is_empty() => {
-            let fname = std::path::Path::new(&col.macro_target_name)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or(&col.macro_target_name);
-            (i18n::tf("trigger_file_macro", &[fname]), false)
-        }
-        _ => (i18n::t("trigger_current_macro").to_string(), true),
-    };
-    ui.set_color_macro_label(macro_label.into());
-    ui.set_color_macro_is_current(is_current_macro);
-    ui.set_color_button(col.button.min(2) as i32);
-    ui.set_color_after_match(if col.stop_after_match { 1 } else { 0 });
-    if update_text_fields {
-        ui.set_color_cooldown_text(col.cooldown_ms.to_string().into());
-    }
-    ui.set_hk_color(format_hotkey(cfg.hotkeys.color_toggle.vk, cfg.hotkeys.color_toggle.modifiers).into());
 
     sync_update_ui(ui, st);
 
@@ -173,6 +198,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
 
     // Clicker
     let cl = &cfg.clicker;
+    let humanize_on = cl.humanize && cfg.plugins.is_enabled(crate::plugins::PLUGIN_HUMANIZE);
     let eff = cl.effective_cps();
     ui.set_hero_cps(format_cps_value(eff).into());
     ui.set_hero_sub(
@@ -180,7 +206,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
             "clicker_hero_sub",
             &[
                 &format_interval_ms(eff),
-                if cl.humanize {
+                if humanize_on {
                     i18n::t("clicker_natural_pace")
                 } else {
                     i18n::t("clicker_steady")
@@ -220,34 +246,54 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         cl.action.min(1) as i32
     });
     ui.set_click_rep_mode(cl.repeat_mode.min(2) as i32);
-    ui.set_click_target_mode(cl.target_mode.min(2) as i32);
+    let multi_on = cfg.plugins.is_enabled(plugins::PLUGIN_MULTI_SPOT);
+    let eff_target_mode = if cl.target_mode == 2 && !multi_on {
+        0
+    } else {
+        cl.target_mode
+    };
+    ui.set_click_target_mode(eff_target_mode.min(2) as i32);
     ui.set_click_trig_mode(cl.trigger_mode.min(2) as i32);
-    ui.set_click_humanize(cl.humanize);
+    ui.set_click_humanize(humanize_on);
 
-    let pts: Vec<MultiPointItem> = cl
-        .multi_points
-        .iter()
-        .enumerate()
-        .map(|(i, (x, y))| MultiPointItem {
-            label: format!("#{} {x},{y}", i + 1).into(),
-        })
-        .collect();
-    ui.set_multi_points(ModelRc::new(VecModel::from(pts)));
-    let mp_len = cl.multi_points.len();
-    ui.set_multi_points_label(
-        i18n::tf(
-            "clicker_spots_count",
-            &[
-                &mp_len.to_string(),
-                if mp_len == 1 {
-                    i18n::t("common_spot_one")
-                } else {
-                    i18n::t("common_spot_many")
-                },
-            ],
-        )
-        .into(),
-    );
+    let mut mp_hasher = std::collections::hash_map::DefaultHasher::new();
+    multi_on.hash(&mut mp_hasher);
+    if multi_on {
+        cl.multi_points.len().hash(&mut mp_hasher);
+        for &(x, y) in &cl.multi_points {
+            x.hash(&mut mp_hasher);
+            y.hash(&mut mp_hasher);
+        }
+        if model_changed(0, mp_hasher.finish()) {
+            let pts: Vec<MultiPointItem> = cl
+                .multi_points
+                .iter()
+                .enumerate()
+                .map(|(i, (x, y))| MultiPointItem {
+                    label: format!("#{} {x},{y}", i + 1).into(),
+                })
+                .collect();
+            ui.set_multi_points(ModelRc::new(VecModel::from(pts)));
+        }
+        let mp_len = cl.multi_points.len();
+        ui.set_multi_points_label(
+            i18n::tf(
+                "clicker_spots_count",
+                &[
+                    &mp_len.to_string(),
+                    if mp_len == 1 {
+                        i18n::t("common_spot_one")
+                    } else {
+                        i18n::t("common_spot_many")
+                    },
+                ],
+            )
+            .into(),
+        );
+    } else if model_changed(0, mp_hasher.finish()) {
+        ui.set_multi_points(ModelRc::default());
+        ui.set_multi_points_label("".into());
+    }
 
     ui.set_clicker_cta_disabled(clicker_start_block_reason(&cfg).is_some());
 
@@ -259,14 +305,6 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     } else {
         format!("{cycle_ms} ms")
     };
-    ui.set_macro_badge(
-        if doc.steps.is_empty() {
-            String::new()
-        } else {
-            doc.steps.len().to_string()
-        }
-        .into(),
-    );
     ui.set_macro_header_meta(
         i18n::tf(
             "macro_header_meta",
@@ -299,64 +337,98 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     );
     ui.set_capture_keys_active(st.capture_keys);
 
-    let tl: Vec<TimelineSegItem> = segs
-        .into_iter()
-        .map(|(k, ms)| TimelineSegItem {
-            kind: k as i32,
-            weight: ms.max(1.0),
-        })
-        .collect();
-    ui.set_timeline_segs(ModelRc::new(VecModel::from(tl)));
+    let mut tl_hasher = std::collections::hash_map::DefaultHasher::new();
+    segs.len().hash(&mut tl_hasher);
+    for &(k, ms) in &segs {
+        k.hash(&mut tl_hasher);
+        ms.max(1.0).to_bits().hash(&mut tl_hasher);
+    }
+    if model_changed(1, tl_hasher.finish()) {
+        let tl: Vec<TimelineSegItem> = segs
+            .into_iter()
+            .map(|(k, ms)| TimelineSegItem {
+                kind: k as i32,
+                weight: ms.max(1.0),
+            })
+            .collect();
+        ui.set_timeline_segs(ModelRc::new(VecModel::from(tl)));
+    }
 
-    let rows: Vec<StepRow> = doc
-        .steps
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let desc = match s.step_type {
-                0 if s.max_delay_ms > s.delay_ms => i18n::tf(
-                    "macro_step_wait_range",
-                    &[&s.delay_ms.to_string(), &s.max_delay_ms.to_string()],
-                ),
-                0 => i18n::tf("macro_step_wait", &[&s.delay_ms.to_string()]),
-                1 if !s.name.is_empty() => i18n::tf("macro_step_click_named", &[&s.name]),
-                1 => {
-                    let btn_key = match s.button.min(2) {
-                        1 => "macro_step_right_click",
-                        2 => "macro_step_middle_click",
-                        _ => "macro_step_left_click",
-                    };
-                    i18n::tf(
-                        "macro_step_click_at",
-                        &[i18n::t(btn_key), &s.x.to_string(), &s.y.to_string()],
-                    )
+    let mut ms_hasher = std::collections::hash_map::DefaultHasher::new();
+    locale_code.hash(&mut ms_hasher);
+    doc.steps.len().hash(&mut ms_hasher);
+    st.selected_step.hash(&mut ms_hasher);
+    let is_playing_now = live.state == STATE_PLAYING;
+    is_playing_now.hash(&mut ms_hasher);
+    if is_playing_now {
+        live.current_macro_step.hash(&mut ms_hasher);
+    }
+    for s in &doc.steps {
+        s.enabled.hash(&mut ms_hasher);
+        s.step_type.hash(&mut ms_hasher);
+        s.delay_ms.hash(&mut ms_hasher);
+        s.max_delay_ms.hash(&mut ms_hasher);
+        s.name.hash(&mut ms_hasher);
+        s.button.hash(&mut ms_hasher);
+        s.x.hash(&mut ms_hasher);
+        s.y.hash(&mut ms_hasher);
+        s.vk_code.hash(&mut ms_hasher);
+        s.modifiers.hash(&mut ms_hasher);
+        s.text.hash(&mut ms_hasher);
+        s.scroll_delta.hash(&mut ms_hasher);
+        s.repeat_count.hash(&mut ms_hasher);
+    }
+    if model_changed(2, ms_hasher.finish()) {
+        let rows: Vec<StepRow> = doc
+            .steps
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let desc = match s.step_type {
+                    0 if s.max_delay_ms > s.delay_ms => i18n::tf(
+                        "macro_step_wait_range",
+                        &[&s.delay_ms.to_string(), &s.max_delay_ms.to_string()],
+                    ),
+                    0 => i18n::tf("macro_step_wait", &[&s.delay_ms.to_string()]),
+                    1 if !s.name.is_empty() => i18n::tf("macro_step_click_named", &[&s.name]),
+                    1 => {
+                        let btn_key = match s.button.min(2) {
+                            1 => "macro_step_right_click",
+                            2 => "macro_step_middle_click",
+                            _ => "macro_step_left_click",
+                        };
+                        i18n::tf(
+                            "macro_step_click_at",
+                            &[i18n::t(btn_key), &s.x.to_string(), &s.y.to_string()],
+                        )
+                    }
+                    2 => i18n::tf("macro_step_press", &[&format_hotkey(s.vk_code, s.modifiers)]),
+                    3 => i18n::tf("macro_step_type", &[&s.text]),
+                    4 => i18n::tf("macro_step_scroll", &[&s.scroll_delta.to_string()]),
+                    _ => i18n::t("macro_step_generic").into(),
+                };
+                let meta = if s.step_type == 0 {
+                    String::new()
+                } else {
+                    let mut m = Vec::new();
+                    if s.repeat_count > 1 {
+                        m.push(format!("×{}", s.repeat_count));
+                    }
+                    m.join(" ")
+                };
+                StepRow {
+                    enabled: s.enabled,
+                    step_kind: s.step_type as i32,
+                    index_label: format!("{}", i + 1).into(),
+                    desc: desc.into(),
+                    meta: meta.into(),
+                    selected: st.selected_step == Some(i),
+                    playing: is_playing_now && live.current_macro_step == i as i32,
                 }
-                2 => i18n::tf("macro_step_press", &[&format_hotkey(s.vk_code, s.modifiers)]),
-                3 => i18n::tf("macro_step_type", &[&s.text]),
-                4 => i18n::tf("macro_step_scroll", &[&s.scroll_delta.to_string()]),
-                _ => i18n::t("macro_step_generic").into(),
-            };
-            let meta = if s.step_type == 0 {
-                String::new()
-            } else {
-                let mut m = Vec::new();
-                if s.repeat_count > 1 {
-                    m.push(format!("×{}", s.repeat_count));
-                }
-                m.join(" ")
-            };
-            StepRow {
-                enabled: s.enabled,
-                step_kind: s.step_type as i32,
-                index_label: format!("{}", i + 1).into(),
-                desc: desc.into(),
-                meta: meta.into(),
-                selected: st.selected_step == Some(i),
-                playing: live.state == STATE_PLAYING && live.current_macro_step == i as i32,
-            }
-        })
-        .collect();
-    ui.set_macro_steps(ModelRc::new(VecModel::from(rows)));
+            })
+            .collect();
+        ui.set_macro_steps(ModelRc::new(VecModel::from(rows)));
+    }
 
     if let Some(idx) = st.selected_step.filter(|&i| i < doc.steps.len()) {
         let s = &doc.steps[idx];
@@ -504,23 +576,15 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         cfg.safety.target_title.clone().into()
     });
     ui.set_bg_mode(cfg.safety.background_window_mode);
-    let saved: Vec<SavedMacroItem> = st
-        .saved_macros
-        .iter()
-        .map(|(n, step_count, _key)| SavedMacroItem {
-            name: n.clone().into(),
-            meta: format!(
-                "{step_count} {}",
-                if *step_count == 1 {
-                    i18n::t("common_step_one")
-                } else {
-                    i18n::t("common_step_many")
-                }
-            )
-            .into(),
-            active: doc.name == *n,
-        })
-        .collect();
+    let mut sm_hasher = std::collections::hash_map::DefaultHasher::new();
+    locale_code.hash(&mut sm_hasher);
+    st.saved_macros.len().hash(&mut sm_hasher);
+    for (n, step_count, _key) in &st.saved_macros {
+        n.hash(&mut sm_hasher);
+        step_count.hash(&mut sm_hasher);
+        (doc.name == *n).hash(&mut sm_hasher);
+    }
+    let sm_changed = model_changed(3, sm_hasher.finish());
     let macro_is_saved = st.saved_macros.iter().any(|(n, ..)| n == &doc.name);
     let macro_sig = macro_signature(&doc);
     let macro_edited = macro_is_saved && st.macro_baseline.as_deref() != Some(macro_sig.as_str());
@@ -553,22 +617,77 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         i18n::t("macro_preset_unsaved").to_string()
     };
     ui.set_active_preset_label(preset_lbl.into());
-    ui.set_saved_macros(ModelRc::new(VecModel::from(saved)));
-    ui.set_hud_show_status(cfg.hud.show_status);
-    ui.set_hud_show_clicks(cfg.hud.show_clicks);
-    ui.set_hud_show_cps(cfg.hud.show_cps);
-    ui.set_hud_show_clicker_btn(cfg.hud.show_clicker_btn);
-    ui.set_hud_show_play_btn(cfg.hud.show_play_btn);
-    ui.set_hud_show_rec_btn(cfg.hud.show_rec_btn);
-    ui.set_hud_show_open_btn(cfg.hud.show_open_btn);
+    if sm_changed {
+        let saved: Vec<SavedMacroItem> = st
+            .saved_macros
+            .iter()
+            .map(|(n, step_count, _key)| SavedMacroItem {
+                name: n.clone().into(),
+                meta: format!(
+                    "{step_count} {}",
+                    if *step_count == 1 {
+                        i18n::t("common_step_one")
+                    } else {
+                        i18n::t("common_step_many")
+                    }
+                )
+                .into(),
+                active: doc.name == *n,
+            })
+            .collect();
+        ui.set_saved_macros(ModelRc::new(VecModel::from(saved)));
+    }
+    if cfg.plugins.is_enabled(plugins::PLUGIN_FLOATING_BAR) {
+        ui.set_hud_show_status(cfg.hud.show_status);
+        ui.set_hud_show_clicks(cfg.hud.show_clicks);
+        ui.set_hud_show_cps(cfg.hud.show_cps);
+        ui.set_hud_show_clicker_btn(cfg.hud.show_clicker_btn);
+        ui.set_hud_show_play_btn(cfg.hud.show_play_btn);
+        ui.set_hud_show_rec_btn(cfg.hud.show_rec_btn);
+        ui.set_hud_show_open_btn(cfg.hud.show_open_btn);
+    }
 
     let p_count = cfg.plugins.enabled_count();
-    let p_query = ui.get_plugin_search_text().to_string();
     ui.set_plugins_enabled_count(p_count as i32);
     ui.set_plugins_status_text(crate::plugins::plugin_status_text(p_count).into());
-    ui.set_plugins(ModelRc::new(VecModel::from(
-        crate::plugins::build_plugin_items(&cfg.plugins, &p_query),
-    )));
+    // Skip building plugin cards & scanning plugin cache dirs unless Plugins tab is active.
+    if ui.get_active_tab() == crate::plugins::TAB_PLUGINS {
+        let p_query = ui.get_plugin_search_text().to_string();
+        let p_filter = ui.get_plugin_filter();
+        let plugin_items: Vec<PluginItem> = crate::plugins::build_plugin_items(&cfg.plugins, &p_query)
+            .into_iter()
+            .filter(|it| match p_filter {
+                1 => it.enabled,
+                2 => !it.enabled,
+                _ => true,
+            })
+            .collect();
+    let mut pl_hasher = std::collections::hash_map::DefaultHasher::new();
+    use slint::Model;
+    plugin_items.len().hash(&mut pl_hasher);
+    for item in &plugin_items {
+        item.id.as_str().hash(&mut pl_hasher);
+        item.name.as_str().hash(&mut pl_hasher);
+        item.desc.as_str().hash(&mut pl_hasher);
+        item.icon_kind.hash(&mut pl_hasher);
+        item.enabled.hash(&mut pl_hasher);
+        let sc = item.settings.row_count();
+        sc.hash(&mut pl_hasher);
+        for si in 0..sc {
+            if let Some(s) = item.settings.row_data(si) {
+                s.key.as_str().hash(&mut pl_hasher);
+                s.label.as_str().hash(&mut pl_hasher);
+                s.kind.hash(&mut pl_hasher);
+                s.value.as_str().hash(&mut pl_hasher);
+                s.placeholder.as_str().hash(&mut pl_hasher);
+                s.action_label.as_str().hash(&mut pl_hasher);
+            }
+        }
+    }
+    if model_changed(4, pl_hasher.finish()) {
+        ui.set_plugins(ModelRc::new(VecModel::from(plugin_items)));
+    }
+    }
 
     if let Some(hud) = st.hud.as_ref() {
         hud.global::<Fx>().set_on(cfg.safety.effects);
@@ -652,11 +771,12 @@ pub(crate) fn sync_update_ui(ui: &MainWindow, st: &UiState) {
         notes.simple
     };
     let list_len = list.len();
+    let locale_code = i18n::current_code().to_string();
     thread_local! {
-        static LAST_CHANGELOG: RefCell<Option<(String, i32, usize)>> = const { RefCell::new(None) };
+        static LAST_CHANGELOG: RefCell<Option<(String, String, i32, usize)>> = const { RefCell::new(None) };
     }
     let needs_rebuild = LAST_CHANGELOG.with(|cell| {
-        let key = (notes_version.clone(), detail_mode, list_len);
+        let key = (locale_code.clone(), notes_version.clone(), detail_mode, list_len);
         let mut guard = cell.borrow_mut();
         if guard.as_ref() == Some(&key) {
             false
@@ -812,12 +932,18 @@ pub(crate) fn refresh_pick_overlay(e: &Engine, s: &UiState) {
                 }
             }
         }
-        o.update(&title, &spots, drag_rect);
+        let selected_spot = if s.pick_mode == PickMode::MultiClick && s.dragging_spot.is_none() {
+            s.selected_spot
+        } else {
+            None
+        };
+        o.update_with_spot_bar(&title, &spots, drag_rect, selected_spot);
     }
 }
 
 pub(crate) struct PickCleanup {
     overlay: Option<overlay::PickOverlay>,
+    spot_gear: Option<SpotGearWindow>,
     restore_hud: bool,
     show_main: bool,
     unminimize_main: bool,
@@ -826,6 +952,9 @@ pub(crate) struct PickCleanup {
 impl PickCleanup {
     /// Runs Win32/Slint window teardown & restore AFTER any `RefCell<UiState>` borrow is dropped.
     pub(crate) fn finish(self, u: &MainWindow, st: &RefCell<UiState>) {
+        if let Some(sg) = self.spot_gear {
+            let _ = sg.hide();
+        }
         drop(self.overlay);
         if self.restore_hud {
             let hud_clone = st.borrow().hud.as_ref().map(|h| h.as_weak());
@@ -854,6 +983,9 @@ pub(crate) fn take_pick_cleanup(s: &mut UiState) -> PickCleanup {
     s.color_drag_cur = None;
     s.color_hover_pt = None;
     s.color_hover_rect = None;
+    s.selected_spot = None;
+    s.dragging_spot = None;
+    let spot_gear = s.spot_gear.take();
     let overlay = s.pick_overlay.take();
     s.color_snapshot.take();
     let restore_hud = std::mem::replace(&mut s.pick_hid_hud, false);
@@ -861,6 +993,7 @@ pub(crate) fn take_pick_cleanup(s: &mut UiState) -> PickCleanup {
     let unminimize_main = std::mem::replace(&mut s.pick_minimized, false);
     PickCleanup {
         overlay,
+        spot_gear,
         restore_hud,
         show_main,
         unminimize_main,
@@ -869,6 +1002,9 @@ pub(crate) fn take_pick_cleanup(s: &mut UiState) -> PickCleanup {
 
 pub(crate) fn end_pick(u: &MainWindow, s: &mut UiState) {
     let c = take_pick_cleanup(s);
+    if let Some(sg) = c.spot_gear {
+        let _ = sg.hide();
+    }
     drop(c.overlay);
     if c.restore_hud {
         if let Some(h) = s.hud.as_ref() {
@@ -952,22 +1088,30 @@ pub(crate) fn sync_live(
         hk_rec_bind,
         click_block,
         hud_cfg,
+        screen_trigger_on,
     ) = {
         let c = eng.config.lock().unwrap();
+        let multi_on = c.plugins.is_enabled(plugins::PLUGIN_MULTI_SPOT);
+        let eff_target = if c.clicker.target_mode == 2 && !multi_on {
+            0
+        } else {
+            c.clicker.target_mode
+        };
         let block = clicker_start_block_reason(&c);
         let hud = if st.hud.is_some() { Some(c.hud) } else { None };
         (
             c.clicker.effective_cps(),
             c.clicker.button,
-            c.clicker.target_mode,
+            eff_target,
             c.clicker.fixed_x,
             c.clicker.fixed_y,
-            c.clicker.multi_points.len(),
+            if multi_on { c.clicker.multi_points.len() } else { 0 },
             c.hotkeys.clicker_toggle,
             c.hotkeys.macro_play,
             c.hotkeys.macro_record,
             block,
             hud,
+            c.plugins.is_enabled(plugins::PLUGIN_SCREEN_TRIGGER),
         )
     };
 
@@ -1037,28 +1181,30 @@ pub(crate) fn sync_live(
         .into(),
     );
 
-    let watching = live.state == STATE_WATCHING;
-    ui.set_is_watching(watching);
-    if watching {
-        let unit = if color_hits == 1 {
-            i18n::t("common_match_one")
+    if screen_trigger_on {
+        let watching = live.state == STATE_WATCHING;
+        ui.set_is_watching(watching);
+        if watching {
+            let unit = if color_hits == 1 {
+                i18n::t("common_match_one")
+            } else {
+                i18n::t("common_match_many")
+            };
+            ui.set_color_footer_sub(
+                i18n::tf("trigger_footer_watching", &[&color_hits.to_string(), unit]).into(),
+            );
+        } else if color_hits > 0 {
+            let unit = if color_hits == 1 {
+                i18n::t("common_match_one")
+            } else {
+                i18n::t("common_match_many")
+            };
+            ui.set_color_footer_sub(
+                i18n::tf("trigger_footer_stopped", &[&color_hits.to_string(), unit]).into(),
+            );
         } else {
-            i18n::t("common_match_many")
-        };
-        ui.set_color_footer_sub(
-            i18n::tf("trigger_footer_watching", &[&color_hits.to_string(), unit]).into(),
-        );
-    } else if color_hits > 0 {
-        let unit = if color_hits == 1 {
-            i18n::t("common_match_one")
-        } else {
-            i18n::t("common_match_many")
-        };
-        ui.set_color_footer_sub(
-            i18n::tf("trigger_footer_stopped", &[&color_hits.to_string(), unit]).into(),
-        );
-    } else {
-        ui.set_color_footer_sub(i18n::t("trigger_footer_ready").into());
+            ui.set_color_footer_sub(i18n::t("trigger_footer_ready").into());
+        }
     }
 
     let top_stats = if click_countdown {

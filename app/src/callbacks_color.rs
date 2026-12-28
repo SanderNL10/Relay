@@ -1,5 +1,12 @@
 use crate::callbacks_macro::cancel_capture;
+use crate::engine::lock_or_recover;
 use crate::*;
+
+fn screen_trigger_on(e: &Engine) -> bool {
+    lock_or_recover(&e.config)
+        .plugins
+        .is_enabled(plugins::PLUGIN_SCREEN_TRIGGER)
+}
 
 pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
     {
@@ -7,6 +14,9 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_capture_color_image(move || {
+            if !screen_trigger_on(&e) {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             e.stop_all();
             if let Some(u) = uw.upgrade() {
@@ -80,9 +90,12 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_color_search_scope(move |scope| {
+            if !screen_trigger_on(&e) {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             {
-                let mut c = e.config.lock().unwrap();
+                let mut c = lock_or_recover(&e.config);
                 c.color.search_scope = scope.clamp(0, 1) as u8;
                 storage::save_config(&c);
             }
@@ -97,6 +110,9 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_pick_color_area(move || {
+            if !screen_trigger_on(&e) {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
@@ -112,9 +128,12 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_color_tol(move |p| {
+            if !screen_trigger_on(&e) {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             {
-                let mut c = e.config.lock().unwrap();
+                let mut c = lock_or_recover(&e.config);
                 c.color.tolerance_preset = p.clamp(0, 2) as u8;
                 storage::save_config(&c);
             }
@@ -128,9 +147,12 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_color_action(move |a| {
+            if !screen_trigger_on(&e) {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             {
-                let mut c = e.config.lock().unwrap();
+                let mut c = lock_or_recover(&e.config);
                 c.color.action = a.clamp(0, 1) as u8;
                 storage::save_config(&c);
             }
@@ -145,17 +167,18 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_open_color_macro_picker(move || {
+            if !screen_trigger_on(&e) {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             let Some(u) = uw.upgrade() else {
                 return;
             };
             let opening = !u.get_color_macro_menu_open();
             if opening {
-                if st.borrow().saved_macros.is_empty() {
-                    st.borrow_mut().refresh_saved_macros();
-                }
+                st.borrow_mut().refresh_saved_macros();
                 let (kind, target_name) = {
-                    let c = e.config.lock().unwrap();
+                    let c = lock_or_recover(&e.config);
                     (c.color.macro_target_kind, c.color.macro_target_name.clone())
                 };
                 let items: Vec<WindowItem> = st
@@ -177,14 +200,17 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_select_color_macro(move |idx| {
+            if !screen_trigger_on(&e) {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             if idx < 0 {
-                let mut c = e.config.lock().unwrap();
+                let mut c = lock_or_recover(&e.config);
                 c.color.macro_target_kind = 0;
                 c.color.macro_target_name.clear();
                 storage::save_config(&c);
             } else if let Some((name, _, _)) = st.borrow().saved_macros.get(idx as usize).cloned() {
-                let mut c = e.config.lock().unwrap();
+                let mut c = lock_or_recover(&e.config);
                 c.color.macro_target_kind = 1;
                 c.color.macro_target_name = name;
                 storage::save_config(&c);
@@ -200,6 +226,9 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_browse_color_macro(move || {
+            if !screen_trigger_on(&e) {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             let prev_suppress = e.suppress_hotkeys.swap(true, Ordering::SeqCst);
             let picked = win_app::open_macro_dialog();
@@ -210,7 +239,7 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             match storage::import_macro_from_path(&path) {
                 Ok(doc) if doc.steps.iter().any(|s| s.enabled) => {
                     {
-                        let mut c = e.config.lock().unwrap();
+                        let mut c = lock_or_recover(&e.config);
                         c.color.macro_target_kind = 2;
                         c.color.macro_target_name = path.to_string_lossy().into_owned();
                         storage::save_config(&c);
@@ -239,9 +268,12 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_color_button(move |b| {
+            if !screen_trigger_on(&e) {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             {
-                let mut c = e.config.lock().unwrap();
+                let mut c = lock_or_recover(&e.config);
                 c.color.button = b.clamp(0, 2) as u8;
                 storage::save_config(&c);
             }
@@ -255,9 +287,12 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_color_after_match(move |v| {
+            if !screen_trigger_on(&e) {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             {
-                let mut c = e.config.lock().unwrap();
+                let mut c = lock_or_recover(&e.config);
                 c.color.stop_after_match = v == 1;
                 storage::save_config(&c);
             }
@@ -269,8 +304,11 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
     {
         let e = eng.clone();
         ui.on_set_color_cooldown(move |s| {
+            if !screen_trigger_on(&e) {
+                return;
+            }
             if let Ok(v) = s.trim().parse::<u32>() {
-                let mut c = e.config.lock().unwrap();
+                let mut c = lock_or_recover(&e.config);
                 c.color.cooldown_ms = v.clamp(50, 10_000);
                 storage::save_config(&c);
             }
@@ -281,16 +319,27 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_color_watch(move || {
+            if !screen_trigger_on(&e) {
+                return;
+            }
             if e.state.load(Ordering::Relaxed) == STATE_WATCHING {
                 e.stop_all();
                 return;
             }
             let (color_cfg, has_tmpl) = {
-                let c = e.config.lock().unwrap();
-                let t = e.color_template.lock().unwrap();
+                let c = lock_or_recover(&e.config);
+                let t = lock_or_recover(&e.color_template);
                 (c.color.clone(), t.is_some())
             };
-            if !has_tmpl {
+            let is_ocr = color_cfg.trigger_kind == 1;
+            if is_ocr {
+                if color_cfg.ocr_text.trim().is_empty() {
+                    if let Some(u) = uw.upgrade() {
+                        show_toast(&u, &mut st.borrow_mut(), i18n::t("trigger_toast_capture_first"));
+                    }
+                    return;
+                }
+            } else if !has_tmpl {
                 if let Some(u) = uw.upgrade() {
                     show_toast(&u, &mut st.borrow_mut(), i18n::t("trigger_toast_capture_first"));
                 }
@@ -304,10 +353,7 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             }
             if color_cfg.action == 1 {
                 let valid = match color_cfg.macro_target_kind {
-                    0 => e
-                        .macro_doc
-                        .lock()
-                        .unwrap()
+                    0 => lock_or_recover(&e.macro_doc)
                         .steps
                         .iter()
                         .any(|s| s.enabled),

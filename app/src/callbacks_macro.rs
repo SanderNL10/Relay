@@ -28,6 +28,40 @@ pub(crate) fn cancel_capture(s: &mut UiState, e: &Engine) {
 }
 
 pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_add_macro_screen(move || {
+            if e.state.load(Ordering::Relaxed) == STATE_RECORDING {
+                return;
+            }
+            if !lock_or_recover(&e.config)
+                .plugins
+                .is_enabled(plugins::PLUGIN_SCREEN_TRIGGER)
+            {
+                return;
+            }
+            sfx::play(sfx::Sound::Tap);
+            let idx = {
+                let mut d = lock_or_recover(&e.macro_doc);
+                d.steps.push(MacroStep {
+                    step_type: 5,
+                    enabled: true,
+                    wait_screen_mode: 1,
+                    wait_screen_text: "".to_string(),
+                    wait_screen_timeout_ms: 10_000,
+                    ..Default::default()
+                });
+                d.steps.len() - 1
+            };
+            let mut s = st.borrow_mut();
+            s.selected_step = Some(idx);
+            if let Some(u) = uw.upgrade() {
+                sync_all(&u, &e, &s, true);
+            }
+        });
+    }
     // Wire Macro Callbacks
     {
         let uw = ui.as_weak();
@@ -103,6 +137,12 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_macro_humanize(move || {
+            if !lock_or_recover(&e.config)
+                .plugins
+                .is_enabled(plugins::PLUGIN_HUMANIZE)
+            {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             {
                 let mut d = lock_or_recover(&e.macro_doc);
@@ -409,6 +449,9 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_step_hold_preset(move |ms| {
+            if e.state.load(Ordering::Relaxed) == STATE_RECORDING {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             if let Some(idx) = st.borrow().selected_step {
                 let mut d = lock_or_recover(&e.macro_doc);
@@ -427,6 +470,9 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_step_after_preset(move |ms| {
+            if e.state.load(Ordering::Relaxed) == STATE_RECORDING {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             if let Some(idx) = st.borrow().selected_step {
                 let mut d = lock_or_recover(&e.macro_doc);
@@ -563,12 +609,12 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                         Err(_) => step.max_delay_ms,
                     };
                     if let Ok(v) = x.trim().parse::<i32>() {
-                        step.x = v;
+                        step.x = v.clamp(-32768, 32767);
                     }
                     if let Ok(v) = y.trim().parse::<i32>() {
-                        step.y = v;
+                        step.y = v.clamp(-32768, 32767);
                     }
-                    step.text = txt.to_string();
+                    step.text = txt.chars().take(4096).collect();
                     let hold_raw = hold.trim();
                     step.hold_ms = if hold_raw.is_empty() {
                         0

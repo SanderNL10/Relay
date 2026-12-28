@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = [
+    "relay-plugin-sdk",
+]
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+strip = true
+panic = "abort"

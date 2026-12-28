@@ -33,6 +33,13 @@ fn main() {
     res.set("FileDescription", "Relay");
     res.compile()
         .expect("failed to compile Windows icon resource");
+
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-lib=delayimp");
+        for dll in ["mfplat.dll", "mfreadwrite.dll"] {
+            println!("cargo:rustc-link-arg=/DELAYLOAD:{dll}");
+        }
+    }
 }
 
 fn generate_i18n_table() {

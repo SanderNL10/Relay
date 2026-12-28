@@ -1930,6 +1930,9 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "color_quant",
+ "gif",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png",
@@ -3226,13 +3229,15 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "relay"
-version = "2.13.1"
+version = "3.0.0"
 dependencies = [
  "flate2",
+ "image",
  "serde",
  "serde_json",
  "slint",
  "slint-build",
+ "windows",
  "windows-sys 0.59.0",
  "winresource",
 ]

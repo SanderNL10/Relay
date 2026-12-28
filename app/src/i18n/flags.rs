@@ -381,6 +381,14 @@ fn render_flag(code: &str) -> Vec<u8> {
     buf
 }
 
+pub fn clear_cache() {
+    CACHE.with(|cache| {
+        let mut map = cache.borrow_mut();
+        map.clear();
+        map.shrink_to_fit();
+    });
+}
+
 pub fn flag_image(code: &'static str) -> Image {
     CACHE.with(|cache| {
         let mut map = cache.borrow_mut();

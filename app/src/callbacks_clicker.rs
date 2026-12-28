@@ -12,6 +12,40 @@ fn update_config(eng: &Engine, f: impl FnOnce(&mut AppConfig)) {
 }
 
 pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_set_click_mode(move |m| {
+            sfx::play(sfx::Sound::Tap);
+            update_config(&e, |c| c.clicker.mode = m.clamp(0, 1) as u8);
+            if let Some(u) = uw.upgrade() {
+                u.set_click_mode(m.clamp(0, 1));
+                sync_all(&u, &e, &st.borrow(), false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_set_scroll_dir(move |d| {
+            sfx::play(sfx::Sound::Tap);
+            update_config(&e, |c| c.clicker.scroll_dir = d.clamp(0, 1) as u8);
+            if let Some(u) = uw.upgrade() {
+                u.set_scroll_dir(d.clamp(0, 1));
+                sync_all(&u, &e, &st.borrow(), false);
+            }
+        });
+    }
+    {
+        let e = eng.clone();
+        ui.on_set_scroll_amount(move |s| {
+            if let Ok(v) = s.trim().parse::<u32>() {
+                update_config(&e, |c| c.clicker.scroll_amount = v.clamp(1, 20));
+            }
+        });
+    }
     // Wire Clicker Callbacks
     {
         let uw = ui.as_weak();
@@ -159,7 +193,13 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let st = state.clone();
         ui.on_set_click_target_mode(move |v| {
             sfx::play(sfx::Sound::Tap);
-            update_config(&e, |c| c.clicker.target_mode = v.clamp(0, 2) as u8);
+            update_config(&e, |c| {
+                let mut mode = v.clamp(0, 2) as u8;
+                if mode == 2 && !c.plugins.is_enabled(crate::plugins::PLUGIN_MULTI_SPOT) {
+                    mode = 0;
+                }
+                c.clicker.target_mode = mode;
+            });
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
             }
@@ -200,6 +240,15 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_pick_multi(move || {
+            let multi_on = e
+                .config
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .plugins
+                .is_enabled(crate::plugins::PLUGIN_MULTI_SPOT);
+            if !multi_on {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             let mut s = st.borrow_mut();
             if let Some(u) = uw.upgrade() {
@@ -214,11 +263,25 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_remove_multi(move |idx| {
+            let multi_on = e
+                .config
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .plugins
+                .is_enabled(crate::plugins::PLUGIN_MULTI_SPOT);
+            if !multi_on {
+                return;
+            }
             sfx::play(sfx::Sound::Stop);
             let snapshot = {
                 let mut c = e.config.lock().unwrap_or_else(|e| e.into_inner());
                 if idx >= 0 && (idx as usize) < c.clicker.multi_points.len() {
-                    c.clicker.multi_points.remove(idx as usize);
+                    let i = idx as usize;
+                    c.clicker.multi_points.remove(i);
+                    if i < c.clicker.multi_spots.len() {
+                        c.clicker.multi_spots.remove(i);
+                    }
+                    c.clicker.sync_multi_points_from_spots();
                     Some(c.clone())
                 } else {
                     None
@@ -237,8 +300,20 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_clear_multi(move || {
+            let multi_on = e
+                .config
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .plugins
+                .is_enabled(crate::plugins::PLUGIN_MULTI_SPOT);
+            if !multi_on {
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
-            update_config(&e, |c| c.clicker.multi_points.clear());
+            update_config(&e, |c| {
+                c.clicker.multi_points.clear();
+                c.clicker.multi_spots.clear();
+            });
             if let Some(u) = uw.upgrade() {
                 sync_all(&u, &e, &st.borrow(), false);
             }
@@ -277,6 +352,28 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_toggle_click_humanize(move || {
+            let plugin_on = e
+                .config
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .plugins
+                .is_enabled(crate::plugins::PLUGIN_HUMANIZE);
+            if !plugin_on {
+                update_config(&e, |c| {
+                    if c.clicker.humanize {
+                        c.clicker.humanize = false;
+                    }
+                });
+                if let Some(u) = uw.upgrade() {
+                    show_toast(
+                        &u,
+                        &mut st.borrow_mut(),
+                        i18n::tf("plugin_enable_first", &[i18n::t("plugin_humanize_name")]),
+                    );
+                    sync_all(&u, &e, &st.borrow(), false);
+                }
+                return;
+            }
             sfx::play(sfx::Sound::Tap);
             update_config(&e, |c| c.clicker.humanize = !c.clicker.humanize);
             if let Some(u) = uw.upgrade() {
@@ -293,12 +390,18 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
             if idle {
                 let (trig, target_mode, mp_empty, bg_no_win, needs_grace, hk_str) = {
                     let c = e.config.lock().unwrap_or_else(|e| e.into_inner());
+                    let multi_on = c.plugins.is_enabled(crate::plugins::PLUGIN_MULTI_SPOT);
+                    let eff_target = if c.clicker.target_mode == 2 && !multi_on {
+                        0
+                    } else {
+                        c.clicker.target_mode
+                    };
                     (
                         c.clicker.trigger_mode,
-                        c.clicker.target_mode,
+                        eff_target,
                         c.clicker.multi_points.is_empty(),
                         c.safety.background_window_mode && c.safety.target_hwnd == 0,
-                        c.clicker.target_mode == 0
+                        eff_target == 0
                             && c.clicker.start_delay_sec == 0
                             && !c.safety.background_window_mode,
                         format_hotkey(

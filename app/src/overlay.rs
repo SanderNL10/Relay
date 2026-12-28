@@ -269,12 +269,20 @@ impl PickOverlay {
             };
             // First presentation must succeed before the window is shown; a layered window
             // without presented content is invisible yet still captures clicks.
-            if !o.render_frame("", &[], None) {
+            if !o.render_frame("", &[], None, None) {
                 return None;
             }
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             Some(o)
         }
+    }
+
+    pub fn bounds(&self) -> (i32, i32, i32, i32) {
+        (self.x, self.y, self.w, self.h)
+    }
+
+    pub fn dpi(&self) -> u32 {
+        self.fonts.dpi as u32
     }
 
     /// Redraws the overlay into its persistent surface and presents it at `(x, y)`.
@@ -284,6 +292,7 @@ impl PickOverlay {
         title: &str,
         spots: &[(i32, i32)],
         drag_rect: Option<(i32, i32, i32, i32)>,
+        selected_spot: Option<usize>,
     ) -> bool {
         let mut guard = self.surface.borrow_mut();
         let Some(surface) = guard.as_mut() else {
@@ -306,6 +315,9 @@ impl PickOverlay {
                 self_hwnd, screen, &dst, &size, mem, &src, 0, &blend, ULW_ALPHA,
             ) != 0;
         };
+        let spot_bar = selected_spot
+            .and_then(|i| spots.get(i).copied())
+            .map(|(sx, sy)| compute_spot_bar_rect_for_dpi(sx, sy, x, y, w, h, self.fonts.dpi as u32));
         render_core(
             surface,
             &self.fonts,
@@ -314,21 +326,22 @@ impl PickOverlay {
             title,
             spots,
             drag_rect,
+            spot_bar,
             self.frozen.as_ref(),
             &mut present,
         );
         presented
     }
 
-    /// Redraws the overlay: frozen screenshot (if active) or corner vignette, one-line banner
-    /// on the primary monitor, active selection cutout, and spot markers.
-    pub fn update(
+    /// Redraws the overlay, optionally showing the 5-icon Multi-Spot action bar above `selected_spot`.
+    pub fn update_with_spot_bar(
         &self,
         title: &str,
         spots: &[(i32, i32)],
         drag_rect: Option<(i32, i32, i32, i32)>,
+        selected_spot: Option<usize>,
     ) {
-        if self.render_frame(title, spots, drag_rect) {
+        if self.render_frame(title, spots, drag_rect, selected_spot) {
             if self.hidden_after_failure.replace(false) {
                 unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
             }
@@ -353,6 +366,7 @@ fn render_core(
     title: &str,
     spots: &[(i32, i32)],
     drag_rect: Option<(i32, i32, i32, i32)>,
+    spot_bar: Option<(i32, i32, i32, i32)>,
     frozen: Option<&FrozenBg>,
     present: &mut dyn FnMut(HDC, HDC),
 ) {
@@ -632,6 +646,118 @@ fn render_core(
             }
         }
 
+        // 5-icon floating action bar above the selected Multi-Spot
+        if let Some((bl, bt, br, bb)) = spot_bar {
+            let (l, t, r, b) = (bl - ox, bt - oy, br - ox, bb - oy);
+            let rect = (l as f32, t as f32, r as f32, b as f32);
+            surface
+                .prev_dirty_rects
+                .push((l - 8, t - 8, r + 8, b + 8));
+            shade(px, w, h, l - 4, t - 4, r + 4, b + 4, |x, y| {
+                let d = sd_round_rect(x, y, rect, 10.0);
+                [(PANEL, cover(d) * 0.96), (0xFFFFFF, cover(d.abs() - 0.6) * 0.16)]
+            });
+            let bar_w = r - l;
+            let bar_h = b - t;
+            let pad = (bar_h * 8 / SPOT_BAR_H).max(4);
+            let slot_w = (bar_w - pad * 2) / 5;
+            let labels = ["⚙", "⧉", "", "", "✕"];
+            SelectObject(mem, font_title);
+            for (i, sym) in labels.iter().enumerate() {
+                let cx = l + pad + (i as i32) * slot_w + slot_w / 2;
+                let cy = t + bar_h / 2;
+                if i == 2 {
+                    // Draw a crisp DPI-scaled clipboard icon for Paste (avoids missing ⎀ glyph).
+                    let u = ((bar_h as f32) / 36.0).max(1.0);
+                    let stroke = (1.3 * u).max(1.0);
+                    let hw = 4.5 * u;
+                    let hh = 5.5 * u;
+                    shade(
+                        px,
+                        w,
+                        h,
+                        (cx as f32 - hw - 2.0) as i32,
+                        (cy as f32 - hh - 3.0) as i32,
+                        (cx as f32 + hw + 2.0) as i32,
+                        (cy as f32 + hh + 2.0) as i32,
+                        |x, y| {
+                            let d_body = sd_round_rect(
+                                x,
+                                y,
+                                (
+                                    cx as f32 - hw,
+                                    cy as f32 - hh + 1.0 * u,
+                                    cx as f32 + hw,
+                                    cy as f32 + hh,
+                                ),
+                                1.6 * u,
+                            );
+                            let d_clip = sd_round_rect(
+                                x,
+                                y,
+                                (
+                                    cx as f32 - 2.4 * u,
+                                    cy as f32 - hh - 1.2 * u,
+                                    cx as f32 + 2.4 * u,
+                                    cy as f32 - hh + 2.0 * u,
+                                ),
+                                1.0 * u,
+                            );
+                            [
+                                (0xFFFFFF, cover(d_body.abs() - stroke * 0.5) * 0.92),
+                                (0xFFFFFF, cover(d_clip) * 0.92),
+                            ]
+                        },
+                    );
+                    continue;
+                }
+                if i == 3 {
+                    // Draw a crisp DPI-scaled 4-way move cross (avoids missing ✥ glyph).
+                    let u = ((bar_h as f32) / 36.0).max(1.0);
+                    let arm = 5.2 * u;
+                    let th = 0.85 * u;
+                    let tip = 2.6 * u;
+                    let cxf = cx as f32;
+                    let cyf = cy as f32;
+                    shade(
+                        px,
+                        w,
+                        h,
+                        (cxf - arm - 3.0) as i32,
+                        (cyf - arm - 3.0) as i32,
+                        (cxf + arm + 3.0) as i32,
+                        (cyf + arm + 3.0) as i32,
+                        |x, y| {
+                            let dx = (x - cxf).abs();
+                            let dy = (y - cyf).abs();
+                            let on_h = dx <= arm && dy <= th;
+                            let on_v = dy <= arm && dx <= th;
+                            let on_tip_h = dx >= arm - tip && dx <= arm && dy <= (arm - dx);
+                            let on_tip_v = dy >= arm - tip && dy <= arm && dx <= (arm - dy);
+                            let a = if on_h || on_v || on_tip_h || on_tip_v {
+                                0.92
+                            } else {
+                                0.0
+                            };
+                            [(0xFFFFFF, a), (0xFFFFFF, 0.0)]
+                        },
+                    );
+                    continue;
+                }
+                SetTextColor(mem, if i == 4 { 0x00_5C_5C_FF } else { INK_TEXT });
+                let wtxt: Vec<u16> = sym.encode_utf16().collect();
+                let sz = measure(mem, &wtxt);
+                let tx = cx - sz.cx / 2;
+                let ty = t + (bar_h - sz.cy) / 2;
+                TextOutW(mem, tx, ty, wtxt.as_ptr(), wtxt.len() as i32);
+                if sz.cx > 0 && sz.cy > 0 {
+                    surface
+                        .text_rects
+                        .push((tx - 2, ty - 2, tx + sz.cx + 2, ty + sz.cy + 2));
+                }
+            }
+        }
+
         GdiFlush();
         // GDI leaves alpha at 0 on the text it drew (always over opaque panels): make it opaque.
         for &(l, t, r, b) in &surface.text_rects {
@@ -689,6 +815,7 @@ fn render(
         title,
         spots,
         drag_rect,
+        None,
         frozen,
         &mut call_once,
     );
@@ -753,8 +880,147 @@ impl Drop for PickOverlay {
     }
 }
 
+/// Pure geometry helper for the 5-icon Multi-Spot floating bar placed directly above a spot.
+/// Returns `(left, top, right, bottom)` in virtual-screen pixels.
+pub const SPOT_BAR_W: i32 = 196;
+pub const SPOT_BAR_H: i32 = 36;
+pub const SPOT_BAR_GAP: i32 = 22;
+
+/// Scales `(width, height, gap)` of the Multi-Spot bar for `dpi` (clamped at 96 DPI).
+pub fn spot_bar_dims_for_dpi(dpi: u32) -> (i32, i32, i32) {
+    let d = dpi.max(96) as i32;
+    (
+        (SPOT_BAR_W * d + 48) / 96,
+        (SPOT_BAR_H * d + 48) / 96,
+        (SPOT_BAR_GAP * d + 48) / 96,
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpotBarAction {
+    Gear,
+    Copy,
+    Paste,
+    Move,
+    Trash,
+}
+
+pub fn compute_spot_bar_rect_for_dpi(
+    spot_x: i32,
+    spot_y: i32,
+    vx: i32,
+    vy: i32,
+    vw: i32,
+    vh: i32,
+    dpi: u32,
+) -> (i32, i32, i32, i32) {
+    let (bw, bh, gap) = spot_bar_dims_for_dpi(dpi);
+    let pad = (bh * 8 / SPOT_BAR_H).max(4);
+    let min_x = vx + pad;
+    let max_x = (vx + vw - bw - pad).max(min_x);
+    let left = (spot_x - bw / 2).clamp(min_x, max_x);
+    let mut top = spot_y - gap - bh;
+    if top < vy + pad {
+        top = (spot_y + gap).min((vy + vh - bh - pad).max(vy + pad));
+    }
+    (left, top, left + bw, top + bh)
+}
+
+#[cfg(test)]
+pub fn compute_spot_bar_rect(
+    spot_x: i32,
+    spot_y: i32,
+    vx: i32,
+    vy: i32,
+    vw: i32,
+    vh: i32,
+) -> (i32, i32, i32, i32) {
+    compute_spot_bar_rect_for_dpi(spot_x, spot_y, vx, vy, vw, vh, 96)
+}
+
+/// Returns which of the 5 bar icons contains `(px, py)` (0=Gear, 1=Copy, 2=Paste, 3=Move, 4=Trash).
+pub fn hit_test_spot_bar(
+    bar_rect: (i32, i32, i32, i32),
+    px: i32,
+    py: i32,
+) -> Option<SpotBarAction> {
+    let (l, t, r, b) = bar_rect;
+    if px < l || px >= r || py < t || py >= b {
+        return None;
+    }
+    let bar_h = (b - t).max(1);
+    let pad = (bar_h * 8 / SPOT_BAR_H).max(4);
+    let rel_x = px - l - pad;
+    if rel_x < 0 {
+        return None;
+    }
+    let slot_w = (((r - l) - pad * 2) / 5).max(1);
+    let idx = (rel_x / slot_w).min(4);
+    Some(match idx {
+        0 => SpotBarAction::Gear,
+        1 => SpotBarAction::Copy,
+        2 => SpotBarAction::Paste,
+        3 => SpotBarAction::Move,
+        _ => SpotBarAction::Trash,
+    })
+}
+
+/// Reorders `spots` so the spot at `idx` moves to 1-based position `desired_order`,
+/// renumbering all spots consecutively `1..=N`.
+pub fn apply_spot_order(spots: &mut Vec<crate::types::MultiSpot>, idx: usize, desired_order: u32) {
+    if idx >= spots.len() || spots.is_empty() {
+        return;
+    }
+    let item = spots.remove(idx);
+    let target = (desired_order.saturating_sub(1) as usize).min(spots.len());
+    spots.insert(target, item);
+    for (i, s) in spots.iter_mut().enumerate() {
+        s.order = (i + 1) as u32;
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn spot_bar_geometry_and_hit_test() {
+        let rect = super::compute_spot_bar_rect(500, 400, 0, 0, 1920, 1080);
+        assert_eq!(rect.2 - rect.0, super::SPOT_BAR_W);
+        assert_eq!(rect.3 - rect.1, super::SPOT_BAR_H);
+        assert!(rect.3 < 400, "bar sits above the spot");
+        assert_eq!(
+            super::hit_test_spot_bar(rect, rect.0 + 20, rect.1 + 18),
+            Some(super::SpotBarAction::Gear)
+        );
+        assert_eq!(
+            super::hit_test_spot_bar(rect, rect.0 + 56, rect.1 + 18),
+            Some(super::SpotBarAction::Copy)
+        );
+        assert_eq!(
+            super::hit_test_spot_bar(rect, rect.0 + 92, rect.1 + 18),
+            Some(super::SpotBarAction::Paste)
+        );
+        assert_eq!(
+            super::hit_test_spot_bar(rect, rect.0 + 128, rect.1 + 18),
+            Some(super::SpotBarAction::Move)
+        );
+        assert_eq!(
+            super::hit_test_spot_bar(rect, rect.0 + 168, rect.1 + 18),
+            Some(super::SpotBarAction::Trash)
+        );
+        assert_eq!(super::hit_test_spot_bar(rect, 0, 0), None);
+    }
+
+    #[test]
+    fn apply_spot_order_renumbers_cleanly() {
+        let mut spots = vec![
+            crate::types::MultiSpot { x: 10, order: 1, ..Default::default() },
+            crate::types::MultiSpot { x: 20, order: 2, ..Default::default() },
+            crate::types::MultiSpot { x: 30, order: 3, ..Default::default() },
+        ];
+        super::apply_spot_order(&mut spots, 2, 1);
+        assert_eq!(spots.iter().map(|s| (s.x, s.order)).collect::<Vec<_>>(), vec![(30, 1), (10, 2), (20, 3)]);
+    }
+
     /// Renders the overlay offscreen (no window) to `RELAY_HEADLESS_OUT/overlay_preview.bmp` when set.
     #[test]
     fn overlay_renders_headless() {
@@ -885,6 +1151,7 @@ mod tests {
             "Capture",
             &[],
             Some((20, 90, 90, 150)),
+            None,
             Some(&bg),
             &mut noop,
         );
@@ -910,6 +1177,7 @@ mod tests {
             "Capture",
             &[],
             Some((200, 90, 280, 150)),
+            None,
             Some(&bg),
             &mut read_px,
         );
