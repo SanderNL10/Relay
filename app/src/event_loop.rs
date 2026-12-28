@@ -253,13 +253,20 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
             if s.pick_mode != PickMode::None {
                 let rdown = is_vk_down(0x02);
                 let mut finish = is_vk_down(0x1B) || is_vk_down(0x0D);
-                if s.pick_mode == PickMode::MultiClick {
-                    if !s.pick_r_armed {
-                        if !rdown {
-                            s.pick_r_armed = true;
-                        }
-                    } else if rdown {
-                        s.pick_r_armed = false;
+                if let Some((_, since)) = s.pick_pulse {
+                    // The last refresh runs after the pulse ended and wipes it.
+                    if since.elapsed() >= overlay::PULSE_TIME {
+                        s.pick_pulse = None;
+                    }
+                    refresh_pick_overlay(&e, &s);
+                }
+                if !rdown {
+                    // Closing on release keeps the app underneath from opening its context menu.
+                    finish |= s.pick_r_closing;
+                    s.pick_r_armed = true;
+                } else if s.pick_r_armed {
+                    s.pick_r_armed = false;
+                    if s.pick_mode == PickMode::MultiClick {
                         let (px, py) = get_cursor_pos();
                         let removed = {
                             let mut c = e.config.lock().unwrap();
@@ -286,11 +293,11 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                             sfx::play(sfx::Sound::Stop);
                             refresh_pick_overlay(&e, &s);
                         } else {
-                            finish = true;
+                            s.pick_r_closing = true;
                         }
+                    } else {
+                        s.pick_r_closing = true;
                     }
-                } else if rdown {
-                    finish = true;
                 }
                 if finish {
                     let (mode, placed) = (s.pick_mode, s.pick_placed);
@@ -304,12 +311,13 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                         }
                         (_, 0) => i18n::t("pick_closed").to_string(),
                         (PickMode::FixedClick, _) => i18n::t("pick_saved").to_string(),
-                        (_, n) => {
-                            let unit = if n == 1 {
-                                i18n::t("common_spot_one")
-                            } else {
-                                i18n::t("common_spot_many")
-                            };
+                        (mode, n) => {
+                            let unit = i18n::t(match (mode, n) {
+                                (PickMode::MacroClick, 1) => "common_click_one",
+                                (PickMode::MacroClick, _) => "common_clicks",
+                                (_, 1) => "common_spot_one",
+                                _ => "common_spot_many",
+                            });
                             i18n::tf("pick_added", &[&n.to_string(), unit])
                         }
                     };
@@ -666,8 +674,15 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                         ..Default::default()
                                     });
                                     s.selected_step = Some(d.steps.len() - 1);
+                                    drop(d);
+                                    s.pick_placed += 1;
+                                    sfx::play(sfx::Sound::Success);
+                                    if lock_or_recover(&e.config).safety.effects {
+                                        s.pick_pulse = Some(((px, py), Instant::now()));
+                                    }
                                 }
                                 PickMode::EditStepClick => {
+                                    sfx::play(sfx::Sound::Success);
                                     if let Some(idx) = s.selected_step {
                                         let mut d = e.macro_doc.lock().unwrap();
                                         if let Some(step) = d.steps.get_mut(idx) {
@@ -817,6 +832,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                 d.steps.len() - 1
                             };
                             s.selected_step = Some(idx);
+                            sfx::play(sfx::Sound::Success);
                             sync_all(&u, &e, &s, true);
                             break;
                         }

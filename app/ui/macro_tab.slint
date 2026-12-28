@@ -12,7 +12,6 @@ component StepRowBody inherits Rectangle {
     in property <int> count;
     in property <bool> ghost;
     in property <bool> draggable;
-    in property <bool> dragging;
     callback select();
     callback toggle();
     callback up();
@@ -42,7 +41,8 @@ component StepRowBody inherits Rectangle {
 
     rta := Press { label: root.data.index-label + " " + root.data.desc; checkable: true; checked: root.data.selected;
         enabled: !root.ghost;
-        mouse-cursor: !root.draggable ? pointer : root.dragging ? grabbing : grab;
+        // Plain arrow for draggable rows: Windows shows grab as a four-way move icon.
+        mouse-cursor: root.draggable ? default : pointer;
         clicked => { root.select(); }
         moved => { root.drag-moved(self.mouse-y, self.pressed-y); }
         pointer-event(ev) => {
@@ -566,7 +566,6 @@ export component MacroTab inherits VerticalLayout {
                                     index: i;
                                     count: root.macro-steps.length;
                                     draggable: root.can-drag;
-                                    dragging: root.drag-index >= 0;
                                     select => { if root.drag-index < 0 { root.select-step(i); } }
                                     toggle => { root.toggle-step-enabled(i); }
                                     up => { root.move-step-up(i); }

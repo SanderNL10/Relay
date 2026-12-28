@@ -58,7 +58,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             {
                 return;
             }
-            sfx::play(sfx::Sound::Tap);
+            sfx::play(sfx::Sound::Success);
             let idx = {
                 let mut d = lock_or_recover(&e.macro_doc);
                 d.steps.push(MacroStep {
@@ -213,7 +213,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             if e.state.load(Ordering::Relaxed) == STATE_RECORDING {
                 return;
             }
-            sfx::play(sfx::Sound::Tap);
+            sfx::play(sfx::Sound::Success);
             let idx = {
                 let mut d = lock_or_recover(&e.macro_doc);
                 d.steps.push(MacroStep {
@@ -239,7 +239,7 @@ pub(crate) fn wire_macro(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
             if e.state.load(Ordering::Relaxed) == STATE_RECORDING {
                 return;
             }
-            sfx::play(sfx::Sound::Tap);
+            sfx::play(sfx::Sound::Success);
             let idx = {
                 let mut d = lock_or_recover(&e.macro_doc);
                 d.steps.push(MacroStep {

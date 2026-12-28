@@ -1,6 +1,19 @@
     use super::*;
 
     #[test]
+    fn macro_click_overlay_numbers_only_new_clicks_and_says_how_to_finish() {
+        let click = |x, y| MacroStep { step_type: 1, x, y, ..Default::default() };
+        let mut doc = types::MacroDoc::default();
+        doc.steps = vec![click(1, 1), click(2, 2), click(3, 3)];
+        let eng = Engine::new(types::AppConfig::default(), doc);
+        let (line, spots) = pick_overlay_content(&eng, PickMode::MacroClick, 2);
+        assert_eq!(spots, vec![(2, 2), (3, 3)]);
+        assert!(line.contains(i18n::t("pick_finish_hint")), "{line}");
+        let (line, spots) = pick_overlay_content(&eng, PickMode::MacroClick, 0);
+        assert!(spots.is_empty() && line.contains(i18n::t("pick_finish_hint")), "{line}");
+    }
+
+    #[test]
     fn find_spot_near_picks_closest_within_radius() {
         let spots = vec![(100, 100), (140, 100), (500, 500)];
         assert_eq!(find_spot_near(&spots, 105, 105, 28), Some(0));

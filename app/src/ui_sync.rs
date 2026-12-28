@@ -1,3 +1,4 @@
+use crate::engine::lock_or_recover;
 use crate::types::{format_cps_value, format_interval_ms};
 use crate::*;
 
@@ -793,12 +794,13 @@ pub(crate) fn sync_update_ui(ui: &MainWindow, st: &UiState) {
 /// Overlay banner line and the spots to mark for a pick mode.
 pub(crate) fn pick_overlay_content(e: &Engine, mode: PickMode, placed: usize) -> (String, Vec<(i32, i32)>) {
     let c = e.config.lock().unwrap();
+    let with_hint = |line: &str| format!("{line}  ·  {}", i18n::t("pick_finish_hint"));
     match mode {
         PickMode::FixedClick if c.clicker.target_mode == 1 => (
-            i18n::t("pick_fixed_set").into(),
+            with_hint(i18n::t("pick_fixed_set")),
             vec![(c.clicker.fixed_x, c.clicker.fixed_y)],
         ),
-        PickMode::FixedClick => (i18n::t("pick_fixed_empty").into(), vec![]),
+        PickMode::FixedClick => (with_hint(i18n::t("pick_fixed_empty")), vec![]),
         PickMode::MultiClick => {
             let n = c.clicker.multi_points.len();
             let line = if n == 0 {
@@ -815,13 +817,18 @@ pub(crate) fn pick_overlay_content(e: &Engine, mode: PickMode, placed: usize) ->
         }
         PickMode::MacroClick if placed > 0 => {
             let unit = if placed == 1 {
-                i18n::t("common_click")
+                i18n::t("common_click_one")
             } else {
                 i18n::t("common_clicks")
             };
-            (i18n::tf("pick_macro_set", &[&placed.to_string(), unit]), vec![])
+            // Only the clicks added in this session, numbered from 1.
+            drop(c);
+            let doc = lock_or_recover(&e.macro_doc);
+            let steps = &doc.steps;
+            let added = steps[steps.len().saturating_sub(placed)..].iter().map(|st| (st.x, st.y)).collect();
+            (with_hint(&i18n::tf("pick_macro_set", &[&placed.to_string(), unit])), added)
         }
-        PickMode::MacroClick => (i18n::t("pick_macro_empty").into(), vec![]),
+        PickMode::MacroClick => (with_hint(i18n::t("pick_macro_empty")), vec![]),
         PickMode::ColorArea => (i18n::t("pick_color_area").into(), vec![]),
         PickMode::ColorImage => (i18n::t("pick_color_image").into(), vec![]),
         _ => (i18n::t("pick_default").into(), vec![]),
@@ -854,6 +861,8 @@ pub(crate) fn start_pick(u: &MainWindow, e: &Engine, s: &mut UiState, mode: Pick
     s.pick_mode = mode;
     s.pick_armed = false;
     s.pick_r_armed = false;
+    s.pick_r_closing = false;
+    s.pick_pulse = None;
     s.pick_placed = 0;
     s.color_area_first = None;
     s.color_drag_cur = None;
@@ -905,7 +914,11 @@ pub(crate) fn refresh_pick_overlay(e: &Engine, s: &UiState) {
         } else {
             None
         };
-        o.update_with_spot_bar(&title, &spots, drag_rect, selected_spot);
+        let pulse = s.pick_pulse.and_then(|(at, since)| {
+            let t = since.elapsed().as_secs_f32() / overlay::PULSE_TIME.as_secs_f32();
+            (t < 1.0).then_some((at, t))
+        });
+        o.update_with_spot_bar(&title, &spots, drag_rect, selected_spot, pulse);
     }
 }
 
@@ -944,6 +957,8 @@ pub(crate) fn take_pick_cleanup(s: &mut UiState) -> PickCleanup {
     s.pick_mode = PickMode::None;
     s.pick_armed = false;
     s.pick_r_armed = false;
+    s.pick_r_closing = false;
+    s.pick_pulse = None;
     s.color_area_first = None;
     s.color_drag_cur = None;
     s.color_hover_pt = None;

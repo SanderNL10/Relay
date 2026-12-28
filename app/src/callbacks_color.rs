@@ -30,6 +30,7 @@ pub(crate) fn wire_color(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<
                     s.pick_mode = PickMode::None;
                     s.pick_armed = false;
                     s.pick_r_armed = false;
+                    s.pick_r_closing = false;
                     s.color_area_first = None;
                     s.color_drag_cur = None;
                     s.color_hover_pt = None;

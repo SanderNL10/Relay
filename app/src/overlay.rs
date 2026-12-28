@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
+use std::time::Duration;
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, GdiFlush, GetDC,
@@ -28,6 +29,10 @@ const VIG_CORNER: f32 = 0.55;
 /// Banner and badge fill, sRGB 0xRRGGBB (#171717), and the pure-white accent for the newest spot.
 const PANEL: u32 = 0x17_17_17;
 const ACCENT: u32 = 0xFF_FF_FF;
+/// How long the ring pulse around a newly added macro click runs.
+pub const PULSE_TIME: Duration = Duration::from_millis(280);
+/// Click point and progress 0..1 of the pulse.
+type Pulse = ((i32, i32), f32);
 /// GDI text color (BGR): #FAFAFA on dark, #09090B on inverted white badge.
 const INK_TEXT: COLORREF = 0x00FA_FAFA;
 const INK_DARK: COLORREF = 0x000B_0909;
@@ -269,7 +274,7 @@ impl PickOverlay {
             };
             // First presentation must succeed before the window is shown; a layered window
             // without presented content is invisible yet still captures clicks.
-            if !o.render_frame("", &[], None, None) {
+            if !o.render_frame("", &[], None, None, None) {
                 return None;
             }
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -293,6 +298,7 @@ impl PickOverlay {
         spots: &[(i32, i32)],
         drag_rect: Option<(i32, i32, i32, i32)>,
         selected_spot: Option<usize>,
+        pulse: Option<Pulse>,
     ) -> bool {
         let mut guard = self.surface.borrow_mut();
         let Some(surface) = guard.as_mut() else {
@@ -327,6 +333,7 @@ impl PickOverlay {
             spots,
             drag_rect,
             spot_bar,
+            pulse,
             self.frozen.as_ref(),
             &mut present,
         );
@@ -340,8 +347,9 @@ impl PickOverlay {
         spots: &[(i32, i32)],
         drag_rect: Option<(i32, i32, i32, i32)>,
         selected_spot: Option<usize>,
+        pulse: Option<Pulse>,
     ) {
-        if self.render_frame(title, spots, drag_rect, selected_spot) {
+        if self.render_frame(title, spots, drag_rect, selected_spot, pulse) {
             if self.hidden_after_failure.replace(false) {
                 unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
             }
@@ -367,6 +375,7 @@ fn render_core(
     spots: &[(i32, i32)],
     drag_rect: Option<(i32, i32, i32, i32)>,
     spot_bar: Option<(i32, i32, i32, i32)>,
+    pulse: Option<Pulse>,
     frozen: Option<&FrozenBg>,
     present: &mut dyn FnMut(HDC, HDC),
 ) {
@@ -631,8 +640,30 @@ fn render_core(
             );
             surface.badges.push((bx as i32, by as i32, i + 1, is_newest));
         }
+        // Ring that grows out of a newly added click and fades.
+        if let Some(((cx, cy), t)) = pulse {
+            let (mx, my) = ((cx - ox) as f32 + 0.5, (cy - oy) as f32 + 0.5);
+            let grow = 1.0 - (1.0 - t) * (1.0 - t);
+            let radius = ring_r + (scf(44.0) - ring_r) * grow;
+            let fade = 0.9 * (1.0 - t) * (1.0 - t);
+            let r = scf(44.0) as i32 + 4;
+            let rect = (mx as i32 - r, my as i32 - r, mx as i32 + r, my as i32 + r);
+            surface.prev_dirty_rects.push(rect);
+            shade(px, w, h, rect.0, rect.1, rect.2, rect.3, |x, y| {
+                let d = ((x - mx).powi(2) + (y - my).powi(2)).sqrt() - radius;
+                let shadow = cover(d.abs() - scf(2.5)) * fade * 0.5; // keeps it visible on white
+                [(0x000000, shadow), (ACCENT, cover(d.abs() - scf(1.25)) * fade)]
+            });
+        }
         SelectObject(mem, font_num);
         for &(bx, by, n, is_newest) in &surface.badges {
+            // A newer badge covers this one (clicks on the same point); its number would overprint.
+            let covered = |&(ox, oy, ..): &(i32, i32, usize, bool)| {
+                (ox - bx).abs().max((oy - by).abs()) < 2 * badge_r as i32
+            };
+            if surface.badges[n..].iter().any(covered) {
+                continue;
+            }
             SetTextColor(mem, if is_newest { INK_DARK } else { INK_TEXT });
             let n: Vec<u16> = n.to_string().encode_utf16().collect();
             let ns = measure(mem, &n);
@@ -815,6 +846,7 @@ fn render(
         title,
         spots,
         drag_rect,
+        None,
         None,
         frozen,
         &mut call_once,
@@ -1152,6 +1184,7 @@ mod tests {
             &[],
             Some((20, 90, 90, 150)),
             None,
+            None,
             Some(&bg),
             &mut noop,
         );
@@ -1178,10 +1211,29 @@ mod tests {
             &[],
             Some((200, 90, 280, 150)),
             None,
+            None,
             Some(&bg),
             &mut read_px,
         );
         assert_eq!(old_px, 0xFF_70_70_70, "old drag rect must restore to dimmed bg");
         assert_eq!(new_px, 0xFF_C8_C8_C8, "new drag rect must show raw bg");
+    }
+
+    #[test]
+    fn pulse_draws_a_ring_and_the_next_frame_clears_it() {
+        let (w, h) = (320, 200);
+        let mut surface = super::Surface::new(w, h).expect("surface");
+        let fonts = super::Fonts::for_dpi(96);
+        let mut ring_alpha = |pulse| {
+            super::render_core(
+                &mut surface, &fonts, 0, 0, "", &[], None, None, pulse, None, &mut |_, _| {},
+            );
+            let px = unsafe { std::slice::from_raw_parts(surface.bits, (w * h) as usize) };
+            // At progress 0 the ring sits 14 px from the click.
+            px[(140 * w + 174) as usize] >> 24
+        };
+        let before = ring_alpha(None);
+        assert!(ring_alpha(Some(((160, 140), 0.0))) > before + 100);
+        assert_eq!(ring_alpha(None), before);
     }
 }

@@ -77,6 +77,10 @@ pub(crate) struct UiState {
     pub(crate) pick_mode: PickMode,
     pub(crate) pick_armed: bool,
     pub(crate) pick_r_armed: bool,
+    /// Right button went down to finish; the picker closes when it is released.
+    pub(crate) pick_r_closing: bool,
+    /// Where and when the last macro click was added, for the ring pulse.
+    pub(crate) pick_pulse: Option<((i32, i32), Instant)>,
     pub(crate) pick_placed: usize,
     pub(crate) last_live_state: std::cell::Cell<u8>,
     pub(crate) prev_keys: [bool; 256],
@@ -160,6 +164,8 @@ impl UiState {
             pick_mode: PickMode::None,
             pick_armed: false,
             pick_r_armed: false,
+            pick_r_closing: false,
+            pick_pulse: None,
             pick_placed: 0,
             last_live_state: std::cell::Cell::new(STATE_IDLE),
             prev_keys: [false; 256],
