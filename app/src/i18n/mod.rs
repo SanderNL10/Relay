@@ -4,7 +4,7 @@
 
 pub mod flags;
 
-use crate::hud::HudText;
+use crate::plugins::floating_bar::HudText;
 use crate::{MainWindow, Tr};
 use slint::ComponentHandle;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -487,7 +487,6 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_press_key(t("common_press_key").into());
     tr.set_press_key_dots(t("common_press_key_dots").into());
     tr.set_got_it(t("common_got_it").into());
-    tr.set_simple(t("common_simple").into());
     tr.set_advanced(t("common_advanced").into());
     tr.set_hide_advanced(t("common_hide_advanced").into());
     tr.set_click(t("common_click").into());
@@ -555,7 +554,6 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_macro_seconds(t("macro_seconds").into());
     tr.set_macro_stop_with(t("macro_stop_with").into());
     tr.set_macro_playback_speed(t("macro_playback_speed").into());
-    tr.set_macro_natural_timing(t("macro_natural_timing").into());
     tr.set_macro_pauses_section(t("macro_pauses_section").into());
     tr.set_macro_step_pause(t("macro_step_pause").into());
     tr.set_macro_key_press(t("macro_key_press").into());
@@ -602,7 +600,6 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_trigger_notice(t("trigger_notice").into());
 
     tr.set_settings_subtab_general(t("settings_subtab_general").into());
-    tr.set_settings_subtab_hotkeys(t("settings_subtab_hotkeys").into());
     tr.set_settings_subtab_updates(t("settings_subtab_updates").into());
     tr.set_settings_language_section(t("settings_language_section").into());
     tr.set_settings_app_language(t("settings_app_language").into());
@@ -621,15 +618,8 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_settings_feel(t("settings_feel").into());
     tr.set_settings_effects(t("settings_effects").into());
     tr.set_settings_sounds(t("settings_sounds").into());
-    tr.set_settings_shortcuts(t("settings_shortcuts").into());
     tr.set_settings_hk_clicker(t("settings_hk_clicker").into());
-    tr.set_settings_hk_record(t("settings_hk_record").into());
-    tr.set_settings_hk_play(t("settings_hk_play").into());
-    tr.set_settings_hk_trigger(t("settings_hk_trigger").into());
     tr.set_settings_hk_stop(t("settings_hk_stop").into());
-    tr.set_settings_one_key_title(t("settings_one_key_title").into());
-    tr.set_settings_one_key_desc(t("settings_one_key_desc").into());
-    tr.set_settings_one_key_hint(t("settings_one_key_hint").into());
     tr.set_settings_whats_new(t("settings_whats_new").into());
     tr.set_settings_github_source(t("settings_github_source").into());
     tr.set_settings_update_notifications(t("settings_update_notifications").into());
@@ -643,7 +633,6 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_plugins_search(t("plugins_search").into());
     tr.set_plugins_empty(t("plugins_empty").into());
 
-    tr.set_hud_bar_title(t("hud_bar_title").into());
     let clicks_raw = t("common_clicks");
     let mut chars = clicks_raw.chars();
     let hud_clicks = match chars.next() {
@@ -677,15 +666,9 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_welcome_bg_title(t("welcome_bg_title").into());
     tr.set_welcome_bg_subtitle(t("welcome_bg_subtitle").into());
     tr.set_welcome_theme_stock(t("welcome_theme_stock").into());
-    tr.set_welcome_theme_sunset(t("welcome_theme_sunset").into());
-    tr.set_welcome_theme_rain(t("welcome_theme_rain").into());
-    tr.set_welcome_theme_snow(t("welcome_theme_snow").into());
-    tr.set_welcome_theme_thunder(t("welcome_theme_thunder").into());
-    tr.set_welcome_theme_aurora(t("welcome_theme_aurora").into());
     tr.set_welcome_preview_rate(t("welcome_preview_rate").into());
     tr.set_welcome_plugins_title(t("welcome_plugins_title").into());
     tr.set_welcome_plugins_subtitle(t("welcome_plugins_subtitle").into());
-    tr.set_welcome_plugins_enabled(t("welcome_plugins_enabled").into());
     tr.set_welcome_back(t("welcome_back").into());
     tr.set_welcome_continue(t("welcome_continue").into());
     tr.set_welcome_open_relay(t("welcome_open_relay").into());
@@ -730,7 +713,6 @@ pub fn apply_to_main(ui: &MainWindow) {
 
     tr.set_themes_title(t("themes_title").into());
     tr.set_themes_section_builtin(t("themes_section_builtin").into());
-    tr.set_themes_section_motion(t("themes_section_motion").into());
     tr.set_themes_section_custom(t("themes_section_custom").into());
     tr.set_themes_custom_none(t("themes_custom_none").into());
     tr.set_themes_custom_formats(t("themes_custom_formats").into());

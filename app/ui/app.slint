@@ -3,23 +3,23 @@ import {
     StepRow, MultiPointItem, SavedMacroItem, WindowItem, TimelineSegItem, ChangelogItem,
     PluginItem, NavTabItem, RelayImportFileItem, ScheduleRowItem,
     ThemeCardItem, Mac, Fx
-} from "theme.slint";
-import { LanguageItem, Tr } from "i18n.slint";
+} from "common/theme.slint";
+import { LanguageItem, Tr } from "common/i18n.slint";
 import {
-    SectionLabel, ChangelogRow, GlassFill, KbdCap, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented, Press } from "widgets.slint";
-import { SubTabPane, SidebarItem, FloatingBarEditor } from "nav.slint";
-import { IconCloseTitle, IconMinimize } from "icons.slint";
-import { SpotGearWindow } from "spot_gear.slint";
-import { ClickerTab } from "clicker_tab.slint";
-import { MacroTab } from "macro_tab.slint";
-import { ColorTab } from "color_tab.slint";
-import { PluginsTab } from "plugins_tab.slint";
-import { SettingsTab } from "settings_tab.slint";
-import { ThemesTab } from "themes_tab.slint";
-import { SchedulerTab } from "scheduler_tab.slint";
-import { WelcomeOverlay } from "welcome.slint";
-import { RelayImportModal } from "relay_import_modal.slint";
-import { ResetDataModal } from "reset_modal.slint";
+    SectionLabel, ChangelogRow, GlassFill, KbdCap, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented, Press } from "common/widgets.slint";
+import { SubTabPane, SidebarItem, FloatingBarEditor } from "common/nav.slint";
+import { IconCloseTitle, IconMinimize } from "common/icons.slint";
+import { SpotGearWindow } from "dialogs/spot_gear.slint";
+import { ClickerTab } from "tabs/clicker.slint";
+import { MacroTab } from "tabs/macro.slint";
+import { TriggerTab } from "tabs/trigger.slint";
+import { PluginsTab } from "tabs/plugins.slint";
+import { SettingsTab } from "tabs/settings.slint";
+import { ThemesTab } from "tabs/themes.slint";
+import { SchedulerTab } from "tabs/scheduler.slint";
+import { WelcomeOverlay } from "dialogs/welcome.slint";
+import { RelayImportModal } from "dialogs/relay_import.slint";
+import { ResetDataModal } from "dialogs/reset_data.slint";
 export {
     StepRow, MultiPointItem, SavedMacroItem, WindowItem, TimelineSegItem, ChangelogItem,
     PluginItem, NavTabItem, RelayImportFileItem, ScheduleRowItem,
@@ -169,7 +169,6 @@ export component MainWindow inherits Window {
     in-out property <bool> update-confirm-armed: false;
     in-out property <string> update-status-text: "No update checked yet";
     in-out property <string> update-btn-label: "Check for updates";
-    in-out property <int> changelog-detail-mode: 0; // 0=Simple, 1=Advanced
     in-out property <string> changelog-heading: "What's new in v3.0.0";
     in-out property <[ChangelogItem]> changelog-items: [];
     in-out property <bool> whats-new-open: false;
@@ -234,7 +233,7 @@ export component MainWindow inherits Window {
     in-out property <[ScheduleRowItem]> scheduler-rows: [];
     in-out property <string> scheduler-status-text: "";
 
-    // v3 Callbacks
+    // Backup, welcome, themes and scheduler
     callback open-relay-folder();
     callback export-full-backup();
     callback import-relay-files();
@@ -378,7 +377,6 @@ export component MainWindow inherits Window {
     callback toggle-update-notify();
     callback toggle-whats-new-after-update();
     callback toggle-windows-app();
-    callback set-changelog-detail-mode(int);
     callback open-whats-new();
     callback close-whats-new();
     callback open-github-repo();
@@ -781,7 +779,7 @@ export component MainWindow inherits Window {
                 tab-changed() => { root.tab-changed(); }
             }
 
-            if root.active-tab == 4 : ColorTab {
+            if root.active-tab == 4 : TriggerTab {
                 width: parent.width;
                 height: parent.height;
                 color-area-text : root.color-area-text;
@@ -887,7 +885,6 @@ export component MainWindow inherits Window {
                 height: parent.height;
                 app-version : root.app-version;
                 bg-mode : root.bg-mode;
-                changelog-detail-mode : root.changelog-detail-mode;
                 changelog-heading : root.changelog-heading;
                 changelog-items : root.changelog-items;
                 corner-failsafe : root.corner-failsafe;
@@ -940,7 +937,6 @@ export component MainWindow inherits Window {
                 select-first-language() => { root.select-first-language(); }
                 select-language(a0) => { root.select-language(a0); }
                 select-target-window(a0) => { root.select-target-window(a0); }
-                set-changelog-detail-mode(a0) => { root.set-changelog-detail-mode(a0); }
                 toggle-bg-mode() => { root.toggle-bg-mode(); }
                 toggle-corner() => { root.toggle-corner(); }
                 toggle-effects() => { root.toggle-effects(); }
@@ -973,7 +969,7 @@ export component MainWindow inherits Window {
         }
     }
 
-    // Anchor position for Trigger macro dropdown (updated by ColorTab on click)
+    // Anchor position for Trigger macro dropdown (updated by TriggerTab on click)
     property <length> color-macro-anchor-x: 506px;
     property <length> color-macro-anchor-y: 359px;
     property <length> color-macro-anchor-h: 28px;
@@ -1101,7 +1097,7 @@ export component MainWindow inherits Window {
         }
     }
 
-    // Automatic / On-Demand "What's New" Modal Popup (Simple / Advanced toggle)
+    // Automatic / On-Demand "What's New" Modal Popup
     if root.whats-new-open : FocusScope {
         property <bool> mounted: false;
         width: parent.width;
@@ -1184,14 +1180,6 @@ export component MainWindow inherits Window {
                             tint: wn-close-ta.has-hover ? Mac.label : Mac.label-sec;
                         }
                     }
-                }
-
-                MacSegmented {
-                    height: 28px;
-                    a: Tr.simple;
-                    b: Tr.advanced;
-                    current: root.changelog-detail-mode;
-                    select(i) => { root.set-changelog-detail-mode(i); }
                 }
 
                 Rectangle {

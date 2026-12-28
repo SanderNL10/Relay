@@ -66,16 +66,13 @@ The source code of every plugin is in [`plugins`](plugins/README.md), and the fi
 
 ---
 
-## What's new in v3.0.1
+## What's new in v3.0.2
 
-- **Plugins are downloads:** Relay comes without plugins inside. Install only what you want; it needs internet once and works offline after that.
-- **Cozier themes** with redrawn scenes, frosted glass panels and about half the CPU use.
-- **Drag to reorder** macro steps.
-- **Undo** in the macro editor, with a button and Ctrl+Z.
-- **Recording** picks up drags, scrolling, and the back and forward mouse buttons.
-- **Scheduler** leaves your open macro alone, and tells you when it skips something.
-- **Admin app warning** when Windows blocks clicks in an app that runs as administrator.
-- **Keyboard and screen reader support** for most buttons.
+- **You see and hear every click you add:** a sound, a number and a short ring where you clicked.
+- **Clear way out:** the banner says **Right-click to finish** and counts your clicks.
+- **Normal cursor** while dragging macro steps, instead of the four-way arrow icon.
+- **One simple changelog:** the Advanced list is gone.
+- **Tidier source code:** folders and files are named after what they do. See [How it is built](#how-it-is-built).
 
 Full list: [release notes](docs/release-notes.md).
 
@@ -85,10 +82,17 @@ Full list: [release notes](docs/release-notes.md).
 
 One portable Rust program with a [Slint](https://slint.dev) window. Plugins are separate DLLs that it downloads and loads.
 
-- **Clicking (`clicker_engine.rs`):** High-resolution Windows timers with a short final spin for accurate speeds.
-- **Macros (`engine.rs`, `undo.rs`):** Recording, playback, editing and undo.
-- **Plugins (`plugin_cloud.rs`, `plugin_host.rs`):** Downloads over HTTPS from an allowlist of hosts, checks SHA-256, then loads the DLL. The shared interface is in `plugins/relay-plugin-sdk`.
-- **Updates (`updater.rs`):** Checks SourceForge, verifies SHA-256, and rolls back if the new version does not start.
+| Folder | What is in it |
+| :--- | :--- |
+| [`app/src/app`](app/src/app) | The window: start-up, the on-screen picker, and one file per screen in [`callbacks`](app/src/app/callbacks) |
+| [`app/src/engine`](app/src/engine) | Clicking, macro recording, playback and undo, and the speed test |
+| [`app/src/plugins`](app/src/plugins) | Installs plugin DLLs, checks their SHA-256, loads them and talks to them |
+| [`app/src/data`](app/src/data) | Settings and macro types, saving and loading, and the `.relay` file format |
+| [`app/src/system`](app/src/system) | Windows calls: mouse and keyboard input, pick overlay, sounds, tray, HTTPS downloads |
+| [`app/src/updater`](app/src/updater) | Finds new versions on SourceForge, verifies them, and rolls back if one does not start |
+| [`app/src/i18n`](app/src/i18n) | 29 languages, one JSON file each |
+| [`app/ui`](app/ui) | The Slint design: `tabs`, `dialogs` and shared parts in `common` |
+| [`plugins`](plugins) | Source code of the plugins and the interface they share with Relay |
 
 <div align="center">
   <table>
@@ -143,7 +147,7 @@ cargo test --profile release-fast
 Release helper (tags, pushes GitHub Release, uploads to SourceForge, sets Windows default):
 
 ```powershell
-.\release.ps1 v3.0.1
+.\release.ps1 v3.0.2
 ```
 
 ---

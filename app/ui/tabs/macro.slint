@@ -1,0 +1,1123 @@
+import { ScrollView } from "std-widgets.slint";
+import { StepRow, SavedMacroItem, TimelineSegItem, Mac, Fx } from "../common/theme.slint";
+import { Tr } from "../common/i18n.slint";
+import { GlassFill, SectionLabel, KbdCap, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented, Press } from "../common/widgets.slint";
+import { SubTabPane } from "../common/nav.slint";
+import { IconChevronUp, IconChevronDown } from "../common/icons.slint";
+
+// One step row, shared by the list and the dragged ghost so both look the same.
+component StepRowBody inherits Rectangle {
+    in property <StepRow> data;
+    in property <int> index;
+    in property <int> count;
+    in property <bool> ghost;
+    in property <bool> draggable;
+    callback select();
+    callback toggle();
+    callback up();
+    callback down();
+    callback remove();
+    callback drag-moved(length, length);
+    callback drag-released(bool);
+        border-radius: 6px;
+    border-width: 1px;
+    border-color: root.data.playing ? #FFFFFF70
+        : root.data.selected ? #FFFFFF38
+        : transparent;
+    background: root.data.playing ? #FFFFFF22
+        : root.data.selected ? #FFFFFF1A
+        : (rta.has-hover && !root.ghost ? #FFFFFF0C : transparent);
+    opacity: root.data.enabled ? 1.0 : 0.45;
+    animate background, border-color, opacity { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    if root.data.playing : Rectangle {
+        x: 0px;
+        y: 6px;
+        width: 2px;
+        height: parent.height - 12px;
+        border-radius: 1px;
+        background: #FFFFFF;
+    }
+
+    rta := Press { label: root.data.index-label + " " + root.data.desc; checkable: true; checked: root.data.selected;
+        enabled: !root.ghost;
+        // Plain arrow for draggable rows: Windows shows grab as a four-way move icon.
+        mouse-cursor: root.draggable ? default : pointer;
+        clicked => { root.select(); }
+        moved => { root.drag-moved(self.mouse-y, self.pressed-y); }
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.cancel { root.drag-released(true); }
+            else if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left { root.drag-released(false); }
+        }
+    }
+
+    // Grip hint: sits in the left padding so nothing shifts.
+    if root.draggable : Rectangle {
+        x: 1px;
+        y: 12px;
+        width: 6px;
+        height: 10px;
+        opacity: rta.has-hover || root.ghost ? 0.8 : 0.3;
+        for dot in 6 : Rectangle {
+            x: mod(dot, 2) * 3px;
+            y: floor(dot / 2) * 4px;
+            width: 2px;
+            height: 2px;
+            background: Mac.label-ter;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 6px;
+        spacing: 8px;
+
+        Rectangle {
+            width: 15px; height: 15px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: root.data.enabled ? #FFFFFF : Mac.group;
+            border-width: 1px;
+            border-color: root.data.enabled ? #FFFFFF : #FFFFFF28;
+            Press { label: Tr.a11y-use-step; enabled: !root.ghost; checkable: true; checked: root.data.enabled; ring-radius: 4px; clicked => { root.toggle(); } }
+            if root.data.enabled : Path {
+                x: 3px; y: 3.5px;
+                width: 9px; height: 8px;
+                viewbox-width: 10; viewbox-height: 8;
+                stroke: #09090B;
+                stroke-width: 1.6px;
+                MoveTo { x: 1.5; y: 4.2; }
+                LineTo { x: 4.0; y: 6.7; }
+                LineTo { x: 8.5; y: 1.5; }
+            }
+        }
+
+        Text { width: 28px; text: root.data.index-label; font-family: "Cascadia Mono"; font-size: 13px; font-weight: 600; color: Mac.label-ter; vertical-alignment: center; }
+
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+
+            if root.data.step-kind == 0 : Path {
+                x: 2px; y: 2px; width: 14px; height: 14px;
+                viewbox-width: 12; viewbox-height: 12;
+                stroke: Mac.label-sec; stroke-width: 1.4px;
+                MoveTo { x: 6; y: 1.5; }
+                LineTo { x: 10; y: 3.5; }
+                LineTo { x: 10; y: 8.5; }
+                LineTo { x: 6; y: 10.5; }
+                LineTo { x: 2; y: 8.5; }
+                LineTo { x: 2; y: 3.5; }
+                Close {}
+                MoveTo { x: 6; y: 3.5; }
+                LineTo { x: 6; y: 6; }
+                LineTo { x: 8; y: 7; }
+            }
+            if root.data.step-kind == 1 : Path {
+                x: 2px; y: 2px; width: 14px; height: 14px;
+                viewbox-width: 12; viewbox-height: 12;
+                stroke: Mac.label-sec; stroke-width: 1.4px;
+                MoveTo { x: 2.5; y: 1.5; }
+                LineTo { x: 2.5; y: 10; }
+                LineTo { x: 5; y: 7.5; }
+                LineTo { x: 7.5; y: 10.5; }
+                LineTo { x: 9; y: 9.5; }
+                LineTo { x: 6.8; y: 6.8; }
+                LineTo { x: 10; y: 6.5; }
+                Close {}
+            }
+            if root.data.step-kind == 2 : Path {
+                x: 2px; y: 2px; width: 14px; height: 14px;
+                viewbox-width: 12; viewbox-height: 12;
+                stroke: Mac.label-sec; stroke-width: 1.4px;
+                MoveTo { x: 2; y: 2.5; }
+                LineTo { x: 10; y: 2.5; }
+                LineTo { x: 10; y: 9.5; }
+                LineTo { x: 2; y: 9.5; }
+                Close {}
+                MoveTo { x: 4.5; y: 6; }
+                LineTo { x: 7.5; y: 6; }
+            }
+            if root.data.step-kind >= 3 : Path {
+                x: 2px; y: 2px; width: 14px; height: 14px;
+                viewbox-width: 12; viewbox-height: 12;
+                stroke: Mac.label-sec; stroke-width: 1.4px;
+                MoveTo { x: 2; y: 3; }
+                LineTo { x: 10; y: 3; }
+                MoveTo { x: 6; y: 3; }
+                LineTo { x: 6; y: 10; }
+            }
+        }
+
+        Text { horizontal-stretch: 1; text: root.data.desc; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label; vertical-alignment: center; overflow: elide; }
+        if root.data.meta != "" : Text { text: root.data.meta; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label-sec; vertical-alignment: center; }
+
+        Rectangle {
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            opacity: root.index == 0 ? 0.38 : 1.0;
+            background: root.index == 0 ? transparent : (muta.pressed ? #1B1B1B : muta.has-hover ? #FFFFFF10 : transparent);
+            animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            muta := Press { label: Tr.a11y-move-up; enabled: !root.ghost && root.index != 0; mouse-cursor: root.index == 0 ? default : pointer; clicked => { root.up(); } }
+            IconChevronUp {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                tint: (root.index != 0 && muta.has-hover) ? #FFFFFF : Mac.label-sec;
+            }
+        }
+        Rectangle {
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            opacity: root.index == root.count - 1 ? 0.38 : 1.0;
+            background: root.index == root.count - 1 ? transparent : (mdta.pressed ? #1B1B1B : mdta.has-hover ? #FFFFFF10 : transparent);
+            animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            mdta := Press { label: Tr.a11y-move-down; enabled: !root.ghost && root.index != root.count - 1; mouse-cursor: root.index == root.count - 1 ? default : pointer; clicked => { root.down(); } }
+            IconChevronDown {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                tint: (root.index != root.count - 1 && mdta.has-hover) ? #FFFFFF : Mac.label-sec;
+            }
+        }
+        Rectangle {
+            width: 24px;
+            height: 24px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            background: sdta.pressed ? Mac.red.with-alpha(0.32) : sdta.has-hover ? Mac.red.with-alpha(0.20) : transparent;
+            animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            sdta := Press { label: Tr.common-delete; enabled: !root.ghost; mouse-cursor: pointer; clicked => { root.remove(); } }
+            Path {
+                x: 7px; y: 7px;
+                width: 10px; height: 10px;
+                viewbox-width: 10; viewbox-height: 10;
+                stroke: sdta.has-hover ? Mac.red : Mac.label-sec;
+                stroke-width: 1.5px;
+                animate stroke { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                MoveTo { x: 2; y: 2; }
+                LineTo { x: 8; y: 8; }
+                MoveTo { x: 8; y: 2; }
+                LineTo { x: 2; y: 8; }
+            }
+        }
+    }
+}
+
+export component MacroTab inherits VerticalLayout {
+    in property <string> active-preset-label;
+    in property <string> macro-empty-title: "Press F7 to record";
+    in property <string> macro-update-btn-label: "Update";
+    in property <string> insp-hold-auto-label: "Auto (25)";
+    in property <bool> capture-keys-active;
+    in property <bool> clear-macro-armed;
+    in property <bool> macro-can-undo;
+    in property <string> hk-play;
+    in property <string> hk-record;
+    in property <string> insp-after-placeholder;
+    in-out property <string> insp-after-text;
+    in property <string> insp-btn-label;
+    in-out property <string> insp-delay-text;
+    in-out property <string> insp-max-delay-text;
+    in property <string> insp-hold-placeholder;
+    in-out property <string> insp-hold-text;
+    in property <string> insp-key-label;
+    in property <bool> insp-key-listening;
+    in-out property <string> insp-name-text;
+    in-out property <string> insp-repeat-text;
+    in-out property <string> insp-text-val;
+    in property <string> insp-title;
+    in property <int> insp-type;
+    in-out property <string> insp-x-text;
+    in-out property <string> insp-y-text;
+    in property <bool> inspector-open;
+    in-out property <bool> macro-advanced;
+    in-out property <string> macro-dur-sec;
+    in property <bool> macro-can-play;
+    in property <bool> macro-edited;
+    in property <bool> macro-is-saved;
+    in-out property <int> macro-pending-load: -2;
+    in property <string> macro-saved-name;
+    in-out property <string> macro-floor;
+    in property <bool> macro-freeze-warn;
+    in property <int> macro-gap-preset;
+    in property <string> macro-footer-sub;
+    in property <string> macro-footer-top;
+    in property <string> macro-header-meta;
+    in property <bool> macro-humanize;
+    in-out property <string> macro-key-hold;
+    in-out property <string> macro-loop-count;
+    in-out property <string> macro-loop-gap;
+    in property <string> macro-play-label;
+    in property <bool> macro-playing;
+    in property <string> macro-rec-label;
+    in property <bool> macro-recording;
+    in property <int> macro-rep-mode;
+    in-out property <string> macro-save-name;
+    in-out property <string> macro-speed;
+    in-out property <string> macro-step-gap;
+    in property <[StepRow]> macro-steps;
+    in-out property <int> macro-subtab;
+    in property <[SavedMacroItem]> saved-macros;
+    in property <[TimelineSegItem]> timeline-segs;
+    in property <bool> plugin-screen-trigger-on: false;
+    in property <int> rebinding-slot: -1;
+    callback rebind-hotkey(int);
+    callback move-step(int, int);
+
+    // Drag to reorder. Rows are 34px + 2px apart, after 4px of padding.
+    property <int> drag-index: -1;
+    property <length> drag-grab;
+    property <length> cursor-view-y;
+    property <length> list-scroll;
+    property <bool> can-drag: root.macro-steps.length > 1 && !root.macro-recording;
+    property <length> drag-y: clamp(root.cursor-view-y - root.list-scroll - root.drag-grab, 4px, 4px + max(0, root.macro-steps.length - 1) * 36px);
+    property <int> drag-target: root.drag-index < 0 ? -1 : clamp(Math.floor((root.drag-y + 14px) / 36px), 0, root.macro-steps.length - 1);
+    property <int> last-target;
+
+    // Jelly springs: each flag is on only while its spring moves, so an idle drag repaints nothing.
+    property <bool> lifting;
+    property <bool> kicking;
+    property <bool> settling;
+    property <duration> lift-start;
+    property <duration> kick-start;
+    property <duration> settle-start;
+    property <float> kick-dir;
+    property <int> settle-index;
+    property <length> settle-from;
+    property <float> lift-t: root.lifting ? (animation-tick() - root.lift-start) / 1ms : 1000;
+    property <float> kick-t: root.kicking ? (animation-tick() - root.kick-start) / 1ms : 1000;
+    property <float> settle-t: root.settling ? (animation-tick() - root.settle-start) / 1ms : 1000;
+    property <float> wobble: root.kicking ? Math.pow(0.5, root.kick-t / 90) * Math.sin(root.kick-t * 1.4deg) : 0;
+    property <length> grow: !Fx.on ? 0px
+        : root.drag-index < 0 ? 4px * Math.pow(0.5, root.settle-t / 60)
+        : 4px * (1 - Math.pow(0.5, root.lift-t / 60) * Math.cos(root.lift-t * 1.2deg));
+    property <length> sway: root.kick-dir * 5px * root.wobble;
+    property <length> squash: 6px * root.wobble;
+    property <int> ghost-index: root.drag-index >= 0 ? root.drag-index : root.settling ? root.settle-index : -1;
+    property <length> ghost-y: root.drag-index >= 0 ? root.drag-y
+        : 4px + root.settle-index * 36px
+            + (root.settle-from - 4px - root.settle-index * 36px) * Math.pow(0.5, root.settle-t / 60) * Math.cos(root.settle-t * 1.2deg);
+
+    pure function row-offset(i: int) -> length {
+        if root.drag-index < 0 { return 0px; }
+        if i > root.drag-index && i <= root.drag-target { return -36px; }
+        if i < root.drag-index && i >= root.drag-target { return 36px; }
+        return 0px;
+    }
+    function kick(dir: float) {
+        if Fx.on {
+            root.kick-dir = dir;
+            root.kick-start = animation-tick();
+            root.kicking = true;
+        }
+    }
+    function drag-to(i: int, mouse-y: length, pressed-y: length) {
+        if !root.can-drag || (root.drag-index < 0 && abs((mouse-y - pressed-y) / 1px) <= 6) { return; }
+        // Pointer position within the visible list, so auto-scroll can move under a still cursor.
+        let view-y = 4px + i * 36px + mouse-y + root.list-scroll;
+        if root.drag-index < 0 {
+            root.settling = false;
+            root.kicking = false;
+            root.drag-grab = pressed-y;
+            root.last-target = i;
+            root.cursor-view-y = view-y;
+            root.drag-index = i;
+            if Fx.on {
+                root.lift-start = animation-tick();
+                root.lifting = true;
+            }
+            return;
+        }
+        if abs((view-y - root.cursor-view-y) / 1px) > 14 && !root.kicking {
+            root.kick(view-y > root.cursor-view-y ? 1 : -1);
+        }
+        root.cursor-view-y = view-y;
+    }
+    function drag-end(cancelled: bool) {
+        if root.drag-index < 0 { return; }
+        let from = root.drag-index;
+        let to = cancelled ? from : root.drag-target;
+        if Fx.on {
+            root.settle-from = root.drag-y;
+            root.settle-index = to;
+            root.settle-start = animation-tick();
+            root.settling = true;
+            root.kick(0);
+        }
+        // Cleared before the model changes, so the neighbours reset without animating.
+        root.drag-index = -1;
+        if to != from { root.move-step(from, to); }
+    }
+    changed drag-target => {
+        if root.drag-index >= 0 && root.drag-target != root.last-target {
+            root.kick(root.drag-target > root.last-target ? 1 : -1);
+            root.last-target = root.drag-target;
+        }
+    }
+    // Rows are rebuilt with the model and lose the pointer, so the drag cannot go on.
+    changed macro-steps => { root.drag-index = -1; }
+
+    Timer {
+        interval: 50ms;
+        running: root.lifting || root.kicking || root.settling;
+        triggered => {
+            if root.lifting && animation-tick() - root.lift-start >= 450ms { root.lifting = false; }
+            if root.kicking && animation-tick() - root.kick-start >= 450ms { root.kicking = false; }
+            if root.settling && animation-tick() - root.settle-start >= 400ms { root.settling = false; }
+        }
+    }
+    callback add-macro-screen();
+    callback add-macro-text();
+    callback add-macro-wait();
+    callback apply-inspector(string, string, string, string, string, string, string, string);
+    callback export-current-macro();
+    callback export-saved-macro(int);
+    callback import-macro();
+    callback clear-macro();
+    callback undo-macro();
+    callback close-inspector();
+    callback cycle-step-btn();
+    callback delete-saved-macro(int);
+    callback delete-step(int);
+    callback duplicate-selected-step();
+    callback load-macro(int);
+    callback move-step-down(int);
+    callback move-step-up(int);
+    callback normalize-inputs();
+    callback pick-macro-click();
+    callback pick-step-click();
+    callback rebind-step-key();
+    callback rename-step(string);
+    callback save-macro(string);
+    callback save-macro-as-new(string);
+    callback select-step(int);
+    callback set-macro-gap-preset(int);
+    callback set-macro-rep-mode(int);
+    callback set-macro-timing(string, string, string, string, string, string, string);
+    callback set-step-after-preset(int);
+    callback set-step-hold-preset(int);
+    callback toggle-capture-keys();
+    callback toggle-macro-humanize();
+    callback toggle-macro-play();
+    callback toggle-macro-record();
+    callback toggle-step-enabled(int);
+    callback update-saved-macro();
+    callback tab-changed();
+
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            min-height: 32px;
+            alignment: space-between;
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: Tr.nav-macro; font-size: Tr.fs-18; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                if root.active-preset-label != "" : Rectangle {
+                    height: 20px;
+                    max-width: 240px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 5px;
+                    background: #FFFFFF12;
+                    clip: true;
+                    HorizontalLayout {
+                        padding-left: 7px;
+                        padding-right: 7px;
+                        Text { max-width: 226px; text: root.active-preset-label; font-size: Tr.fs-13; font-weight: 500; color: Mac.label; vertical-alignment: center; overflow: elide; }
+                    }
+                }
+            }
+            Rectangle {
+                width: min(mmeta.preferred-width + 20px, 280px); height: 26px; y: (parent.height - self.height) / 2;
+                border-radius: 8px; background: #FFFFFF0A; border-width: 1px; border-color: #FFFFFF14;
+                mmeta := Text { width: parent.width - 16px; x: 8px; text: root.macro-header-meta; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label; horizontal-alignment: center; overflow: elide; }
+            }
+        }
+
+        // Sub-navigation: Steps | Speed & Repeat | Saved
+        MacSegmented {
+            height: 28px;
+            a: Tr.macro-subtab-steps;
+            b: Tr.macro-subtab-speed;
+            c: Tr.macro-subtab-saved;
+            current: root.macro-subtab;
+            select(i) => { if root.macro-subtab != i { root.macro-subtab = i; root.tab-changed(); } }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+
+            // SUB-TAB 0: STEPS & INSPECTOR
+            SubTabPane {
+                active: root.macro-subtab == 0;
+                MacGroup {
+                    width: parent.width;
+                    height: parent.height;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    MacBtn { min-width: 72px; height: 28px; compact: true; font-sz: 12px; text: Tr.macro-add-click; clicked => { root.pick-macro-click(); } }
+                    MacBtn { min-width: 72px; height: 28px; compact: true; font-sz: 12px; text: root.capture-keys-active ? Tr.macro-press-a-key : Tr.macro-add-key; chip-active: root.capture-keys-active; clicked => { root.toggle-capture-keys(); } }
+                    MacBtn { min-width: 60px; height: 28px; compact: true; font-sz: 12px; text: Tr.macro-add-wait; clicked => { root.add-macro-wait(); } }
+                    MacBtn { min-width: 60px; height: 28px; compact: true; font-sz: 12px; text: Tr.macro-add-text; clicked => { root.add-macro-text(); } }
+                    if root.plugin-screen-trigger-on : MacBtn { min-width: 72px; height: 28px; compact: true; font-sz: 12px; text: Tr.macro-add-screen; clicked => { root.add-macro-screen(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.macro-recording : HorizontalLayout {
+                        spacing: 6px;
+                        padding-right: 6px;
+                        Rectangle {
+                            width: 7px;
+                            height: 7px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 3.5px;
+                            background: Mac.red;
+                        }
+                        Text {
+                            text: Tr.rec;
+                            font-size: Tr.fs-12;
+                            font-weight: 600;
+                            color: Mac.label;
+                            vertical-alignment: center;
+                        }
+                    }
+                    MacBtn { min-width: 58px; height: 28px; compact: true; ghost: true; font-sz: 12px; text: Tr.macro-undo; disabled: !root.macro-can-undo || root.macro-recording || root.macro-playing; clicked => { root.undo-macro(); } }
+                    MacBtn { width: root.clear-macro-armed ? 82px : 58px; height: 28px; compact: true; ghost: !root.clear-macro-armed; danger: true; running: root.clear-macro-armed; font-sz: 12px; text: root.clear-macro-armed ? Tr.confirm : Tr.clear; clicked => { root.clear-macro(); } }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 7px;
+                    background: Mac.well;
+                    border-width: 1px;
+                    border-color: root.macro-recording ? #FFFFFF45 : transparent;
+                    animate border-color { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    clip: true;
+
+                    if root.macro-steps.length == 0 : VerticalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        Path {
+                            x: (parent.width - self.width) / 2;
+                            width: 24px; height: 24px;
+                            viewbox-width: 16; viewbox-height: 16;
+                            stroke: Mac.label-ter;
+                            stroke-width: 1.4px;
+                            MoveTo { x: 13.2; y: 5.5; }
+                            ArcTo { x: 4.0; y: 4.2; radius-x: 5.5; radius-y: 5.5; sweep: false; large-arc: false; }
+                            ArcTo { x: 13.2; y: 10.5; radius-x: 5.5; radius-y: 5.5; sweep: false; large-arc: true; }
+                            MoveTo { x: 13.5; y: 2.5; }
+                            LineTo { x: 13.2; y: 5.8; }
+                            LineTo { x: 10.0; y: 5.5; }
+                            MoveTo { x: 6.8; y: 5.8; }
+                            LineTo { x: 10.4; y: 8.0; }
+                            LineTo { x: 6.8; y: 10.2; }
+                            Close {}
+                        }
+                        Text {
+                            text: root.macro-empty-title;
+                            font-size: Tr.fs-13;
+                            font-weight: 500;
+                            color: Mac.label-sec;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: Tr.macro-empty-sub;
+                            font-size: Tr.fs-13;
+                            color: Mac.label-ter;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    if root.macro-steps.length > 0 : list := ScrollView {
+                        content-y <=> root.list-scroll;
+                        content-height: max(self.visible-height, root.macro-steps.length * 36px + 6px);
+                        VerticalLayout {
+                            y: 0;
+                            height: root.macro-steps.length * 36px + 6px;
+                            padding: 4px;
+                            spacing: 2px;
+                            alignment: start;
+
+                            for row[i] in root.macro-steps : Rectangle {
+                                height: 34px;
+                                // The grabbed step's slot stays empty while its ghost is out.
+                                opacity: i == root.ghost-index ? 0 : 1;
+
+                                StepRowBody {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    y: root.row-offset(i);
+                                    animate y { duration: root.drag-index >= 0 && Fx.on ? 260ms : 0ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
+                                    data: row;
+                                    index: i;
+                                    count: root.macro-steps.length;
+                                    draggable: root.can-drag;
+                                    select => { if root.drag-index < 0 { root.select-step(i); } }
+                                    toggle => { root.toggle-step-enabled(i); }
+                                    up => { root.move-step-up(i); }
+                                    down => { root.move-step-down(i); }
+                                    remove => { root.delete-step(i); }
+                                    drag-moved(mouse-y, pressed-y) => { root.drag-to(i, mouse-y, pressed-y); }
+                                    drag-released(cancelled) => { root.drag-end(cancelled); }
+                                }
+                            }
+                        }
+
+                        // Drawn after the list so it floats above the other rows.
+                        if root.ghost-index >= 0 && root.ghost-index < root.macro-steps.length : Rectangle {
+                            x: 4px + root.sway - (root.grow + root.squash) / 2;
+                            y: root.ghost-y - root.grow / 3 + root.squash / 4;
+                            width: list.visible-width - 8px + root.grow + root.squash;
+                            height: 34px + root.grow * 2 / 3 - root.squash / 2;
+                            border-radius: 6px;
+                            background: Mac.surface-overlay.with-alpha(1.0);
+                            border-width: 1px;
+                            border-color: #FFFFFF55;
+                            StepRowBody {
+                                width: parent.width;
+                                height: parent.height;
+                                data: root.macro-steps[root.ghost-index];
+                                index: root.ghost-index;
+                                count: root.macro-steps.length;
+                                ghost: true;
+                                draggable: true;
+                            }
+                        }
+
+                        // Long macros: holding the row near an edge scrolls the list.
+                        Timer {
+                            interval: 16ms;
+                            running: root.drag-index >= 0;
+                            triggered => {
+                                if root.cursor-view-y < 18px {
+                                    list.content-y = min(0px, list.content-y + 6px);
+                                } else if root.cursor-view-y > list.visible-height - 18px {
+                                    list.content-y = max(min(0px, list.visible-height - list.content-height), list.content-y - 6px);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !root.inspector-open && root.macro-steps.length > 0 : Text {
+                    height: 22px;
+                    text: Tr.macro-edit-hint;
+                    font-size: Tr.fs-13;
+                    font-weight: 400;
+                    color: Mac.label-ter;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                if root.inspector-open : Rectangle {
+                    border-radius: 7px;
+                    background: Mac.well;
+
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: root.insp-title; font-size: Tr.fs-14; font-weight: Tr.weight-ui; color: Mac.label; vertical-alignment: center; }
+
+                            if root.insp-type == 0 : HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: Tr.macro-insp-wait; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
+                                MacInput { label: Tr.macro-insp-wait; width: 64px; text <=> root.insp-delay-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                                Text { text: "-"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
+                                MacInput { label: Tr.macro-insp-max; width: 64px; text <=> root.insp-max-delay-text; placeholder: Tr.macro-insp-max; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                                Text { text: Tr.ms; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
+                            }
+                            if root.insp-type == 1 : HorizontalLayout {
+                                spacing: 6px;
+                                MacBtn { width: 64px; height: 28px; compact: true; y: (parent.height - self.height) / 2; text: root.insp-btn-label; clicked => { root.cycle-step-btn(); } }
+                                MacBtn { width: 82px; height: 28px; compact: true; y: (parent.height - self.height) / 2; text: Tr.pick-spot; clicked => { root.pick-step-click(); } }
+                            }
+                            if root.insp-type == 2 : HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: Tr.macro-insp-key; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
+                                MacBtn {
+                                    width: 100px; height: 28px; compact: true; mono: true;
+                                    y: (parent.height - self.height) / 2;
+                                    text: root.insp-key-listening ? Tr.press-key : root.insp-key-label;
+                                    selected: root.insp-key-listening;
+                                    clicked => { root.rebind-step-key(); }
+                                }
+                            }
+                            if root.insp-type == 3 : MacInput { label: Tr.macro-add-text;
+                                horizontal-stretch: 1; mono: false;
+                                text <=> root.insp-text-val;
+                                placeholder: Tr.macro-insp-text-placeholder;
+                                edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); }
+                                accepted => { root.normalize-inputs(); }
+                            }
+
+                            Rectangle { horizontal-stretch: 1; }
+                            if root.insp-type != 0 && root.insp-type != 3 : MacBtn { width: 60px; height: 28px; compact: true; ghost: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.macro-advanced ? Tr.less : Tr.more; clicked => { root.macro-advanced = !root.macro-advanced; } }
+                            MacBtn { width: 58px; height: 28px; compact: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: Tr.copy; clicked => { root.duplicate-selected-step(); } }
+                            MacBtn { width: 58px; height: 28px; compact: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: Tr.done; clicked => { root.close-inspector(); } }
+                        }
+
+                        if root.insp-type == 1 : HorizontalLayout {
+                            spacing: 6px;
+                            MacInput { horizontal-stretch: 1; text <=> root.insp-name-text; placeholder: Tr.macro-insp-name-placeholder; edited => { root.rename-step(root.insp-name-text); } accepted => { root.normalize-inputs(); } }
+                            Text { text: "X"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
+                            MacInput { label: "X"; width: 60px; text <=> root.insp-x-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                            Text { text: "Y"; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
+                            MacInput { label: "Y"; width: 60px; text <=> root.insp-y-text; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                        }
+
+                        if root.insp-type != 0 : VerticalLayout {
+                            spacing: 6px;
+                            if root.insp-type != 3 && root.macro-advanced : HorizontalLayout {
+                                spacing: 6px;
+                                Text { width: 76px; text: Tr.macro-insp-hold-down; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; overflow: elide; }
+                                MacInput { label: Tr.macro-insp-hold-down; width: 72px; text <=> root.insp-hold-text; placeholder: root.insp-hold-auto-label; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                                Text { text: Tr.ms; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
+                                MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "25"; selected: root.insp-hold-text == "25"; clicked => { root.set-step-hold-preset(25); } }
+                                MacBtn { width: 42px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "100"; selected: root.insp-hold-text == "100"; clicked => { root.set-step-hold-preset(100); } }
+                                MacBtn { width: 42px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "500"; selected: root.insp-hold-text == "500"; clicked => { root.set-step-hold-preset(500); } }
+                                MacBtn { width: 36px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "1s"; selected: root.insp-hold-text == "1000"; clicked => { root.set-step-hold-preset(1000); } }
+                                MacBtn { width: 36px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "2s"; selected: root.insp-hold-text == "2000"; clicked => { root.set-step-hold-preset(2000); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { width: 76px; text: Tr.macro-insp-wait-after; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; overflow: elide; }
+                                MacInput { label: Tr.macro-insp-wait-after; width: 64px; text <=> root.insp-after-text; placeholder: root.insp-after-placeholder; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                                Text { text: Tr.ms; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
+                                MacBtn { width: 34px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "0"; selected: root.insp-after-text == "0"; clicked => { root.set-step-after-preset(0); } }
+                                MacBtn { width: 38px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "50"; selected: root.insp-after-text == "50"; clicked => { root.set-step-after-preset(50); } }
+                                MacBtn { width: 42px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "250"; selected: root.insp-after-text == "250"; clicked => { root.set-step-after-preset(250); } }
+                                MacBtn { width: 36px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "1s"; selected: root.insp-after-text == "1000"; clicked => { root.set-step-after-preset(1000); } }
+                                Rectangle { horizontal-stretch: 1; }
+                                Text { text: Tr.macro-insp-times; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
+                                MacInput { label: Tr.macro-insp-times; width: 44px; text <=> root.insp-repeat-text; placeholder: "1"; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+            }
+
+            // SUB-TAB 1: SPEED & REPEAT
+            SubTabPane {
+                active: root.macro-subtab == 1;
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 16px;
+                    alignment: start;
+
+            VerticalLayout {
+                vertical-stretch: 0;
+                spacing: 8px;
+                SectionLabel { text: Tr.macro-repeat-speed-section; }
+                MacGroup {
+                    vertical-stretch: 0;
+                    VerticalLayout {
+                        HorizontalLayout {
+                            height: 44px; padding-left: 16px; padding-right: 16px; spacing: 10px; alignment: space-between;
+                            Text { text: Tr.macro-repeat; font-size: Tr.fs-13; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                MacSegmented { label: Tr.macro-repeat;
+                                    width: 244px; height: 28px; y: (parent.height - self.height) / 2;
+                                    a: Tr.macro-until-stop; b: Tr.macro-insp-times; c: Tr.macro-seconds;
+                                    current: root.macro-rep-mode;
+                                    select(i) => { root.set-macro-rep-mode(i); }
+                                }
+                                if root.macro-rep-mode == 0 : HorizontalLayout {
+                                    spacing: 4px;
+                                    Text { text: Tr.macro-stop-with; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
+                                    KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-play; }
+                                }
+                                if root.macro-rep-mode == 1 : HorizontalLayout {
+                                    spacing: 4px;
+                                    MacInput { label: Tr.macro-insp-times; width: 52px; y: (parent.height - self.height) / 2; text <=> root.macro-loop-count; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                                    Text { text: "×"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
+                                }
+                                if root.macro-rep-mode == 2 : HorizontalLayout {
+                                    spacing: 4px;
+                                    MacInput { label: Tr.sec-short; width: 52px; y: (parent.height - self.height) / 2; text <=> root.macro-dur-sec; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                                    Text { text: Tr.sec-short; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                        MacDivider {}
+                        HorizontalLayout {
+                            height: 44px; padding-left: 16px; padding-right: 16px; alignment: space-between;
+                            Text { text: Tr.macro-playback-speed; font-size: Tr.fs-13; font-weight: 500; color: Mac.label; vertical-alignment: center; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                MacInput { label: Tr.macro-playback-speed; width: 58px; y: (parent.height - self.height) / 2; text <=> root.macro-speed; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                                Text { text: "×"; font-size: 13px; color: Mac.label-sec; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                vertical-stretch: 0;
+                spacing: 8px;
+                SectionLabel { text: Tr.macro-pauses-section; }
+                MacGroup {
+                    vertical-stretch: 0;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 12px;
+
+                        if root.macro-advanced : HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; spacing: 4px;
+                                Text { text: Tr.macro-step-pause; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; overflow: elide; }
+                                MacInput { label: Tr.macro-step-pause; text <=> root.macro-step-gap; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1; spacing: 4px;
+                                Text { text: Tr.macro-key-press; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; overflow: elide; }
+                                MacInput { label: Tr.macro-key-press; text <=> root.macro-key-hold; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1; spacing: 4px;
+                                Text { text: Tr.macro-loop-pause; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; overflow: elide; }
+                                MacInput { label: Tr.macro-loop-pause; text <=> root.macro-loop-gap; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1; spacing: 4px;
+                                Text { text: Tr.macro-safety-pause; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; overflow: elide; }
+                                MacInput { label: Tr.macro-safety-pause; text <=> root.macro-floor; edited => { root.set-macro-timing(root.macro-step-gap, root.macro-key-hold, root.macro-loop-gap, root.macro-floor, root.macro-speed, root.macro-loop-count, root.macro-dur-sec); } accepted => { root.normalize-inputs(); } }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Text { text: Tr.macro-quick-pause; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
+                            MacBtn { width: 44px; height: 24px; compact: true; mono: true; font-sz: 13px; y: (parent.height - self.height) / 2; text: "15"; selected: root.macro-gap-preset == 15; clicked => { root.set-macro-gap-preset(15); } }
+                            MacBtn { width: 44px; height: 24px; compact: true; mono: true; font-sz: 13px; y: (parent.height - self.height) / 2; text: "50"; selected: root.macro-gap-preset == 50; clicked => { root.set-macro-gap-preset(50); } }
+                            MacBtn { width: 44px; height: 24px; compact: true; mono: true; font-sz: 13px; y: (parent.height - self.height) / 2; text: "120"; selected: root.macro-gap-preset == 120; clicked => { root.set-macro-gap-preset(120); } }
+                            MacBtn { width: 44px; height: 24px; compact: true; mono: true; font-sz: 13px; y: (parent.height - self.height) / 2; text: "300"; selected: root.macro-gap-preset == 300; clicked => { root.set-macro-gap-preset(300); } }
+                            Rectangle { horizontal-stretch: 1; }
+                            MacBtn { width: 100px; height: 24px; compact: true; ghost: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.macro-advanced ? Tr.hide-advanced : Tr.advanced; clicked => { root.macro-advanced = !root.macro-advanced; } }
+                        }
+                    }
+                }
+            }
+
+            // Run preview hugs its timeline and legend, with no dead bands inside the card.
+            MacGroup {
+                vertical-stretch: 0;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        SectionLabel { text: Tr.macro-run-preview; vertical-alignment: center; }
+                        Text {
+                            text: root.macro-header-meta;
+                            font-family: "Cascadia Mono";
+                            font-size: 12px;
+                            font-weight: 500;
+                            color: Mac.label-sec;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 28px;
+                        border-radius: 6px;
+                        background: Mac.well;
+                        border-width: 1px;
+                        border-color: #FFFFFF10;
+                        clip: true;
+
+                        // Subtle quarter tick marks
+                        Rectangle { x: parent.width * 0.25; y: 0px; width: 1px; height: parent.height; background: #FFFFFF10; }
+                        Rectangle { x: parent.width * 0.50; y: 0px; width: 1px; height: parent.height; background: #FFFFFF14; }
+                        Rectangle { x: parent.width * 0.75; y: 0px; width: 1px; height: parent.height; background: #FFFFFF10; }
+                        // Baseline hairline
+                        Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px; background: #FFFFFF14; }
+
+                        HorizontalLayout {
+                            padding: 4px;
+                            spacing: 2px;
+                            for seg in root.timeline-segs : Rectangle {
+                                horizontal-stretch: seg.weight;
+                                border-radius: 3px;
+                                background: seg.kind == 0 ? #FFFFFF : seg.kind == 2 ? #FFFFFF38 : #FFFFFF24;
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        HorizontalLayout {
+                            spacing: 14px;
+                            HorizontalLayout {
+                                spacing: 5px;
+                                Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 2px; background: #FFFFFF; }
+                                Text { text: Tr.macro-legend-action; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
+                            }
+                            HorizontalLayout {
+                                spacing: 5px;
+                                Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 2px; background: #FFFFFF24; }
+                                Text { text: Tr.macro-legend-between; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
+                            }
+                            HorizontalLayout {
+                                spacing: 5px;
+                                Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 2px; background: #FFFFFF38; }
+                                Text { text: Tr.macro-legend-before-repeat; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
+                            }
+                        }
+                        if root.macro-freeze-warn : Text {
+                            horizontal-stretch: 1;
+                            text: Tr.macro-freeze-warn;
+                            font-size: Tr.fs-13;
+                            font-weight: Tr.weight-ui;
+                            color: #D4D4D4;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+            }
+
+            // SUB-TAB 2: SAVED MACROS
+            SubTabPane {
+                active: root.macro-subtab == 2;
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 12px;
+
+            MacGroup {
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        alignment: space-between;
+                        SectionLabel { text: root.macro-is-saved ? Tr.macro-current-macro : Tr.macro-save-this; vertical-alignment: center; }
+                        if root.macro-is-saved : Rectangle {
+                            height: 20px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 5px;
+                            background: root.macro-edited ? #FFFFFF12 : transparent;
+                            border-width: root.macro-edited ? 1px : 0px;
+                            border-color: root.macro-edited ? #FFFFFF20 : transparent;
+                            HorizontalLayout {
+                                padding-left: root.macro-edited ? 7px : 0px;
+                                padding-right: root.macro-edited ? 7px : 0px;
+                                Text {
+                                    text: root.macro-edited ? Tr.macro-unsaved-edits : Tr.macro-saved;
+                                    font-size: Tr.fs-12;
+                                    font-weight: 500;
+                                    color: root.macro-edited ? #D4D4D4 : Mac.label-sec;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                    if root.macro-is-saved : VerticalLayout {
+                        spacing: 8px;
+                        MacInput { width: 100%; height: 28px; mono: false; text <=> root.macro-save-name; placeholder: Tr.macro-name-copy-placeholder; accepted(v) => { root.save-macro-as-new(v); } }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            MacBtn {
+                                horizontal-stretch: 1; height: 28px;
+                                primary: root.macro-edited; font-sz: 12px;
+                                text: (root.macro-update-btn-label == "Update Untitled" || root.macro-update-btn-label == "Update") && root.macro-saved-name != "" && root.macro-saved-name != "Untitled"
+                                    ? "Update " + root.macro-saved-name
+                                    : root.macro-update-btn-label;
+                                disabled: !root.macro-edited;
+                                clicked => { root.update-saved-macro(); }
+                            }
+                            MacBtn { width: 112px; height: 28px; font-sz: 12px; text: Tr.macro-save-as-new; clicked => { root.save-macro-as-new(root.macro-save-name); } }
+                            MacBtn { width: 68px; height: 28px; font-sz: 12px; text: Tr.export; disabled: root.macro-steps.length == 0; clicked => { root.export-current-macro(); } }
+                        }
+                    }
+                    if !root.macro-is-saved : HorizontalLayout {
+                        spacing: 8px;
+                        MacInput { horizontal-stretch: 1; height: 28px; mono: false; text <=> root.macro-save-name; placeholder: Tr.macro-name-placeholder; accepted(v) => { root.save-macro(v); } }
+                        MacBtn { width: 76px; height: 28px; primary: true; font-sz: 12px; text: Tr.save; disabled: root.macro-save-name == ""; clicked => { root.save-macro(root.macro-save-name); } }
+                        MacBtn { width: 72px; height: 28px; font-sz: 12px; text: Tr.export; disabled: root.macro-steps.length == 0; clicked => { root.export-current-macro(); } }
+                    }
+                }
+            }
+
+            MacGroup {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        SectionLabel { text: Tr.macro-saved-macros; vertical-alignment: center; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            MacBtn { width: 68px; height: 24px; compact: true; font-sz: 12px; text: Tr.import; clicked => { root.import-macro(); } }
+                            MacBtn { width: root.macro-pending-load == -1 ? 84px : 96px; height: 24px; compact: true; ghost: true; font-sz: 12px; text: root.macro-pending-load == -1 ? Tr.discard : Tr.macro-new-macro; clicked => { root.load-macro(-1); } }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        border-radius: 7px;
+                        background: Mac.well;
+                        clip: true;
+
+                        if root.saved-macros.length == 0 : Text {
+                            text: Tr.macro-no-saved;
+                            font-size: Tr.fs-13;
+                            color: Mac.label-sec;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+
+                        if root.saved-macros.length > 0 : ScrollView {
+                            VerticalLayout {
+                                padding: 4px;
+                                spacing: 3px;
+                                alignment: start;
+
+                                for m[idx] in root.saved-macros : Rectangle {
+                                    height: 36px;
+                                    border-radius: 6px;
+                                    background: m.active ? #262626 : (pta.has-hover ? #FFFFFF0E : transparent);
+                                    animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                    if m.active : Rectangle {
+                                        x: 0px;
+                                        y: 7px;
+                                        width: 2px;
+                                        height: parent.height - 14px;
+                                        border-radius: 1px;
+                                        background: #FFFFFF;
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 6px;
+                                        spacing: 8px;
+                                        pta := Press { label: m.name;
+                                            horizontal-stretch: 1;
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                root.load-macro(idx);
+                                            }
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                Text { horizontal-stretch: 1; text: m.name; font-size: Tr.fs-13; font-weight: m.active ? 600 : Tr.weight-ui; color: Mac.label; vertical-alignment: center; overflow: elide; }
+                                                Text { max-width: 140px; text: m.meta; font-size: Tr.fs-13; font-weight: Tr.weight-ui; color: Mac.label-sec; vertical-alignment: center; overflow: elide; }
+                                            }
+                                        }
+                                        MacBtn {
+                                            width: root.macro-pending-load == idx ? 66px : 58px; height: 24px; compact: true; font-sz: 12px;
+                                            y: (parent.height - self.height) / 2;
+                                            text: root.macro-pending-load == idx ? Tr.discard : Tr.open;
+                                            clicked => { root.load-macro(idx); }
+                                        }
+                                        MacBtn {
+                                            width: 58px; height: 24px; compact: true; ghost: true; font-sz: 12px;
+                                            y: (parent.height - self.height) / 2;
+                                            text: Tr.export;
+                                            clicked => { root.export-saved-macro(idx); }
+                                        }
+                                        Rectangle {
+                                            width: 24px;
+                                            height: 24px;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: 5px;
+                                            background: pdta.pressed ? Mac.red.with-alpha(0.32) : pdta.has-hover ? Mac.red.with-alpha(0.20) : transparent;
+                                            animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                            pdta := Press { label: Tr.common-delete; mouse-cursor: pointer; clicked => { root.delete-saved-macro(idx); } }
+                                            Path {
+                                                x: 7px; y: 7px;
+                                                width: 10px; height: 10px;
+                                                viewbox-width: 10; viewbox-height: 10;
+                                                stroke: pdta.has-hover ? Mac.red : Mac.label-sec;
+                                                stroke-width: 1.5px;
+                                                animate stroke { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                                MoveTo { x: 2; y: 2; }
+                                                LineTo { x: 8; y: 8; }
+                                                MoveTo { x: 8; y: 2; }
+                                                LineTo { x: 2; y: 8; }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+            }
+        }
+    }
+
+    Rectangle {
+        horizontal-stretch: 1;
+        height: 56px;
+        background: Mac.footer;
+        GlassFill { }
+        Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Mac.seam; }
+        HorizontalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding-left: 20px;
+            padding-right: 20px;
+            alignment: space-between;
+            VerticalLayout {
+                width: parent.width - 300px;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: root.macro-footer-top;
+                    font-size: Tr.fs-13;
+                    font-weight: Tr.weight-ui;
+                    color: Mac.label;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: root.macro-footer-sub;
+                    font-size: Tr.fs-12;
+                    font-weight: 500;
+                    color: Mac.label-sec;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                MacBtn { width: 116px; height: 32px; y: (parent.height - self.height) / 2; text: root.macro-rec-label; shortcut: root.hk-record; record-dot: true; running: root.macro-recording; disabled: root.macro-playing; clicked => { root.toggle-macro-record(); } }
+                MacBtn { width: 120px; height: 32px; y: (parent.height - self.height) / 2; text: root.macro-play-label; shortcut: root.hk-play; primary: true; running: root.macro-playing; disabled: root.macro-recording || (!root.macro-playing && !root.macro-can-play); clicked => { root.toggle-macro-play(); } }
+            }
+        }
+    }
+}

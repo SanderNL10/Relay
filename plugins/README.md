@@ -32,4 +32,4 @@ The settings screens for the plugins are part of Relay's own window. They stay h
 
 This builds every plugin for x64 and ARM64 into `dist` and updates `catalog-v2.json` to match. The shared interface between Relay and its plugins is in [`relay-plugin-sdk`](relay-plugin-sdk).
 
-Relay only installs plugins from this repository's catalog, so to try your own build in Relay, commit it to a fork and point `DEFAULT_CATALOG_URL` in `app/src/plugin_cloud.rs` to that fork.
+Relay only installs plugins from this repository's catalog, so to try your own build in Relay, commit it to a fork and point `DEFAULT_CATALOG_URL` in `app/src/plugins/catalog.rs` to that fork.

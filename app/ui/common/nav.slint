@@ -1,0 +1,395 @@
+import { Mac, Fx } from "theme.slint";
+import { Tr } from "i18n.slint";
+import { KbdCap, MacBtn, MacDivider, MacGroup, MacSwitch } from "widgets.slint";
+import { NavIcon } from "icons.slint";
+
+export component SubTabPane inherits Rectangle {
+    in property <bool> active: false;
+    width: 100%;
+    height: 100%;
+    x: 0px;
+    y: active ? 0px : 6px;
+    opacity: active ? 1.0 : 0.0;
+    visible: self.opacity > 0.01;
+    animate opacity { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate y { duration: Fx.on ? 160ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+}
+
+export component SidebarItem inherits Rectangle {
+    in property <string> label;
+    in property <string> badge: "";
+    in property <bool> badge-accent: false;
+    in property <int> icon-kind;
+    in property <bool> active: false;
+    callback clicked();
+
+    accessible-role: tab;
+    accessible-label: root.badge == "" ? root.label : root.label + " " + root.badge;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+
+    height: 36px;
+    border-radius: 10px;
+    background: active ? transparent : (ta.has-hover ? Mac.sidebar-hover : transparent);
+    border-width: 0px;
+    animate background { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(ev) => {
+            if (ev.text == Key.Return || ev.text == " ") {
+                if Fx.on {
+                    root.icon-kick = true;
+                    kick-timer.running = true;
+                }
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    if fs.has-focus : Rectangle {
+        x: 1px; y: 1px;
+        width: max(0px, parent.width - 2px);
+        height: max(0px, parent.height - 2px);
+        border-radius: 9px;
+        background: transparent;
+        border-width: 1px;
+        border-color: #FFFFFF80;
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if fs.has-focus {
+                fs.clear-focus();
+            }
+            if Fx.on {
+                root.icon-kick = true;
+                kick-timer.running = true;
+            }
+            root.clicked();
+        }
+    }
+
+    property <bool> icon-kick: false;
+    kick-timer := Timer {
+        interval: 140ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.icon-kick = false;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 8px;
+        spacing: 10px;
+
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 36px;
+
+            HorizontalLayout {
+                x: Fx.on ? (root.icon-kick ? 4px : ta.has-hover ? 3px : 0px) : 0px;
+                y: 0px;
+                width: parent.width;
+                height: 36px;
+                spacing: 8px;
+                alignment: start;
+                animate x { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                Rectangle {
+                    width: 16px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+
+                    Rectangle {
+                        width: 16px;
+                        height: 16px;
+                        x: Fx.on ? (root.icon-kick ? 1.5px : 0px) : 0px;
+                        y: Fx.on ? (root.icon-kick ? -1px : ta.pressed ? 1px : 0px) : 0px;
+                        animate x, y { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                        NavIcon {
+                            icon-kind: root.icon-kind;
+                            tint: active ? #FFFFFF : (ta.has-hover ? Mac.label : Mac.label-sec);
+                        }
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: parent.height;
+
+                    lbl := Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.label;
+                        font-size: Tr.fs-13;
+                        font-weight: active ? 600 : Tr.weight-ui;
+                        color: active ? #FFFFFF : (ta.has-hover ? #D4D4D4 : Mac.label-sec);
+                        animate color { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        if root.badge != "" : Rectangle {
+            height: 18px;
+            min-width: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 9px;
+            background: root.badge-accent ? Mac.accent : active ? Mac.chip-active-bg : Mac.chip-bg;
+            border-width: root.badge-accent ? 0px : 1px;
+            border-color: active ? #FFFFFF28 : Mac.chip-border;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                Text {
+                    text: root.badge;
+                    font-family: "Cascadia Mono";
+                    font-size: 11px;
+                    font-weight: 600;
+                    color: root.badge-accent ? Mac.on-accent : active ? Mac.label : Mac.label-sec;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// Calm neutral toggle chip for the Floating Bar customizer
+component HudChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 26px;
+    border-radius: 6px;
+    border-width: 1px;
+    background: active ? (cta.pressed ? Mac.btn-press : #FFFFFF1A) : (cta.pressed ? Mac.btn-press : cta.has-hover ? #FFFFFF0C : transparent);
+    border-color: active ? #FFFFFF38 : (cta.has-hover ? #FFFFFF20 : #FFFFFF12);
+    animate background, border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    cta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 5px;
+        alignment: center;
+
+        Rectangle {
+            width: 5px;
+            height: 5px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 2.5px;
+            background: root.active ? Mac.label : #666666;
+            animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        }
+        Text {
+            text: root.text;
+            font-size: Tr.fs-12;
+            font-weight: root.active ? 600 : Tr.weight-ui;
+            color: root.active ? Mac.label : (cta.has-hover ? Mac.label-sec : Mac.label-ter);
+            animate color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Reusable Floating Bar customizer (Settings -> General)
+export component FloatingBarEditor inherits MacGroup {
+    in property <bool> hud-enabled;
+    in property <bool> show-status;
+    in property <bool> show-clicks;
+    in property <bool> show-cps;
+    in property <bool> show-clicker-btn;
+    in property <bool> show-play-btn;
+    in property <bool> show-rec-btn;
+    in property <bool> show-open-btn;
+    in property <string> hk-clicker;
+    in property <string> hk-play;
+    in property <string> hk-record;
+    callback toggle-hud();
+    callback toggle-widget(int);
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: 44px; padding-left: 16px; padding-right: 16px; alignment: space-between;
+            VerticalLayout {
+                alignment: center;
+                Text { text: Tr.settings-show-floating-bar; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; }
+            }
+            MacSwitch { label: Tr.settings-show-floating-bar; y: (parent.height - self.height) / 2; checked: root.hud-enabled; toggled => { root.toggle-hud(); } }
+        }
+        MacDivider {}
+        VerticalLayout {
+            padding: 12px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                HudChip { text: Tr.status; active: root.show-status; clicked => { root.toggle-widget(0); } }
+                HudChip { text: Tr.hud-clicks-label; active: root.show-clicks; clicked => { root.toggle-widget(1); } }
+                HudChip { text: Tr.speed; active: root.show-cps; clicked => { root.toggle-widget(2); } }
+                Rectangle { width: 1px; height: 18px; y: (parent.height - self.height) / 2; background: #FFFFFF14; }
+                HudChip { text: Tr.click; active: root.show-clicker-btn; clicked => { root.toggle-widget(3); } }
+                HudChip { text: Tr.play; active: root.show-play-btn; clicked => { root.toggle-widget(4); } }
+                HudChip { text: Tr.rec; active: root.show-rec-btn; clicked => { root.toggle-widget(5); } }
+                HudChip { text: Tr.open; active: root.show-open-btn; clicked => { root.toggle-widget(6); } }
+            }
+
+            Rectangle {
+                height: 48px;
+                border-radius: 8px;
+                background: Mac.well;
+                clip: true;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    alignment: start;
+
+                    // Live miniature matching FloatingBarWindow 1:1
+                    Rectangle {
+                        height: 36px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 8px;
+                        background: Mac.window;
+                        border-width: 1px;
+                        border-color: #FFFFFF22;
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 8px;
+                            alignment: start;
+
+                            // 2x3 drag grip cue (same as FloatingBarWindow)
+                            Rectangle {
+                                width: 8px;
+                                height: 14px;
+                                y: (parent.height - self.height) / 2;
+                                Rectangle { x: 1px; y: 1px; width: 2px; height: 2px; border-radius: 1px; background: #FFFFFF66; }
+                                Rectangle { x: 5px; y: 1px; width: 2px; height: 2px; border-radius: 1px; background: #FFFFFF66; }
+                                Rectangle { x: 1px; y: 6px; width: 2px; height: 2px; border-radius: 1px; background: #FFFFFF66; }
+                                Rectangle { x: 5px; y: 6px; width: 2px; height: 2px; border-radius: 1px; background: #FFFFFF66; }
+                                Rectangle { x: 1px; y: 11px; width: 2px; height: 2px; border-radius: 1px; background: #FFFFFF66; }
+                                Rectangle { x: 5px; y: 11px; width: 2px; height: 2px; border-radius: 1px; background: #FFFFFF66; }
+                            }
+
+                            if root.show-status : Rectangle {
+                                width: 7px; height: 7px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 3.5px;
+                                background: root.hud-enabled ? #FFFFFF : #9E9E9E;
+                                animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                            }
+
+                            if root.show-clicks || root.show-cps : Text {
+                                min-width: (root.show-clicks && root.show-cps) ? 116px : 64px;
+                                text: (root.show-clicks && root.show-cps) ? Tr.hud-preview-metrics
+                                    : root.show-clicks ? Tr.hud-preview-clicks
+                                    : "20.0/s";
+                                font-family: "Cascadia Mono";
+                                font-size: Tr.fs-12;
+                                font-weight: 600;
+                                color: Mac.label;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            if root.show-clicker-btn : Rectangle {
+                                height: 24px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: #FFFFFF;
+                                HorizontalLayout {
+                                    padding-left: 8px; padding-right: 4px; spacing: 4px;
+                                    Text { text: Tr.click; font-size: Tr.fs-12; font-weight: 600; color: #09090B; vertical-alignment: center; }
+                                    KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-clicker; on-light: true; }
+                                }
+                            }
+
+                            if root.show-play-btn : Rectangle {
+                                height: 24px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 5px;
+                                background: Mac.btn-top;
+                                border-width: 1px;
+                                border-color: #FFFFFF10;
+                                HorizontalLayout {
+                                    padding-left: 7px; padding-right: 6px; spacing: 5px;
+                                    Text { text: Tr.play; font-size: Tr.fs-12; font-weight: Tr.weight-ui; color: #FFFFFF; vertical-alignment: center; }
+                                    KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-play; }
+                                }
+                            }
+
+                            if root.show-rec-btn : Rectangle {
+                                height: 24px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 5px;
+                                background: Mac.btn-top;
+                                border-width: 1px;
+                                border-color: #FFFFFF10;
+                                HorizontalLayout {
+                                    padding-left: 7px; padding-right: 6px; spacing: 5px;
+                                    Rectangle { width: 7px; height: 7px; y: (parent.height - self.height) / 2; border-radius: 3.5px; background: Mac.red; }
+                                    Text { text: Tr.rec; font-size: Tr.fs-12; font-weight: Tr.weight-ui; color: #FFFFFF; vertical-alignment: center; }
+                                    KbdCap { y: (parent.height - self.height) / 2; keys: root.hk-record; }
+                                }
+                            }
+
+                            if root.show-open-btn : Rectangle {
+                                height: 24px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 5px;
+                                background: Mac.btn-top;
+                                border-width: 1px;
+                                border-color: #FFFFFF10;
+                                HorizontalLayout {
+                                    padding-left: 8px; padding-right: 8px;
+                                    Text { text: Tr.open; font-size: Tr.fs-12; font-weight: Tr.weight-ui; color: #FFFFFF; vertical-alignment: center; }
+                                }
+                            }
+
+                            // Dismiss button matching FloatingBarWindow
+                            Rectangle {
+                                width: 24px;
+                                height: 24px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 5px;
+                                border-width: 1px;
+                                border-color: #FFFFFF12;
+                                background: transparent;
+                                Path {
+                                    x: (parent.width - 9px) / 2;
+                                    y: (parent.height - 9px) / 2;
+                                    width: 9px; height: 9px;
+                                    viewbox-width: 10; viewbox-height: 10;
+                                    stroke: Mac.label-sec;
+                                    stroke-width: 1.5px;
+                                    MoveTo { x: 1.5; y: 1.5; }
+                                    LineTo { x: 8.5; y: 8.5; }
+                                    MoveTo { x: 8.5; y: 1.5; }
+                                    LineTo { x: 1.5; y: 8.5; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
