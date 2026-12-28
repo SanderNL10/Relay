@@ -13,7 +13,12 @@
                                                    "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_screen_trigger-x64.dll",
                                                    "sha256":  "f58a8e9700300b4e7717d08496cc05e48031fe3fe895fcb0dc4607fc6e426afe",
                                                    "size_bytes":  10240
-                                               }
+                                               },
+                                       "arm64":  {
+                                                     "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_screen_trigger-arm64.dll",
+                                                     "sha256":  "40c87c9ae8eaaa5a1eac5137c985c8f418ddae83fc1418ab4da31baa1003db19",
+                                                     "size_bytes":  10752
+                                                 }
                                    }
                     },
                     {
@@ -28,7 +33,12 @@
                                                    "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_floating_bar-x64.dll",
                                                    "sha256":  "d26a9416738fc4d8ebaadc5eacc2c33e5c63f816155117d6c2b2cfdfd9aa80ae",
                                                    "size_bytes":  10240
-                                               }
+                                               },
+                                       "arm64":  {
+                                                     "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_floating_bar-arm64.dll",
+                                                     "sha256":  "fb63a110708d53206df483f37b411fd538faa4c091361a91a01392c2abee9409",
+                                                     "size_bytes":  10752
+                                                 }
                                    }
                     },
                     {
@@ -43,7 +53,12 @@
                                                    "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_multi_spot-x64.dll",
                                                    "sha256":  "a01453dd5ba69233c4e0882e8edc223a3c4569ad04ebe43dd9304669f2fc82d7",
                                                    "size_bytes":  10240
-                                               }
+                                               },
+                                       "arm64":  {
+                                                     "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_multi_spot-arm64.dll",
+                                                     "sha256":  "9af28d21ad4263480ca472845c7ab748c91f3e54b9b77539fcc346d3f20fdec7",
+                                                     "size_bytes":  10752
+                                                 }
                                    }
                     },
                     {
@@ -58,7 +73,12 @@
                                                    "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_humanize-x64.dll",
                                                    "sha256":  "9762ef910b8f03372fe3617639582204ec69bea02bcf4043ba822920768b119e",
                                                    "size_bytes":  10240
-                                               }
+                                               },
+                                       "arm64":  {
+                                                     "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_humanize-arm64.dll",
+                                                     "sha256":  "897177a2c4d28f76617b5a61ab65bf876c9a87320f9d3537099974dbc426d447",
+                                                     "size_bytes":  10752
+                                                 }
                                    }
                     },
                     {
@@ -73,7 +93,12 @@
                                                    "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_themes-x64.dll",
                                                    "sha256":  "cb0de987a8fd03634f534665a62f8b942c5c8b783dcd397be1bb777cb22884eb",
                                                    "size_bytes":  10240
-                                               }
+                                               },
+                                       "arm64":  {
+                                                     "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_themes-arm64.dll",
+                                                     "sha256":  "e0b3afc51267ae8a38cefa7548ad26d2c8d785adba2615ec0da7288e1afc8967",
+                                                     "size_bytes":  10752
+                                                 }
                                    }
                     },
                     {
@@ -88,7 +113,12 @@
                                                    "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_scheduler-x64.dll",
                                                    "sha256":  "11bab5982dd0274c7f4fb8d69f2feb15976dc056c0397fab3f97cf8ec951690f",
                                                    "size_bytes":  10240
-                                               }
+                                               },
+                                       "arm64":  {
+                                                     "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_scheduler-arm64.dll",
+                                                     "sha256":  "eb6999e9079c7f616a4e1cd45b83f94eda071cb8c01e22d10d7b46b7ac5e781a",
+                                                     "size_bytes":  10752
+                                                 }
                                    }
                     }
                 ]
