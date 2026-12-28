@@ -520,6 +520,40 @@ fn main() {
     callbacks_macro::wire_macro(&ui, &eng, &state);
     callbacks_settings::wire_settings(&ui, &eng, &state);
     callbacks_plugins::wire_plugins(&ui, &eng, &state);
+    {
+        let installed_ids: std::collections::HashSet<String> = state
+            .borrow()
+            .cloud_installed
+            .iter()
+            .filter(|m| {
+                plugin_cloud::plugin_dll_path(&m.id)
+                    .map(|p| p.is_file())
+                    .unwrap_or(false)
+            })
+            .map(|m| m.id.clone())
+            .collect();
+        let mut changed = false;
+        let snap = {
+            let mut c = eng.config.lock().unwrap();
+            for meta in plugins::REGISTRY {
+                if c.plugins.is_enabled(meta.id) && !installed_ids.contains(meta.id) {
+                    c.plugins.set_enabled(meta.id, false);
+                    changed = true;
+                }
+            }
+            c.clone()
+        };
+        if changed {
+            storage::save_config(&snap);
+        }
+        let s = state.borrow();
+        callbacks_plugins::refresh_plugins_ui_with_state(
+            &ui,
+            &eng,
+            &s.cloud_installed,
+            s.cloud_downloading_id.as_deref(),
+        );
+    }
     callbacks_plugins::refresh_cloud_plugins_ui(&ui, &state.borrow());
     callbacks_plugins::start_cloud_catalog_fetch(&ui, &mut state.borrow_mut());
     callbacks_v3::wire_v3(&ui, &eng, &state);

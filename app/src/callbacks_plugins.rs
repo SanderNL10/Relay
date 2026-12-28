@@ -101,11 +101,33 @@ pub(crate) fn refresh_plugin_flags_and_nav(ui: &MainWindow, eng: &Engine) {
 }
 
 pub(crate) fn refresh_plugins_ui(ui: &MainWindow, eng: &Engine) {
+    let installed = plugin_cloud::list_installed_plugins();
+    refresh_plugins_ui_with_state(ui, eng, &installed, None);
+}
+
+pub(crate) fn refresh_plugins_ui_with_state(
+    ui: &MainWindow,
+    eng: &Engine,
+    installed_list: &[plugin_cloud::InstalledPluginMeta],
+    downloading_id: Option<&str>,
+) {
     let cfg = lock_or_recover(&eng.config).plugins.clone();
     let query = ui.get_plugin_search_text().to_string();
     let filter = ui.get_plugin_filter();
     let items: Vec<PluginItem> = build_plugin_items(&cfg, &query)
         .into_iter()
+        .map(|mut it| {
+            let is_installed = installed_list.iter().any(|m| m.id == it.id.as_str())
+                && plugin_cloud::plugin_dll_path(it.id.as_str())
+                    .map(|p| p.is_file())
+                    .unwrap_or(false);
+            it.installed = is_installed;
+            it.downloading = downloading_id == Some(it.id.as_str());
+            if !is_installed {
+                it.enabled = false;
+            }
+            it
+        })
         .filter(|it| match filter {
             1 => it.enabled,
             2 => !it.enabled,
@@ -315,12 +337,42 @@ pub(crate) fn wire_plugins(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
             let (next, snapshot) = {
                 let mut cfg = lock_or_recover(&e.config);
                 let next = !cfg.plugins.is_enabled(meta.id);
+                if next {
+                    let dll_ok = plugin_cloud::plugin_dll_path(meta.id)
+                        .map(|p| p.is_file())
+                        .unwrap_or(false);
+                    if !dll_ok {
+                        drop(cfg);
+                        show_toast(&u, &mut st.borrow_mut(), "Install this plugin first.");
+                        return;
+                    }
+                }
                 cfg.plugins.set_enabled(meta.id, next);
                 (next, cfg.clone())
             };
+            {
+                let mut s = st.borrow_mut();
+                if next {
+                    if let Ok(dll) = plugin_cloud::plugin_dll_path(meta.id) {
+                        let _ = s.plugin_host.load_and_enable(meta.id, &dll);
+                    }
+                } else {
+                    s.plugin_host.unload(meta.id);
+                }
+                if let Some(m) = s.cloud_installed.iter_mut().find(|m| m.id == meta.id) {
+                    m.enabled = next;
+                    let _ = plugin_cloud::save_installed_meta(m);
+                }
+            }
             save_config_snapshot(snapshot);
             apply_plugin_toggle_side_effects(meta.id, next, &u, &e, &st);
-            refresh_plugins_ui(&u, &e);
+            let s = st.borrow();
+            refresh_plugins_ui_with_state(
+                &u,
+                &e,
+                &s.cloud_installed,
+                s.cloud_downloading_id.as_deref(),
+            );
         });
     }
 
@@ -360,26 +412,41 @@ pub(crate) fn wire_plugins(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
     }
     {
         let uw = ui.as_weak();
+        let e = eng.clone();
         let st = state.clone();
         ui.on_install_cloud_plugin(move |id| {
             let id_s = id.to_string();
-            let (entry, tx) = {
+            let (cached_entry, tx) = {
                 let mut s = st.borrow_mut();
                 if s.cloud_downloading_id.is_some() {
                     return;
                 }
-                let Some(entry) = s.cloud_catalog.iter().find(|p| p.id == id_s).cloned() else {
-                    return;
-                };
+                let entry = s.cloud_catalog.iter().find(|p| p.id == id_s).cloned();
                 s.cloud_downloading_id = Some(id_s.clone());
                 (entry, s.cloud_tx.clone())
             };
             sfx::play(sfx::Sound::Tap);
             if let Some(u) = uw.upgrade() {
-                refresh_cloud_plugins_ui(&u, &st.borrow());
+                let s = st.borrow();
+                refresh_plugins_ui_with_state(
+                    &u,
+                    &e,
+                    &s.cloud_installed,
+                    s.cloud_downloading_id.as_deref(),
+                );
             }
             std::thread::spawn(move || {
-                let res = plugin_cloud::download_and_install_plugin(&entry, |_got, _total| {});
+                let res = match cached_entry {
+                    Some(entry) => plugin_cloud::download_and_install_plugin(&entry, |_g, _t| {}),
+                    None => plugin_cloud::fetch_catalog().and_then(|cat| {
+                        let entry = cat
+                            .plugins
+                            .into_iter()
+                            .find(|p| p.id == id_s)
+                            .ok_or_else(|| format!("Plugin '{id_s}' not found in catalog"))?;
+                        plugin_cloud::download_and_install_plugin(&entry, |_g, _t| {})
+                    }),
+                };
                 let _ = tx.send(CloudPluginEvent::InstallDone {
                     id: id_s,
                     result: res,
@@ -434,10 +501,20 @@ pub(crate) fn wire_plugins(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
     }
     {
         let uw = ui.as_weak();
+        let e = eng.clone();
         let st = state.clone();
         ui.on_uninstall_cloud_plugin(move |id| {
             let id_s = id.to_string();
             sfx::play(sfx::Sound::Tap);
+            let snapshot = {
+                let mut cfg = lock_or_recover(&e.config);
+                cfg.plugins.set_enabled(&id_s, false);
+                cfg.clone()
+            };
+            save_config_snapshot(snapshot);
+            if let Some(u) = uw.upgrade() {
+                apply_plugin_toggle_side_effects(&id_s, false, &u, &e, &st);
+            }
             let mut s = st.borrow_mut();
             // Always unload DLL first so Windows releases the file lock before deleting.
             s.plugin_host.unload(&id_s);
@@ -451,6 +528,12 @@ pub(crate) fn wire_plugins(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
             };
             if let Some(u) = uw.upgrade() {
                 show_toast(&u, &mut s, toast_msg);
+                refresh_plugins_ui_with_state(
+                    &u,
+                    &e,
+                    &s.cloud_installed,
+                    s.cloud_downloading_id.as_deref(),
+                );
                 refresh_cloud_plugins_ui(&u, &s);
             }
         });

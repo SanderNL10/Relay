@@ -1,7 +1,13 @@
-[workspace]
+﻿[workspace]
 resolver = "2"
 members = [
     "relay-plugin-sdk",
+    "screen_trigger",
+    "floating_bar",
+    "multi_spot",
+    "humanize",
+    "themes",
+    "scheduler",
 ]
 
 [profile.release]

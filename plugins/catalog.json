@@ -1,4 +1,95 @@
 {
-  "schema_version": 1,
-  "plugins": []
+    "schema_version":  1,
+    "plugins":  [
+                    {
+                        "id":  "screen_trigger",
+                        "name":  "Screen Trigger",
+                        "version":  "1.0.0",
+                        "description":  "Image matching and Windows OCR text detection.",
+                        "author":  "Relay",
+                        "abi_version":  1,
+                        "assets":  {
+                                       "x64":  {
+                                                   "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_screen_trigger-x64.dll",
+                                                   "sha256":  "f58a8e9700300b4e7717d08496cc05e48031fe3fe895fcb0dc4607fc6e426afe",
+                                                   "size_bytes":  10240
+                                               }
+                                   }
+                    },
+                    {
+                        "id":  "floating_bar",
+                        "name":  "Floating Mini Bar",
+                        "version":  "1.0.0",
+                        "description":  "Compact always-on-top controls overlay.",
+                        "author":  "Relay",
+                        "abi_version":  1,
+                        "assets":  {
+                                       "x64":  {
+                                                   "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_floating_bar-x64.dll",
+                                                   "sha256":  "d26a9416738fc4d8ebaadc5eacc2c33e5c63f816155117d6c2b2cfdfd9aa80ae",
+                                                   "size_bytes":  10240
+                                               }
+                                   }
+                    },
+                    {
+                        "id":  "multi_spot",
+                        "name":  "Multi-Spot",
+                        "version":  "1.0.0",
+                        "description":  "Click multiple saved screen spots in sequence.",
+                        "author":  "Relay",
+                        "abi_version":  1,
+                        "assets":  {
+                                       "x64":  {
+                                                   "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_multi_spot-x64.dll",
+                                                   "sha256":  "a01453dd5ba69233c4e0882e8edc223a3c4569ad04ebe43dd9304669f2fc82d7",
+                                                   "size_bytes":  10240
+                                               }
+                                   }
+                    },
+                    {
+                        "id":  "humanize",
+                        "name":  "Humanize",
+                        "version":  "1.0.0",
+                        "description":  "Natural random timing variation for Mouse.",
+                        "author":  "Relay",
+                        "abi_version":  1,
+                        "assets":  {
+                                       "x64":  {
+                                                   "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_humanize-x64.dll",
+                                                   "sha256":  "9762ef910b8f03372fe3617639582204ec69bea02bcf4043ba822920768b119e",
+                                                   "size_bytes":  10240
+                                               }
+                                   }
+                    },
+                    {
+                        "id":  "themes",
+                        "name":  "Themes \u0026 Backgrounds",
+                        "version":  "1.0.0",
+                        "description":  "Presets, live weather/pixel scenes, and custom media.",
+                        "author":  "Relay",
+                        "abi_version":  1,
+                        "assets":  {
+                                       "x64":  {
+                                                   "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_themes-x64.dll",
+                                                   "sha256":  "cb0de987a8fd03634f534665a62f8b942c5c8b783dcd397be1bb777cb22884eb",
+                                                   "size_bytes":  10240
+                                               }
+                                   }
+                    },
+                    {
+                        "id":  "scheduler",
+                        "name":  "Scheduler",
+                        "version":  "1.0.0",
+                        "description":  "Run Mouse, Macro, or Trigger on a countdown or clock time.",
+                        "author":  "Relay",
+                        "abi_version":  1,
+                        "assets":  {
+                                       "x64":  {
+                                                   "url":  "https://github.com/SanderNL10/Relay/releases/download/plugins-v1/relay_scheduler-x64.dll",
+                                                   "sha256":  "11bab5982dd0274c7f4fb8d69f2feb15976dc056c0397fab3f97cf8ec951690f",
+                                                   "size_bytes":  10240
+                                               }
+                                   }
+                    }
+                ]
 }

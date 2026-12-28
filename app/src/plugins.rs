@@ -181,6 +181,8 @@ pub fn build_plugin_items(cfg: &PluginConfig, query: &str) -> Vec<PluginItem> {
                 tab_id: meta.tab_id.unwrap_or(-1),
                 icon_kind: meta.icon_kind,
                 enabled,
+                installed: false,
+                downloading: false,
                 settings: ModelRc::new(VecModel::from(settings)),
             })
         })

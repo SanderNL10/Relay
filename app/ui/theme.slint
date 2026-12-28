@@ -55,6 +55,8 @@ export struct PluginItem {
     tab-id: int, // -1 if no standalone tab
     icon-kind: int, // 0=trigger, 1=floating_bar, 2=multi_spot, 3=humanize, 4=themes, 5=scheduler
     enabled: bool,
+    installed: bool,
+    downloading: bool,
     settings: [PluginSettingItem],
 }
 

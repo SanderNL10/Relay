@@ -7,7 +7,42 @@ name = "relay-plugin-sdk"
 version = "0.1.0"
 
 [[package]]
-name = "relay_anti_afk"
+name = "relay_floating_bar"
+version = "1.0.0"
+dependencies = [
+ "relay-plugin-sdk",
+]
+
+[[package]]
+name = "relay_humanize"
+version = "1.0.0"
+dependencies = [
+ "relay-plugin-sdk",
+]
+
+[[package]]
+name = "relay_multi_spot"
+version = "1.0.0"
+dependencies = [
+ "relay-plugin-sdk",
+]
+
+[[package]]
+name = "relay_scheduler"
+version = "1.0.0"
+dependencies = [
+ "relay-plugin-sdk",
+]
+
+[[package]]
+name = "relay_screen_trigger"
+version = "1.0.0"
+dependencies = [
+ "relay-plugin-sdk",
+]
+
+[[package]]
+name = "relay_themes"
 version = "1.0.0"
 dependencies = [
  "relay-plugin-sdk",

@@ -26,6 +26,8 @@ dist/
 # Local tooling
 .antigravityignore
 release.ps1
+AGENTS.md
+HANDOFF.md
 
 docs/trailer-project/
 graphify-out/

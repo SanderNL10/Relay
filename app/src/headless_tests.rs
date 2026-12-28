@@ -931,19 +931,47 @@
         assert_eq!(ui.global::<Tr>().get_font_scale(), 1.0);
         ui.invoke_select_language("en".into());
 
-        // Plugins 2-column grid search ("auto-trigger") + toggle ("screen_trigger")
+        // Plugins 2-column grid search ("auto-trigger") + require installed DLL before toggle
         ui.invoke_search_plugins("auto-trigger".into());
         assert_eq!(ui.get_plugins().row_count(), 1);
         assert!(!ui.get_plugin_screen_trigger_on());
+        let st_dll = crate::plugin_cloud::plugin_dll_path("screen_trigger").unwrap();
+        let st_had = st_dll.exists();
+        if !st_had {
+            // Without DLL on disk, toggle must refuse to enable.
+            ui.invoke_toggle_plugin("screen_trigger".into());
+            assert!(!ui.get_plugin_screen_trigger_on());
+            let src = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("plugins")
+                .join("dist")
+                .join("relay_screen_trigger-x64.dll");
+            let _ = std::fs::create_dir_all(st_dll.parent().unwrap());
+            std::fs::copy(&src, &st_dll).expect("copy test screen_trigger dll");
+        }
         ui.invoke_toggle_plugin("screen_trigger".into());
         assert!(ui.get_plugin_screen_trigger_on());
         ui.invoke_toggle_plugin("screen_trigger".into());
         assert!(!ui.get_plugin_screen_trigger_on());
+        if !st_had {
+            let _ = crate::plugin_cloud::remove_installed_files("screen_trigger");
+        }
         ui.invoke_search_plugins("natural".into());
         assert_eq!(ui.get_plugins().row_count(), 1);
         ui.invoke_search_plugins("".into());
 
         // Disabling humanize plugin clears clicker.humanize and keeps UI in sync.
+        let hz_dll = crate::plugin_cloud::plugin_dll_path("humanize").unwrap();
+        let hz_had = hz_dll.exists();
+        if !hz_had {
+            let src = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("plugins")
+                .join("dist")
+                .join("relay_humanize-x64.dll");
+            let _ = std::fs::create_dir_all(hz_dll.parent().unwrap());
+            std::fs::copy(&src, &hz_dll).expect("copy test humanize dll");
+        }
         ui.invoke_toggle_plugin("humanize".into());
         assert!(ui.get_plugin_humanize_on());
         ui.invoke_toggle_click_humanize();
@@ -952,6 +980,9 @@
         assert!(!ui.get_plugin_humanize_on());
         assert!(!ui.get_click_humanize());
         assert!(!eng_arc.config.lock().unwrap().clicker.humanize);
+        if !hz_had {
+            let _ = crate::plugin_cloud::remove_installed_files("humanize");
+        }
 
         // multi_spots stays gated when plugin is OFF, and syncs on remove/clear when ON
         {
@@ -967,6 +998,17 @@
             3,
             "multi_spot callbacks must be blocked while plugin is OFF"
         );
+        let ms_dll = crate::plugin_cloud::plugin_dll_path("multi_spot").unwrap();
+        let ms_had = ms_dll.exists();
+        if !ms_had {
+            let src = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("plugins")
+                .join("dist")
+                .join("relay_multi_spot-x64.dll");
+            let _ = std::fs::create_dir_all(ms_dll.parent().unwrap());
+            std::fs::copy(&src, &ms_dll).expect("copy test multi_spot dll");
+        }
         ui.invoke_toggle_plugin("multi_spot".into());
         assert!(ui.get_plugin_multi_spot_on());
         ui.invoke_remove_multi(1);
@@ -983,6 +1025,9 @@
             assert!(c.clicker.multi_spots.is_empty());
         }
         ui.invoke_toggle_plugin("multi_spot".into());
+        if !ms_had {
+            let _ = crate::plugin_cloud::remove_installed_files("multi_spot");
+        }
 
         eng_arc.shutdown();
     }

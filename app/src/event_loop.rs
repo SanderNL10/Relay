@@ -214,6 +214,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
             }
 
             // 1c. Cloud DLL plugin background events
+            let mut newly_enabled_plugins: Vec<String> = Vec::new();
             while let Ok(ev) = s.cloud_rx.try_recv() {
                 match ev {
                     callbacks_plugins::CloudPluginEvent::CatalogLoaded(res) => {
@@ -253,6 +254,13 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                         } else {
                                             s.cloud_installed.push(meta.clone());
                                         }
+                                        let snap = {
+                                            let mut c = e.config.lock().unwrap();
+                                            c.plugins.set_enabled(&meta.id, true);
+                                            c.clone()
+                                        };
+                                        storage::save_config(&snap);
+                                        newly_enabled_plugins.push(meta.id.clone());
                                         show_toast(&u, &mut s, format!("Installed {}", meta.name));
                                     }
                                     Err(err) => {
@@ -277,9 +285,31 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                 show_toast(&u, &mut s, format!("Install failed ({id}): {err}"));
                             }
                         }
+                        callbacks_plugins::refresh_plugins_ui_with_state(
+                            &u,
+                            &e,
+                            &s.cloud_installed,
+                            s.cloud_downloading_id.as_deref(),
+                        );
                         callbacks_plugins::refresh_cloud_plugins_ui(&u, &s);
                     }
                 }
+            }
+            if !newly_enabled_plugins.is_empty() {
+                drop(s);
+                for pid in newly_enabled_plugins {
+                    callbacks_plugins::apply_plugin_toggle_side_effects(&pid, true, &u, &e, &st);
+                }
+                let s_ref = st.borrow();
+                callbacks_plugins::refresh_plugins_ui_with_state(
+                    &u,
+                    &e,
+                    &s_ref.cloud_installed,
+                    s_ref.cloud_downloading_id.as_deref(),
+                );
+                callbacks_plugins::refresh_cloud_plugins_ui(&u, &s_ref);
+                drop(s_ref);
+                s = st.borrow_mut();
             }
 
             // 2. Coordinate picking: stays active for repeated picks until Enter, Esc or right-click

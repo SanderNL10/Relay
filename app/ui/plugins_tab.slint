@@ -26,7 +26,7 @@ component PluginShowcase inherits Rectangle {
     border-color: root.active ? Mac.accent.with-alpha(0.36) : Mac.group-border;
     clip: true;
 
-    // 0: Auto-Trigger — target window + scan line + lock match indicator + click ripple
+    // 0: Auto-Trigger â€” target window + scan line + lock match indicator + click ripple
     if root.kind == 0 : Rectangle {
         width: 100%; height: 100%; background: transparent;
         property <length> card-w: Math.min(220px, parent.width * 0.72);
@@ -150,7 +150,7 @@ component PluginShowcase inherits Rectangle {
         }
     }
 
-    // 1: Mini Bar — faint background app window + shadow-elevated floating strip above it
+    // 1: Mini Bar â€” faint background app window + shadow-elevated floating strip above it
     if root.kind == 1 : Rectangle {
         width: 100%; height: 100%; background: transparent;
         property <length> app-w: Math.min(264px, parent.width * 0.88);
@@ -236,7 +236,7 @@ component PluginShowcase inherits Rectangle {
         }
     }
 
-    // 2: Multi-Spot — locked 2:1 stage so Path lines and circle centers stay aligned at every height
+    // 2: Multi-Spot â€” locked 2:1 stage so Path lines and circle centers stay aligned at every height
     if root.kind == 2 : Rectangle {
         width: 100%; height: 100%; background: transparent;
         property <length> stage-w: Math.min(parent.width - 16px, (parent.height - 8px) * 2.0);
@@ -313,7 +313,7 @@ component PluginShowcase inherits Rectangle {
         }
     }
 
-    // 3: Natural Timing — Fixed vs Natural split comparison (target scatter + timing ticks)
+    // 3: Natural Timing â€” Fixed vs Natural split comparison (target scatter + timing ticks)
     if root.kind == 3 : HorizontalLayout {
         width: 100%; height: 100%;
         padding: 12px;
@@ -405,7 +405,7 @@ component PluginShowcase inherits Rectangle {
         }
     }
 
-    // 4: Themes — 3 layered scenic silhouettes behind a frosted mini Relay shell
+    // 4: Themes â€” 3 layered scenic silhouettes behind a frosted mini Relay shell
     if root.kind == 4 : Rectangle {
         width: 100%; height: 100%; background: transparent;
         HorizontalLayout {
@@ -485,7 +485,7 @@ component PluginShowcase inherits Rectangle {
         }
     }
 
-    // 5: Timer — clock readout + progress bar + repeat badge + schedule row flipping ON
+    // 5: Timer â€” clock readout + progress bar + repeat badge + schedule row flipping ON
     if root.kind == 5 : Rectangle {
         width: 100%; height: 100%; background: transparent;
         property <bool> triggered: root.motion && root.slow > 0.55;
@@ -513,7 +513,7 @@ component PluginShowcase inherits Rectangle {
                     border-color: Mac.chip-border;
                     Text {
                         width: 100%; height: 100%;
-                        text: "↻";
+                        text: "â†»";
                         font-size: 12px;
                         color: Mac.label-sec;
                         horizontal-alignment: center;
@@ -560,6 +560,7 @@ component PluginShowcase inherits Rectangle {
 component PluginCard inherits MacGroup {
     in property <PluginItem> item;
     callback toggled();
+    callback install-clicked();
     callback opened();
     callback setting-action(string);
 
@@ -642,7 +643,17 @@ component PluginCard inherits MacGroup {
                 overflow: elide;
             }
 
-            MacSwitch {
+            if !root.item.installed : MacBtn {
+                height: 24px;
+                y: (parent.height - self.height) / 2;
+                primary: true;
+                compact: true;
+                disabled: root.item.downloading;
+                text: root.item.downloading ? "Installing..." : "Install";
+                clicked => { root.install-clicked(); }
+            }
+
+            if root.item.installed : MacSwitch {
                 y: (parent.height - self.height) / 2;
                 checked: root.item.enabled;
                 toggled => { root.toggled(); }
@@ -685,7 +696,7 @@ component PluginCard inherits MacGroup {
             }
 
             Text {
-                text: Tr.plugins-card-details + " ›";
+                text: Tr.plugins-card-details + " â€º";
                 font-size: Tr.fs-12;
                 font-weight: 500;
                 color: card-ta.has-hover ? Mac.label : Mac.label-ter;
@@ -740,10 +751,12 @@ export component PluginsTab inherits VerticalLayout {
         tab-id: -1,
         icon-kind: 0,
         enabled: false,
+        installed: false,
+        downloading: false,
         settings: [],
     };
 
-    // ─── DETAIL VIEW ───
+    // â”€â”€â”€ DETAIL VIEW â”€â”€â”€
     if root.detail-open : ScrollView {
         vertical-stretch: 1;
 
@@ -802,10 +815,28 @@ export component PluginsTab inherits VerticalLayout {
                             vertical-alignment: center;
                         }
                     }
-                    MacSwitch {
+                    if !root.cur.installed : MacBtn {
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        primary: true;
+                        compact: true;
+                        disabled: root.cur.downloading;
+                        text: root.cur.downloading ? "Installing..." : "Install";
+                        clicked => { root.install-cloud-plugin(root.cur.id); }
+                    }
+                    if root.cur.installed : MacSwitch {
                         y: (parent.height - self.height) / 2;
                         checked: root.cur.enabled;
                         toggled => { root.toggle-plugin(root.cur.id); }
+                    }
+                    if root.cur.installed : MacBtn {
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        ghost: true;
+                        danger: true;
+                        compact: true;
+                        text: "Remove";
+                        clicked => { root.uninstall-cloud-plugin(root.cur.id); }
                     }
                 }
             }
@@ -843,7 +874,15 @@ export component PluginsTab inherits VerticalLayout {
                             clicked => { root.open-tab(root.cur.tab-id); }
                         }
 
-                        if !root.cur.enabled : MacBtn {
+                        if !root.cur.enabled && !root.cur.installed : MacBtn {
+                            height: 28px;
+                            primary: true;
+                            disabled: root.cur.downloading;
+                            text: root.cur.downloading ? "Installing..." : "Install";
+                            clicked => { root.install-cloud-plugin(root.cur.id); }
+                        }
+
+                        if !root.cur.enabled && root.cur.installed : MacBtn {
                             height: 28px;
                             primary: true;
                             text: Tr.plugins-enable-btn;
@@ -919,7 +958,7 @@ export component PluginsTab inherits VerticalLayout {
         }
     }
 
-    // ─── GRID VIEW ───
+    // â”€â”€â”€ GRID VIEW â”€â”€â”€
     if !root.detail-open : VerticalLayout {
         vertical-stretch: 1;
         spacing: 12px;
@@ -1053,6 +1092,7 @@ export component PluginsTab inherits VerticalLayout {
                         height: root.card-h;
                         item: root.plugins[row-idx * 2];
                         toggled => { root.toggle-plugin(root.plugins[row-idx * 2].id); }
+                        install-clicked => { root.install-cloud-plugin(root.plugins[row-idx * 2].id); }
                         opened => { root.selected-plugin-idx = row-idx * 2; }
                         setting-action(k) => { root.plugin-setting-action(root.plugins[row-idx * 2].id, k); }
                     }
@@ -1062,6 +1102,7 @@ export component PluginsTab inherits VerticalLayout {
                         height: root.card-h;
                         item: root.plugins[row-idx * 2 + 1];
                         toggled => { root.toggle-plugin(root.plugins[row-idx * 2 + 1].id); }
+                        install-clicked => { root.install-cloud-plugin(root.plugins[row-idx * 2 + 1].id); }
                         opened => { root.selected-plugin-idx = row-idx * 2 + 1; }
                         setting-action(k) => { root.plugin-setting-action(root.plugins[row-idx * 2 + 1].id, k); }
                     }
@@ -1073,197 +1114,6 @@ export component PluginsTab inherits VerticalLayout {
                     }
                 }
 
-                // ─── CLOUD DLL PLUGINS ───
-                Rectangle {
-                    height: 1px;
-                    background: Mac.divider;
-                }
-
-                HorizontalLayout {
-                    min-height: 32px;
-                    alignment: space-between;
-                    spacing: 12px;
-
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-
-                        Text {
-                            text: "More Plugins";
-                            font-size: Tr.fs-14;
-                            font-weight: 600;
-                            color: Mac.label;
-                            vertical-alignment: center;
-                        }
-
-                        Rectangle {
-                            y: (parent.height - 20px) / 2;
-                            height: 20px;
-                            min-width: cloud-st.preferred-width + 14px;
-                            border-radius: 10px;
-                            background: root.cloud-offline ? Mac.danger-soft : Mac.chip-bg;
-                            border-width: 1px;
-                            border-color: root.cloud-offline ? Mac.red.with-alpha(0.35) : Mac.chip-border;
-
-                            cloud-st := Text {
-                                x: 7px;
-                                width: parent.width - 14px;
-                                height: parent.height;
-                                text: root.cloud-status-text;
-                                font-size: Tr.fs-12;
-                                font-weight: 500;
-                                color: root.cloud-offline ? Mac.red : Mac.label-sec;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-
-                    MacBtn {
-                        height: 28px;
-                        compact: true;
-                        text: root.cloud-loading ? "Refreshing..." : "Refresh";
-                        disabled: root.cloud-loading;
-                        clicked => { root.refresh-cloud-plugins(); }
-                    }
-                }
-
-                if root.cloud-plugins.length == 0 : MacGroup {
-                    VerticalLayout {
-                        padding: 20px;
-                        spacing: 6px;
-                        alignment: center;
-
-                        Text {
-                            text: root.cloud-loading
-                                ? "Checking for plugins..."
-                                : (root.cloud-offline
-                                    ? "Could not reach plugin catalog. Check your internet connection and try again."
-                                    : "No extra plugins published yet.");
-                            font-size: Tr.fs-12;
-                            color: Mac.label-sec;
-                            horizontal-alignment: center;
-                            wrap: word-wrap;
-                        }
-                    }
-                }
-
-                for cp in root.cloud-plugins : MacGroup {
-                    VerticalLayout {
-                        padding: 14px;
-                        spacing: 10px;
-
-                        HorizontalLayout {
-                            spacing: 12px;
-                            alignment: space-between;
-
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 2px;
-
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    alignment: start;
-
-                                    Text {
-                                        text: cp.name;
-                                        font-size: Tr.fs-14;
-                                        font-weight: 600;
-                                        color: Mac.label;
-                                        vertical-alignment: center;
-                                    }
-
-                                    Text {
-                                        text: cp.installed && cp.installed-version != "" ? "v" + cp.installed-version : "v" + cp.version;
-                                        font-family: "Cascadia Mono";
-                                        font-size: Tr.fs-12;
-                                        color: Mac.label-ter;
-                                        vertical-alignment: center;
-                                    }
-
-                                    if cp.size-label != "" : Text {
-                                        text: cp.size-label;
-                                        font-size: Tr.fs-12;
-                                        color: Mac.label-ter;
-                                        vertical-alignment: center;
-                                    }
-                                }
-
-                                Text {
-                                    text: cp.desc;
-                                    font-size: Tr.fs-12;
-                                    color: Mac.label-sec;
-                                    wrap: word-wrap;
-                                }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                alignment: end;
-
-                                if cp.installed : MacSwitch {
-                                    y: (parent.height - self.height) / 2;
-                                    checked: cp.enabled;
-                                    toggled => { root.toggle-cloud-plugin(cp.id); }
-                                }
-
-                                if !cp.installed || cp.has-update : MacBtn {
-                                    height: 28px;
-                                    y: (parent.height - self.height) / 2;
-                                    primary: true;
-                                    compact: true;
-                                    disabled: cp.downloading;
-                                    text: cp.downloading ? "Downloading..." : (cp.has-update ? "Update" : "Install");
-                                    clicked => { root.install-cloud-plugin(cp.id); }
-                                }
-
-                                if cp.installed : MacBtn {
-                                    height: 28px;
-                                    y: (parent.height - self.height) / 2;
-                                    ghost: true;
-                                    danger: true;
-                                    compact: true;
-                                    text: "Remove";
-                                    clicked => { root.uninstall-cloud-plugin(cp.id); }
-                                }
-                            }
-                        }
-
-                        if cp.installed && cp.enabled && cp.settings.length > 0 : Rectangle {
-                            height: 1px;
-                            background: Mac.divider;
-                        }
-
-                        for st in cp.settings : HorizontalLayout {
-                            visible: cp.installed && cp.enabled;
-                            min-height: cp.installed && cp.enabled ? 32px : 0px;
-                            spacing: 12px;
-                            alignment: space-between;
-
-                            Text {
-                                text: st.label;
-                                font-size: Tr.fs-12;
-                                color: Mac.label-sec;
-                                vertical-alignment: center;
-                            }
-
-                            if st.kind == 0 : MacInput {
-                                width: 120px;
-                                height: 28px;
-                                text: st.value;
-                                placeholder: st.placeholder;
-                                accepted(val) => { root.cloud-plugin-setting-changed(cp.id, st.key, val); }
-                            }
-
-                            if st.kind == 1 : MacBtn {
-                                height: 28px;
-                                compact: true;
-                                text: st.action-label;
-                                clicked => { root.cloud-plugin-action(cp.id, st.key); }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
