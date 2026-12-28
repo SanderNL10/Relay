@@ -504,38 +504,15 @@ pub(crate) fn wire_plugins(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_uninstall_cloud_plugin(move |id| {
-            let id_s = id.to_string();
-            sfx::play(sfx::Sound::Tap);
-            let snapshot = {
-                let mut cfg = lock_or_recover(&e.config);
-                cfg.plugins.set_enabled(&id_s, false);
-                cfg.clone()
-            };
-            save_config_snapshot(snapshot);
-            if let Some(u) = uw.upgrade() {
-                apply_plugin_toggle_side_effects(&id_s, false, &u, &e, &st);
-            }
-            let mut s = st.borrow_mut();
-            // Always unload DLL first so Windows releases the file lock before deleting.
-            s.plugin_host.unload(&id_s);
-            let toast_msg = match plugin_cloud::remove_installed_files(&id_s) {
-                Ok(()) => {
-                    s.cloud_installed.retain(|m| m.id != id_s);
-                    win32_input::trim_working_set();
-                    format!("Removed {id_s}")
-                }
-                Err(err) => format!("Remove failed: {err}"),
-            };
-            if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, toast_msg);
-                refresh_plugins_ui_with_state(
-                    &u,
-                    &e,
-                    &s.cloud_installed,
-                    s.cloud_downloading_id.as_deref(),
-                );
-                refresh_cloud_plugins_ui(&u, &s);
-            }
+            remove_plugin_impl(&id, false, &uw, &e, &st);
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        ui.on_remove_plugin_confirm(move |id, delete_data| {
+            remove_plugin_impl(&id, delete_data, &uw, &e, &st);
         });
     }
     {
@@ -580,6 +557,97 @@ pub(crate) fn wire_plugins(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                 show_toast(&u, &mut s, msg);
             }
         });
+    }
+}
+
+fn clear_plugin_saved_data(id: &str, eng: &Arc<Engine>, ui: &MainWindow) {
+    let _ = clean_disk_cache(id);
+    let snap = {
+        let mut c = lock_or_recover(&eng.config);
+        match id {
+            PLUGIN_SCREEN_TRIGGER => {
+                c.color = types::ColorConfig::default();
+                let _ = std::fs::remove_file(storage::data_dir().join("color_template.bin"));
+                *lock_or_recover(&eng.color_template) = None;
+            }
+            PLUGIN_FLOATING_BAR => {
+                c.hud = types::HudConfig::default();
+            }
+            PLUGIN_MULTI_SPOT => {
+                c.clicker.multi_points.clear();
+                c.clicker.multi_spots.clear();
+                if c.clicker.target_mode == 2 {
+                    c.clicker.target_mode = 0;
+                }
+            }
+            PLUGIN_HUMANIZE => {
+                c.clicker.humanize = false;
+                lock_or_recover(&eng.macro_doc).playback.humanize = false;
+            }
+            PLUGIN_THEMES => {
+                c.theme = types::ThemeConfig::default();
+            }
+            PLUGIN_SCHEDULER => {
+                c.scheduler = types::SchedulerConfig::default();
+            }
+            _ => {}
+        }
+        c.clone()
+    };
+    save_config_snapshot(snap.clone());
+    if id == PLUGIN_SCHEDULER {
+        callbacks_v3::refresh_scheduler_ui(ui, &snap.scheduler);
+    } else if id == PLUGIN_THEMES {
+        callbacks_v3::refresh_themes_ui(ui, &snap.theme);
+    }
+}
+
+fn remove_plugin_impl(
+    id: &str,
+    delete_data: bool,
+    uw: &slint::Weak<MainWindow>,
+    eng: &Arc<Engine>,
+    st: &Rc<RefCell<UiState>>,
+) {
+    let id_s = id.to_string();
+    sfx::play(sfx::Sound::Tap);
+    let snapshot = {
+        let mut cfg = lock_or_recover(&eng.config);
+        cfg.plugins.set_enabled(&id_s, false);
+        cfg.clone()
+    };
+    save_config_snapshot(snapshot);
+    if let Some(u) = uw.upgrade() {
+        apply_plugin_toggle_side_effects(&id_s, false, &u, eng, st);
+        if delete_data {
+            clear_plugin_saved_data(&id_s, eng, &u);
+            sync_all(&u, eng, &st.borrow(), false);
+        }
+    }
+    let mut s = st.borrow_mut();
+    // Always unload DLL first so Windows releases the file lock before deleting.
+    s.plugin_host.unload(&id_s);
+    let toast_msg = match plugin_cloud::remove_installed_files(&id_s) {
+        Ok(()) => {
+            s.cloud_installed.retain(|m| m.id != id_s);
+            win32_input::trim_working_set();
+            if delete_data {
+                format!("Removed {id_s} and deleted data")
+            } else {
+                format!("Removed {id_s} (kept data)")
+            }
+        }
+        Err(err) => format!("Remove failed: {err}"),
+    };
+    if let Some(u) = uw.upgrade() {
+        show_toast(&u, &mut s, toast_msg);
+        refresh_plugins_ui_with_state(
+            &u,
+            eng,
+            &s.cloud_installed,
+            s.cloud_downloading_id.as_deref(),
+        );
+        refresh_cloud_plugins_ui(&u, &s);
     }
 }
 

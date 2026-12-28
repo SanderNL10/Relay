@@ -217,6 +217,8 @@ export component MainWindow inherits Window {
     in-out property <string> cloud-status-text: "Not checked";
     in-out property <bool> cloud-loading: false;
     in-out property <bool> cloud-offline: false;
+    in-out property <string> remove-plugin-id: "";
+    in-out property <string> remove-plugin-name: "";
 
     // Themes Properties (full-window backgrounds)
     in-out property <int> theme-selected-preset: 0;
@@ -403,6 +405,7 @@ export component MainWindow inherits Window {
     callback install-cloud-plugin(string);
     callback toggle-cloud-plugin(string);
     callback uninstall-cloud-plugin(string);
+    callback remove-plugin-confirm(string, bool);
     callback cloud-plugin-setting-changed(string, string, string);
     callback cloud-plugin-action(string, string);
 
@@ -883,6 +886,10 @@ export component MainWindow inherits Window {
                 install-cloud-plugin(id) => { root.install-cloud-plugin(id); }
                 toggle-cloud-plugin(id) => { root.toggle-cloud-plugin(id); }
                 uninstall-cloud-plugin(id) => { root.uninstall-cloud-plugin(id); }
+                request-remove-plugin(id, name) => {
+                    root.remove-plugin-id = id;
+                    root.remove-plugin-name = name;
+                }
                 cloud-plugin-setting-changed(pid, k, v) => { root.cloud-plugin-setting-changed(pid, k, v); }
                 cloud-plugin-action(pid, k) => { root.cloud-plugin-action(pid, k); }
             }
@@ -1243,6 +1250,87 @@ export component MainWindow inherits Window {
         cycle-conflict(i) => { root.relay-cycle-conflict(i); }
         confirm-import(upg) => { root.relay-confirm-import(upg); }
         cancel-import() => { root.relay-cancel-import(); }
+    }
+
+    if root.remove-plugin-id != "" : Rectangle {
+        x: 0px;
+        y: 40px;
+        width: parent.width;
+        height: parent.height - 40px;
+        background: #00000099;
+
+        TouchArea { }
+
+        Rectangle {
+            width: 390px;
+            height: 176px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 12px;
+            background: Mac.surface-overlay;
+            border-width: 1px;
+            border-color: Mac.rim-top;
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                alignment: space-between;
+
+                VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: "Remove " + root.remove-plugin-name + "?";
+                        font-family: Tr.font-family;
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Mac.label;
+                    }
+                    Text {
+                        text: "Keep its saved settings and data for later, or delete everything for this plugin.";
+                        font-size: Tr.fs-12;
+                        color: Mac.label-sec;
+                        wrap: word-wrap;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    MacBtn {
+                        height: 30px;
+                        ghost: true;
+                        compact: true;
+                        text: "Cancel";
+                        clicked => {
+                            root.remove-plugin-id = "";
+                            root.remove-plugin-name = "";
+                        }
+                    }
+                    MacBtn {
+                        height: 30px;
+                        compact: true;
+                        text: "Keep data";
+                        clicked => {
+                            root.remove-plugin-confirm(root.remove-plugin-id, false);
+                            root.remove-plugin-id = "";
+                            root.remove-plugin-name = "";
+                        }
+                    }
+                    MacBtn {
+                        height: 30px;
+                        danger: true;
+                        compact: true;
+                        text: "Delete data";
+                        clicked => {
+                            root.remove-plugin-confirm(root.remove-plugin-id, true);
+                            root.remove-plugin-id = "";
+                            root.remove-plugin-name = "";
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if root.reset-modal-open : ResetDataModal {

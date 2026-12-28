@@ -559,8 +559,8 @@ component PluginShowcase inherits Rectangle {
 
 component PluginCard inherits MacGroup {
     in property <PluginItem> item;
-    callback toggled();
     callback install-clicked();
+    callback remove-clicked();
     callback opened();
     callback setting-action(string);
 
@@ -653,10 +653,14 @@ component PluginCard inherits MacGroup {
                 clicked => { root.install-clicked(); }
             }
 
-            if root.item.installed : MacSwitch {
+            if root.item.installed : MacBtn {
+                height: 24px;
                 y: (parent.height - self.height) / 2;
-                checked: root.item.enabled;
-                toggled => { root.toggled(); }
+                ghost: true;
+                danger: true;
+                compact: true;
+                text: "Remove";
+                clicked => { root.remove-clicked(); }
             }
         }
 
@@ -729,6 +733,7 @@ export component PluginsTab inherits VerticalLayout {
     callback install-cloud-plugin(string);
     callback toggle-cloud-plugin(string);
     callback uninstall-cloud-plugin(string);
+    callback request-remove-plugin(string, string);
     callback cloud-plugin-setting-changed(string, string, string);
     callback cloud-plugin-action(string, string);
 
@@ -824,11 +829,6 @@ export component PluginsTab inherits VerticalLayout {
                         text: root.cur.downloading ? "Installing..." : "Install";
                         clicked => { root.install-cloud-plugin(root.cur.id); }
                     }
-                    if root.cur.installed : MacSwitch {
-                        y: (parent.height - self.height) / 2;
-                        checked: root.cur.enabled;
-                        toggled => { root.toggle-plugin(root.cur.id); }
-                    }
                     if root.cur.installed : MacBtn {
                         height: 28px;
                         y: (parent.height - self.height) / 2;
@@ -836,7 +836,7 @@ export component PluginsTab inherits VerticalLayout {
                         danger: true;
                         compact: true;
                         text: "Remove";
-                        clicked => { root.uninstall-cloud-plugin(root.cur.id); }
+                        clicked => { root.request-remove-plugin(root.cur.id, root.cur.name); }
                     }
                 }
             }
@@ -874,19 +874,12 @@ export component PluginsTab inherits VerticalLayout {
                             clicked => { root.open-tab(root.cur.tab-id); }
                         }
 
-                        if !root.cur.enabled && !root.cur.installed : MacBtn {
+                        if !root.cur.installed : MacBtn {
                             height: 28px;
                             primary: true;
                             disabled: root.cur.downloading;
                             text: root.cur.downloading ? "Installing..." : "Install";
                             clicked => { root.install-cloud-plugin(root.cur.id); }
-                        }
-
-                        if !root.cur.enabled && root.cur.installed : MacBtn {
-                            height: 28px;
-                            primary: true;
-                            text: Tr.plugins-enable-btn;
-                            clicked => { root.toggle-plugin(root.cur.id); }
                         }
                     }
                 }
@@ -1091,8 +1084,8 @@ export component PluginsTab inherits VerticalLayout {
                         width: root.card-w;
                         height: root.card-h;
                         item: root.plugins[row-idx * 2];
-                        toggled => { root.toggle-plugin(root.plugins[row-idx * 2].id); }
                         install-clicked => { root.install-cloud-plugin(root.plugins[row-idx * 2].id); }
+                        remove-clicked => { root.request-remove-plugin(root.plugins[row-idx * 2].id, root.plugins[row-idx * 2].name); }
                         opened => { root.selected-plugin-idx = row-idx * 2; }
                         setting-action(k) => { root.plugin-setting-action(root.plugins[row-idx * 2].id, k); }
                     }
@@ -1101,8 +1094,8 @@ export component PluginsTab inherits VerticalLayout {
                         width: root.card-w;
                         height: root.card-h;
                         item: root.plugins[row-idx * 2 + 1];
-                        toggled => { root.toggle-plugin(root.plugins[row-idx * 2 + 1].id); }
                         install-clicked => { root.install-cloud-plugin(root.plugins[row-idx * 2 + 1].id); }
+                        remove-clicked => { root.request-remove-plugin(root.plugins[row-idx * 2 + 1].id, root.plugins[row-idx * 2 + 1].name); }
                         opened => { root.selected-plugin-idx = row-idx * 2 + 1; }
                         setting-action(k) => { root.plugin-setting-action(root.plugins[row-idx * 2 + 1].id, k); }
                     }
