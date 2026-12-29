@@ -1,6 +1,6 @@
 //! Themes & Backgrounds plugin backend.
 //!
-//! Eight painted scenes with gentle motion, plus custom Image/GIF/Video media, under frosted dark
+//! Painted scenes with gentle motion, plus custom Image/GIF/Video media, under frosted dark
 //! glass.
 //!
 //! Scenes and media are drawn by the `themes` plugin; Relay keeps the preset list and chrome colors.
@@ -27,7 +27,7 @@ pub struct ThemePreset {
     pub id: &'static str,
     pub name: &'static str,
     pub name_key: &'static str,
-    /// 0 = Stock (none), 32..=39 = the painted scenes.
+    /// 0 = Stock (none), 32..=47 = the painted scenes.
     pub effect_id: u8,
     /// The closest scene of a Themes plugin older than 3.0, which does not know `effect_id`.
     old_effect_id: u8,
@@ -127,7 +127,105 @@ pub static PRESETS: &[ThemePreset] = &[
         swatch_mid: "#5B3D41",
         swatch_bot: "#453436",
     },
+    ThemePreset {
+        id: "cherry_blossom",
+        name: "Cherry Blossom",
+        name_key: "theme_name_cherry_blossom",
+        effect_id: 40,
+        old_effect_id: 8,
+        swatch_top: "#6C5589",
+        swatch_mid: "#C591A7",
+        swatch_bot: "#865B7C",
+    },
+    ThemePreset {
+        id: "northern_lights",
+        name: "Northern Lights",
+        name_key: "theme_name_northern_lights",
+        effect_id: 41,
+        old_effect_id: 5,
+        swatch_top: "#18314E",
+        swatch_mid: "#366577",
+        swatch_bot: "#516D78",
+    },
+    ThemePreset {
+        id: "lighthouse",
+        name: "Lighthouse",
+        name_key: "theme_name_lighthouse",
+        effect_id: 42,
+        old_effect_id: 4,
+        swatch_top: "#353864",
+        swatch_mid: "#A2788F",
+        swatch_bot: "#433F68",
+    },
+    ThemePreset {
+        id: "thunderstorm",
+        name: "Thunderstorm",
+        name_key: "theme_name_thunderstorm",
+        effect_id: 43,
+        old_effect_id: 3,
+        swatch_top: "#39344D",
+        swatch_mid: "#585C7B",
+        swatch_bot: "#464143",
+    },
+    ThemePreset {
+        id: "neon_street",
+        name: "Neon Street",
+        name_key: "theme_name_neon_street",
+        effect_id: 44,
+        old_effect_id: 19,
+        swatch_top: "#2C234C",
+        swatch_mid: "#503363",
+        swatch_bot: "#683F5E",
+    },
+    ThemePreset {
+        id: "under_the_sea",
+        name: "Under the Sea",
+        name_key: "theme_name_under_the_sea",
+        effect_id: 45,
+        old_effect_id: 21,
+        swatch_top: "#3D96A2",
+        swatch_mid: "#2A7191",
+        swatch_bot: "#445F7C",
+    },
+    ThemePreset {
+        id: "space_station",
+        name: "Space Station",
+        name_key: "theme_name_space_station",
+        effect_id: 46,
+        old_effect_id: 17,
+        swatch_top: "#3D3555",
+        swatch_mid: "#3C4168",
+        swatch_bot: "#5F5A66",
+    },
+    ThemePreset {
+        id: "game_room",
+        name: "Game Room",
+        name_key: "theme_name_game_room",
+        effect_id: 47,
+        old_effect_id: 18,
+        swatch_top: "#2C1F49",
+        swatch_mid: "#413561",
+        swatch_bot: "#443458",
+    },
 ];
+
+/// The scenes Themes 3.1 added, and the closest one of Themes 3.0 for each.
+pub const FIRST_NEW_EFFECT: u8 = 40;
+const BEFORE_3_1: [u8; 8] = [37, 33, 39, 32, 38, 36, 36, 38];
+
+/// Whether the installed plugin has the newest scenes. Plugins only update when the user says so,
+/// and an older one answers with one flat color.
+pub fn plugin_has_new_scenes() -> bool {
+    LiveBgRenderer::open(16, 16)
+        .and_then(|handle| {
+            handle.call(|s, p| unsafe {
+                let frame = (s.renderer_step)(p, FIRST_NEW_EFFECT, 0.0, 0);
+                let px = frame.as_bytes();
+                px.chunks_exact(4).any(|q| q[..3] != px[..3])
+            })
+        })
+        .unwrap_or(true)
+}
 
 /// Parses `#RRGGBB` or `#RRGGBBAA` into `(r, g, b, a)`.
 pub fn parse_hex_color(s: &str) -> Option<(u8, u8, u8, u8)> {
@@ -150,13 +248,17 @@ pub fn parse_hex_color(s: &str) -> Option<(u8, u8, u8, u8)> {
 pub fn find_preset(id: &str) -> &'static ThemePreset {
     let mapped = match id {
         "graphite" | "snow_light" => "stock",
-        "rain" | "thunder" | "monsoon" | "midnight_blue" | "px_rainy_window" => "rainy_window",
-        "snow" | "aurora" | "blizzard" | "emerald_glass" | "rose_velvet" => "snow_cabin",
+        "rain" | "monsoon" | "midnight_blue" | "px_rainy_window" => "rainy_window",
+        "snow" | "blizzard" | "emerald_glass" | "rose_velvet" => "snow_cabin",
         "sunset" | "sunset_amber" | "golden_fog" | "autumn_wind" | "px_ocean_sunset" => "boathouse",
         "starfield" | "desert_dusk" | "px_campfire" => "campfire",
-        "px_night_city" | "cyber_neon" | "px_arcade" => "corner_cafe",
-        "px_space_station" | "abyssal" => "night_train",
-        "sakura_breeze" => "greenhouse",
+        "aurora" => "northern_lights",
+        "thunder" => "thunderstorm",
+        "px_night_city" | "cyber_neon" => "neon_street",
+        "px_arcade" => "game_room",
+        "px_space_station" => "space_station",
+        "abyssal" => "under_the_sea",
+        "sakura_breeze" => "cherry_blossom",
         "lofi_hearth" => "fireside",
         other => other,
     };
@@ -563,6 +665,8 @@ pub struct LiveBgRenderer {
     h: u32,
     /// The installed plugin predates the painted scenes and gets `old_effect_id` instead.
     old_plugin: bool,
+    /// See `plugin_has_new_scenes`; asked once, when such a scene is needed.
+    new_scenes: std::cell::OnceCell<bool>,
     /// Sharp and glass, used in turns: one pair is on screen while the other is drawn.
     frames: [[Pixels; 2]; 2],
     effect: u8,
@@ -577,7 +681,7 @@ impl LiveBgRenderer {
         let frames = std::array::from_fn(|_| std::array::from_fn(|_| Pixels::new(0, 0)));
         // Effect 0 is no scene: old plugins answer with flat graphite, new ones with white.
         let old_plugin = handle.call(|s, p| unsafe { (s.renderer_step)(p, 0, 0.0, 0).as_bytes().first() == Some(&0x17) })?;
-        Some(Self { handle, w, h, old_plugin, frames, effect: 0, fade: None })
+        Some(Self { handle, w, h, old_plugin, new_scenes: Default::default(), frames, effect: 0, fade: None })
     }
 
     fn open(w: u32, h: u32) -> Option<Handle<ThemesService>> {
@@ -594,7 +698,13 @@ impl LiveBgRenderer {
 
     /// The number the installed plugin knows this scene by.
     fn plugin_effect(&self, effect: u8) -> u8 {
-        if self.old_plugin { find_preset_by_effect(effect).old_effect_id } else { effect }
+        if self.old_plugin {
+            find_preset_by_effect(effect).old_effect_id
+        } else if effect >= FIRST_NEW_EFFECT && !*self.new_scenes.get_or_init(plugin_has_new_scenes) {
+            BEFORE_3_1[(effect - FIRST_NEW_EFFECT) as usize % 8]
+        } else {
+            effect
+        }
     }
 
     /// Advances the scene by `dt_sec` and returns it as an image.
@@ -783,7 +893,7 @@ mod tests {
 
     #[test]
     fn find_preset_lookup_and_legacy_mapping() {
-        assert_eq!(PRESETS.len(), 9);
+        assert_eq!(PRESETS.len(), 17);
         let mut seen = std::collections::HashSet::new();
         for p in PRESETS {
             assert!(seen.insert(p.id), "duplicate preset id: {}", p.id);
@@ -803,8 +913,8 @@ mod tests {
         }
         assert_eq!(find_preset("sunset").id, "boathouse");
         assert_eq!(find_preset("monsoon").id, "rainy_window");
-        assert_eq!(find_preset("aurora").id, "snow_cabin");
-        assert_eq!(find_preset("px_night_city").id, "corner_cafe");
+        assert_eq!(find_preset("aurora").id, "northern_lights");
+        assert_eq!(find_preset("px_night_city").id, "neon_street");
         assert_eq!(find_preset("px_campfire").id, "campfire");
         assert_eq!(find_preset("graphite").id, "stock");
         assert_eq!(find_preset("nonexistent_theme").id, "stock");
@@ -894,12 +1004,15 @@ mod tests {
         let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
         let dll = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../plugins/dist/relay_themes-{arch}.dll"));
         let manifest = dev.host.load_and_enable("themes", &dll).unwrap();
-        let effect = find_preset("fireside").effect_id;
-        let mut live = LiveBgRenderer::for_effect(effect).unwrap();
-        assert_eq!(live.old_plugin, manifest.version.starts_with("2."));
-        let (rgba, ..) = render_theme_thumb(effect).unwrap();
-        assert!(rgba.chunks_exact(4).any(|p| p[..3] != rgba[..3]));
-        assert!(live.draw(effect, 0.042, 10, slint::PhysicalSize::new(330, 210), true).is_some());
+        assert_eq!(plugin_has_new_scenes(), !crate::updater::is_newer("3.1.0", &manifest.version));
+        for id in ["fireside", "cherry_blossom", "game_room"] {
+            let effect = find_preset(id).effect_id;
+            let mut live = LiveBgRenderer::for_effect(effect).unwrap();
+            assert_eq!(live.old_plugin, manifest.version.starts_with("2."));
+            let (rgba, ..) = render_theme_thumb(effect).unwrap();
+            assert!(rgba.chunks_exact(4).any(|p| p[..3] != rgba[..3]), "{id}");
+            assert!(live.draw(effect, 0.042, 10, slint::PhysicalSize::new(330, 210), true).is_some(), "{id}");
+        }
     }
 
     #[test]

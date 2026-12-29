@@ -1,6 +1,6 @@
 # Themes
 
-Changes how Relay looks. Pick one of eight cozy scenes (Rainy Window, Snow Cabin, Fireside, Campfire, Night Train, Greenhouse, Corner Cafe, Boathouse) or your own picture, GIF or video.
+Changes how Relay looks. Pick one of sixteen cozy scenes (Rainy Window, Snow Cabin, Fireside, Campfire, Night Train, Greenhouse, Corner Cafe, Boathouse, Cherry Blossom, Northern Lights, Lighthouse, Thunderstorm, Neon Street, Under the Sea, Space Station, Game Room) or your own picture, GIF or video.
 
 ## How to use
 

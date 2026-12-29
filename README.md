@@ -58,23 +58,18 @@ Join the **[Kite Software Discord](https://discord.gg/AxVB3JEEbJ)** for updates,
 | [Mini Bar](plugins/floating_bar/README.md) | Click counter and quick buttons that stay on top of other apps |
 | [Multi-Spot](plugins/multi_spot/README.md) | Click or press keys at several numbered spots in order |
 | [Natural Timing](plugins/humanize/README.md) | Small random changes to click timing and position |
-| [Themes](plugins/themes/README.md) | Eight cozy scenes with gentle motion, or your own picture, GIF or video |
+| [Themes](plugins/themes/README.md) | Sixteen cozy scenes with gentle motion, or your own picture, GIF or video |
 | [Timer](plugins/scheduler/README.md) | Start or stop actions after a countdown or at a set time |
 
 The source code of every plugin is in [`plugins`](plugins/README.md), and the files Relay downloads are in [`plugins/dist`](plugins/dist).
 
 ---
 
-## What's new in v3.0.2
+## What's new in v3.0.3
 
-- **Eight cozy moving themes** drawn in clean layers and light on slow PCs.
-- **New Plugins page:** every plugin has its own picture and a small demo.
-- **New welcome screen**, and more room because the strip across the top is gone.
-- **You see and hear every click you add** to a macro, and the banner says **Right-click to finish**.
-- **New pop-up messages** with icons and sounds.
-- **Slow clicking** in seconds or minutes, your own Record and Play keys, and Ctrl or Shift clicks in macros.
-- **Safer:** unsaved macros come back, even after a crash, and a failed update goes back to the version you had.
-- **Removed:** Run in background and the Target window setting.
+- **Eight more cozy themes:** Cherry Blossom, Northern Lights, Lighthouse, Thunderstorm, Neon Street, Under the Sea, Space Station and Game Room.
+- **Closer to your old theme:** themes from before v3.0.2 change to a scene that is much more like them.
+- **Only themes that work are listed:** update the Themes plugin to get the new ones.
 
 Full list: [release notes](docs/release-notes.md).
 
@@ -149,7 +144,7 @@ cargo test --profile release-fast
 Release helper (tags, pushes GitHub Release, uploads to SourceForge, sets Windows default):
 
 ```powershell
-.\release.ps1 v3.0.2
+.\release.ps1 v3.0.3
 ```
 
 ---

@@ -538,20 +538,28 @@ export component WelcomeOverlay inherits Rectangle {
                 x: 32px;
                 y: 64px;
                 width: 296px;
-                height: picks.preferred-height;
+                // Shows half a row at the end, so it is clear that there is more.
+                height: Math.min(picks.preferred-height + 72px, 548px);
                 border-radius: 16px;
                 background: root.selected-theme == 0 ? Mac.group : #171313E0;
                 border-width: 1px;
                 border-color: #FFFFFF1F;
-                picks := VerticalLayout {
+                VerticalLayout {
                     padding: 12px;
-                    spacing: 2px;
-                    alignment: start;
+                    padding-right: 6px;
                     Text { height: 48px; text: "  " + Tr.welcome-bg-title; font-size: 22px; font-weight: 600; color: #FFF8F0; vertical-alignment: center; }
-                    for item in root.welcome-theme-cards : ThemeRow {
-                        card: item;
-                        selected: item.effect-id == root.selected-theme;
-                        clicked => { root.select-theme(item.effect-id); }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        picks := VerticalLayout {
+                            padding-right: 10px;
+                            spacing: 2px;
+                            alignment: start;
+                            for item in root.welcome-theme-cards : ThemeRow {
+                                card: item;
+                                selected: item.effect-id == root.selected-theme;
+                                clicked => { root.select-theme(item.effect-id); }
+                            }
+                        }
                     }
                 }
             }

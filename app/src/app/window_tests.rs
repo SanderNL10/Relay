@@ -781,7 +781,7 @@ fn headless_render_slint_ui() {
         assert_eq!(ui.get_theme_cards().row_count(), 0);
         assert_eq!(ui.get_welcome_theme_cards().row_count(), 0);
         callbacks::themes::ensure_theme_thumbs_loaded_async(&ui, true);
-        assert_eq!(ui.get_welcome_theme_cards().row_count(), 9);
+        assert_eq!(ui.get_welcome_theme_cards().row_count(), themes::PRESETS.len());
         assert!(
             !ui.get_welcome_theme_cards().row_data(1).unwrap().has_preview,
             "Async Welcome preload should return uncached swatch cards before background render finishes"

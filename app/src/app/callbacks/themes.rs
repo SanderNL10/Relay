@@ -151,6 +151,7 @@ static THUMB_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 thread_local! {
     static THEME_THUMB_CACHE: RefCell<std::collections::HashMap<u8, slint::Image>> =
         RefCell::new(std::collections::HashMap::new());
+    static NEW_SCENES: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 fn cached_theme_thumb(effect_id: u8, render_missing: bool) -> Option<slint::Image> {
@@ -187,8 +188,16 @@ fn make_theme_card(p: &themes::ThemePreset, render_missing: bool) -> ThemeCardIt
     }
 }
 
+/// The themes the installed plugin can draw. Asking it takes a moment, so the answer is kept until
+/// the plugin changes.
+fn usable_presets() -> impl Iterator<Item = &'static themes::ThemePreset> {
+    let all = NEW_SCENES.get().unwrap_or_else(themes::plugin_has_new_scenes);
+    NEW_SCENES.set(Some(all));
+    themes::PRESETS.iter().filter(move |p| all || p.effect_id < themes::FIRST_NEW_EFFECT)
+}
+
 fn build_theme_card_items(render_missing: bool) -> Vec<ThemeCardItem> {
-    themes::PRESETS.iter().map(|p| make_theme_card(p, render_missing)).collect()
+    usable_presets().map(|p| make_theme_card(p, render_missing)).collect()
 }
 
 #[cfg(test)]
@@ -206,7 +215,7 @@ pub(crate) fn ensure_theme_thumbs_loaded_async(ui: &MainWindow, welcome_only: bo
 
     let to_render: Vec<u8> = THEME_THUMB_CACHE.with(|cache| {
         let map = cache.borrow();
-        themes::PRESETS.iter().map(|p| p.effect_id).filter(|id| *id != 0 && !map.contains_key(id)).collect()
+        usable_presets().map(|p| p.effect_id).filter(|id| *id != 0 && !map.contains_key(id)).collect()
     });
     if to_render.is_empty() || THUMB_PENDING.swap(true, Ordering::AcqRel) {
         return;
@@ -267,6 +276,7 @@ pub(crate) fn ensure_theme_thumbs_loaded_async(ui: &MainWindow, welcome_only: bo
 
 pub(crate) fn clear_theme_thumbs(ui: &MainWindow) {
     THUMB_GEN.fetch_add(1, Ordering::AcqRel);
+    NEW_SCENES.set(None);
     THUMB_PENDING.store(false, Ordering::Release);
     THEME_THUMB_CACHE.with(|cache| {
         cache.borrow_mut().clear();

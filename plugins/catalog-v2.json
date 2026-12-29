@@ -84,20 +84,20 @@
     {
       "id": "themes",
       "name": "Themes & Backgrounds",
-      "version": "3.0.0",
+      "version": "3.1.0",
       "description": "Cozy painted scenes with gentle motion, and custom media.",
       "author": "Relay",
       "abi_version": 2,
       "assets": {
         "x64": {
           "url": "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_themes-x64.dll",
-          "sha256": "e8b1540cb29ac88f5c0e2b22fa5ae02c7d97b222d403ba60ecba9e6407c438cb",
-          "size_bytes": 2500608
+          "sha256": "87df92992ab5d48dd48c8b6d51e6199833b487c852b3793db510821eb42177c2",
+          "size_bytes": 3736064
         },
         "arm64": {
           "url": "https://raw.githubusercontent.com/SanderNL10/Relay/main/plugins/dist/relay_themes-arm64.dll",
-          "sha256": "4618974144968b01334c79c55d7ddfa432b12aa95c3cd9cc4cea5aacb480c72f",
-          "size_bytes": 2397184
+          "sha256": "fef798fe334b24515b7b7b30de983cba612ee46d117f167668434c66738d2653",
+          "size_bytes": 3622400
         }
       }
     },

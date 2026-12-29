@@ -58,6 +58,23 @@ fn no_trails_after_many_frames_in_swapped_buffers() {
     }
 }
 
+/// Water next to the boathouse must not pull its walls along.
+#[test]
+fn ripples_leave_what_is_not_water_alone() {
+    let painted = Painted::new(7, W, H, 0, 0, &mut Frost::default()).unwrap();
+    for i in 0..40 {
+        let mut out = painted.still.clone();
+        painted.draw(&mut out, i as f32 * 0.31, &mut Vec::new());
+        // The edge of the right wall, above the jetty.
+        for y in 565..600 {
+            for x in 798..803 {
+                let at = (y * W as usize + x) * 3;
+                assert_eq!(out[at..at + 3], painted.still[at..at + 3], "frame {i} at {x},{y}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_reallocated_buffer_gets_the_whole_picture() {
     let (w, h) = (200, 168);
