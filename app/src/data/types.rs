@@ -115,8 +115,10 @@ impl Default for MouseSlot {
     }
 }
 
-/// Lowest settable click rate.
-pub const MIN_CPS: f64 = 0.1;
+/// Lowest settable click rate: one click a day.
+pub const MIN_CPS: f64 = 1.0 / 86_400.0;
+/// Milliseconds in the units of the interval field: ms, seconds, minutes.
+pub const INTERVAL_UNITS_MS: [f64; 3] = [1.0, 1_000.0, 60_000.0];
 /// Starting rate for legacy or invalid stored speeds (safe default instead of 2000 CPS).
 pub const FALLBACK_CPS: f64 = 10.0;
 
@@ -176,11 +178,31 @@ impl ClickerConfig {
 
 pub fn format_cps_value(cps: f64) -> String {
     let cps = normalize_cps(cps);
-    if cps >= 100.0 && (cps - cps.round()).abs() < 0.05 {
+    if cps < 0.001 {
+        "<0.001".to_string()
+    } else if cps < 0.1 {
+        trim_decimals(format!("{cps:.3}"))
+    } else if cps >= 100.0 && (cps - cps.round()).abs() < 0.05 {
         format!("{:.0}", cps)
     } else {
         format!("{:.1}", cps)
     }
+}
+
+fn trim_decimals(s: String) -> String {
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// The time between clicks in the unit that reads best, as `(text, index in INTERVAL_UNITS_MS)`.
+pub fn format_interval(cps: f64) -> (String, usize) {
+    let ms = 1000.0 / normalize_cps(cps);
+    if ms < 999.5 {
+        return (format_interval_ms(cps), 0);
+    }
+    let min = ms / INTERVAL_UNITS_MS[2];
+    let exact_minutes = min > 0.999 && (min * 100.0 - (min * 100.0).round()).abs() < 1e-4;
+    let unit = if exact_minutes { 2 } else { 1 };
+    (trim_decimals(format!("{:.2}", ms / INTERVAL_UNITS_MS[unit])), unit)
 }
 
 pub fn format_interval_ms(cps: f64) -> String {
@@ -836,19 +858,17 @@ pub fn vk_to_name(vk: u32) -> String {
     }
 }
 
+/// "Ctrl+Shift+" for the held keys of a step, or nothing.
+pub fn modifier_prefix(mods: u32) -> String {
+    [(1, "Ctrl+"), (2, "Shift+"), (4, "Alt+")]
+        .iter()
+        .filter(|(bit, _)| mods & bit != 0)
+        .map(|(_, name)| *name)
+        .collect()
+}
+
 pub fn format_hotkey(vk: u32, mods: u32) -> String {
-    let mut parts = Vec::with_capacity(4);
-    if (mods & 1) != 0 {
-        parts.push("Ctrl".to_string());
-    }
-    if (mods & 2) != 0 {
-        parts.push("Shift".to_string());
-    }
-    if (mods & 4) != 0 {
-        parts.push("Alt".to_string());
-    }
-    parts.push(vk_to_name(vk));
-    parts.join("+")
+    modifier_prefix(mods) + &vk_to_name(vk)
 }
 
 pub fn compute_macro_cycle_ms(doc: &MacroDoc) -> (u32, Vec<(u8, f32)>) {

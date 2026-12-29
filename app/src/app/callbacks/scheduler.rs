@@ -84,6 +84,42 @@ pub(crate) fn wire_scheduler(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefC
     }
     {
         let uw = ui.as_weak();
+        let st = state.clone();
+        ui.on_open_timer_macro_picker(move || {
+            sounds::play(sounds::Sound::Tap);
+            let Some(u) = uw.upgrade() else { return };
+            let opening = !u.get_color_macro_menu_open();
+            if opening {
+                st.borrow_mut().refresh_saved_macros();
+                let picked = u.get_scheduler_macro();
+                let items: Vec<WindowItem> = st
+                    .borrow()
+                    .saved_macros
+                    .iter()
+                    .map(|(name, steps, _)| WindowItem {
+                        title: format!("{name} ({steps})").into(),
+                        active: picked == name.as_str(),
+                    })
+                    .collect();
+                u.set_color_macro_options(ModelRc::new(VecModel::from(items)));
+            }
+            u.set_color_macro_menu_open(opening);
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let st = state.clone();
+        ui.on_select_timer_macro(move |idx| {
+            sounds::play(sounds::Sound::Tap);
+            if let Some(u) = uw.upgrade() {
+                let s = st.borrow();
+                let picked = usize::try_from(idx).ok().and_then(|i| s.saved_macros.get(i));
+                u.set_scheduler_macro(picked.map(|(name, ..)| name.as_str()).unwrap_or("").into());
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
         ui.on_scheduler_toggle(move |id| {

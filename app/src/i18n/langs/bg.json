@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Опции",
   "clicker_speed": "Скорост на кликане",
   "clicker_cps_unit": "клик/с",
-  "clicker_ms_apart": "мс интервал",
   "clicker_quick_speeds": "Бързи скорости",
   "clicker_bench_title": "Тест за скорост",
   "clicker_bench_run": "Тест",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Няма декодирани кадри",
   "scheduler_countdown": "Обратно броене",
   "scheduler_clock_time": "Час по часовник",
-  "scheduler_label_placeholder": "Име (по желание)",
   "plugins_filter_all": "Всички",
   "plugins_filter_active": "Активни",
   "plugins_filter_off": "Изкл.",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Нощен влак",
   "theme_name_greenhouse": "Оранжерия",
   "theme_name_corner_cafe": "Кафене на ъгъла",
-  "theme_name_boathouse": "Лодкарска къщичка"
+  "theme_name_boathouse": "Лодкарска къщичка",
+  "macro_step_wait_text": "Чакай „{0}“",
+  "macro_step_wait_unset": "Чакай текст (не е зададен)",
+  "macro_step_wait_picture": "Чакай картинката от тригера",
+  "macro_insp_screen_text": "Текст",
+  "macro_insp_screen_picture": "Картинка",
+  "macro_insp_screen_placeholder": "Текст за изчакване",
+  "macro_insp_up_to": "До",
+  "macro_hotkeys": "Бързи клавиши",
+  "clicker_or_every": "или на всеки",
+  "common_min": "мин"
 }

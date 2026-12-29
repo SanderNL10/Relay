@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Options",
   "clicker_speed": "Vitesse de clic",
   "clicker_cps_unit": "clics/s",
-  "clicker_ms_apart": "ms d'écart",
   "clicker_quick_speeds": "Vitesses rapides",
   "clicker_bench_title": "Test de vitesse",
   "clicker_bench_run": "Lancer",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Aucune image décodée",
   "scheduler_countdown": "Compte à rebours",
   "scheduler_clock_time": "Heure précise",
-  "scheduler_label_placeholder": "Nom (facultatif)",
   "plugins_filter_all": "Tous",
   "plugins_filter_active": "Actifs",
   "plugins_filter_off": "Inactifs",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Train de nuit",
   "theme_name_greenhouse": "Serre",
   "theme_name_corner_cafe": "Café du coin",
-  "theme_name_boathouse": "Cabane à bateaux"
+  "theme_name_boathouse": "Cabane à bateaux",
+  "macro_step_wait_text": "Attendre « {0} »",
+  "macro_step_wait_unset": "Attendre un texte (non défini)",
+  "macro_step_wait_picture": "Attendre l'image du déclencheur",
+  "macro_insp_screen_text": "Texte",
+  "macro_insp_screen_picture": "Image",
+  "macro_insp_screen_placeholder": "Texte à attendre",
+  "macro_insp_up_to": "Jusqu'à",
+  "macro_hotkeys": "Raccourcis",
+  "clicker_or_every": "ou toutes les",
+  "common_min": "min"
 }

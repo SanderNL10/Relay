@@ -50,7 +50,6 @@
   "clicker_subtab_options": "옵션",
   "clicker_speed": "클릭 속도",
   "clicker_cps_unit": "회/초",
-  "clicker_ms_apart": "ms 간격",
   "clicker_quick_speeds": "빠른 속도",
   "clicker_bench_title": "속도 테스트",
   "clicker_bench_run": "테스트 실행",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "디코딩된 프레임 없음",
   "scheduler_countdown": "카운트다운",
   "scheduler_clock_time": "시각 지정",
-  "scheduler_label_placeholder": "이름(선택)",
   "plugins_filter_all": "전체",
   "plugins_filter_active": "활성",
   "plugins_filter_off": "꺼짐",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "밤 기차",
   "theme_name_greenhouse": "온실",
   "theme_name_corner_cafe": "길모퉁이 카페",
-  "theme_name_boathouse": "호숫가 보트하우스"
+  "theme_name_boathouse": "호숫가 보트하우스",
+  "macro_step_wait_text": "\"{0}\" 기다리기",
+  "macro_step_wait_unset": "텍스트 기다리기(설정 안 됨)",
+  "macro_step_wait_picture": "트리거 이미지 기다리기",
+  "macro_insp_screen_text": "텍스트",
+  "macro_insp_screen_picture": "이미지",
+  "macro_insp_screen_placeholder": "기다릴 텍스트",
+  "macro_insp_up_to": "최대",
+  "macro_hotkeys": "단축키",
+  "clicker_or_every": "또는 간격",
+  "common_min": "분"
 }

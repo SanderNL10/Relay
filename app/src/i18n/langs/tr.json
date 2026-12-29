@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Seçenekler",
   "clicker_speed": "Tıklama hızı",
   "clicker_cps_unit": "tık/sn",
-  "clicker_ms_apart": "ms aralık",
   "clicker_quick_speeds": "Hızlı seçimler",
   "clicker_bench_title": "Hız testi",
   "clicker_bench_run": "Testi başlat",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Hiçbir kare çözümlenemedi",
   "scheduler_countdown": "Geri sayım",
   "scheduler_clock_time": "Saat",
-  "scheduler_label_placeholder": "Ad (isteğe bağlı)",
   "plugins_filter_all": "Tümü",
   "plugins_filter_active": "Aktif",
   "plugins_filter_off": "Kapalı",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Gece Treni",
   "theme_name_greenhouse": "Sera",
   "theme_name_corner_cafe": "Köşe Kafe",
-  "theme_name_boathouse": "Kayıkhane"
+  "theme_name_boathouse": "Kayıkhane",
+  "macro_step_wait_text": "\"{0}\" için bekle",
+  "macro_step_wait_unset": "Metin bekle (ayarlanmadı)",
+  "macro_step_wait_picture": "Tetikleyici resmini bekle",
+  "macro_insp_screen_text": "Metin",
+  "macro_insp_screen_picture": "Resim",
+  "macro_insp_screen_placeholder": "Beklenecek metin",
+  "macro_insp_up_to": "En fazla",
+  "macro_hotkeys": "Kısayol tuşları",
+  "clicker_or_every": "veya her",
+  "common_min": "dk"
 }

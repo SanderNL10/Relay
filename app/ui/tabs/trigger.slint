@@ -359,7 +359,8 @@ export component TriggerTab inherits VerticalLayout {
             }
 
             MacBtn {
-                width: 140px;
+                min-width: 140px;
+                horizontal-stretch: 0;
                 height: 32px;
                 y: (parent.height - self.height) / 2;
                 primary: true;

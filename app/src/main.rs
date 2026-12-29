@@ -34,5 +34,7 @@ fn main() {
         let _ = system::shell::unregister_windows_app();
         return;
     }
-    app::run();
+    if system::shell::claim_single_instance(&data::storage::data_dir()) {
+        app::run();
+    }
 }

@@ -1044,5 +1044,93 @@ fn headless_render_slint_ui() {
     ui.invoke_undo_macro();
     assert_eq!(kinds(), [2, 1, 0]);
 
+    let mut shot = |name: &str| {
+        draw_into(&mut buf, hw as usize);
+        if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+            save_rgb_bmp(&std::path::Path::new(&dir).join(name), hw, hh, &buf);
+        }
+    };
+
+    // A screen step can be set up: what to wait for, and for how long.
+    eng_arc.config.lock().unwrap().plugins.enabled_ids.push(plugins::PLUGIN_SCREEN_TRIGGER.into());
+    ui.set_plugin_screen_trigger_on(true);
+    ui.invoke_add_macro_screen();
+    let screen = || {
+        let d = eng_arc.macro_doc.lock().unwrap();
+        let s = d.steps.last().unwrap();
+        (s.wait_screen_mode, s.wait_screen_text.clone(), s.wait_screen_timeout_ms, s.delay_ms)
+    };
+    let row = |i: usize| ui.get_macro_steps().row_data(i).unwrap().desc.to_string();
+    assert_eq!((ui.get_insp_type(), ui.get_insp_delay_text().as_str()), (5, "10"));
+    assert_eq!(row(3), "Wait for text (not set)");
+    let edit = |sec: &str, text: &str| {
+        ui.invoke_apply_inspector(sec.into(), "0".into(), "0".into(), text.into(), "".into(), "".into(), "1".into(), "".into())
+    };
+    edit("25", "Ready");
+    assert_eq!(screen(), (1, "Ready".into(), 25_000, 100));
+    assert_eq!(row(3), "Wait for \"Ready\"");
+    sync_all(&ui, &eng_arc, &ui_state.borrow(), true);
+    shot("new_screen_step.bmp");
+    ui.invoke_set_step_screen_mode(1);
+    assert_eq!((screen().0, ui.get_insp_screen_picture()), (0, true));
+    shot("new_screen_step_picture.bmp");
+
+    // Clicks with a held key say so.
+    eng_arc.macro_doc.lock().unwrap().steps[1].modifiers = 3;
+    sync_all(&ui, &eng_arc, &ui_state.borrow(), true);
+    assert!(row(1).starts_with("Ctrl+Shift+Click"), "{}", row(1));
+
+    // Record and Play keys can be changed.
+    ui.set_hk_record("F7".into());
+    ui.set_hk_play("Ctrl+Shift+F12".into());
+    ui.set_macro_subtab(1);
+    shot("new_macro_keys.bmp");
+
+    // The Timer picks a saved macro from a list instead of asking for its name.
+    let mut doc = eng_arc.macro_doc.lock().unwrap().clone();
+    doc.name = "Farm run".into();
+    storage::try_save_named_macro("Farm run", &doc).unwrap();
+    callbacks::scheduler::wire_scheduler(&ui, &eng_arc, &ui_state);
+    ui.set_active_tab(plugins::TAB_SCHEDULER);
+    draw_into(&mut buf, hw as usize);
+    let click_at = |x: f32, y: f32, buf: &mut Vec<Rgb8Pixel>| {
+        let position = LogicalPosition::new(x, y);
+        win.dispatch_event(WindowEvent::PointerMoved { position });
+        win.dispatch_event(WindowEvent::PointerPressed { position, button: left });
+        win.dispatch_event(WindowEvent::PointerReleased { position, button: left });
+        draw_into(buf, hw as usize);
+    };
+    click_at(502.0, 166.0, &mut buf); // Start Macro
+    click_at(660.0, 206.0, &mut buf); // the picker
+    assert!(ui.get_color_macro_menu_open());
+    if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+        save_rgb_bmp(&std::path::Path::new(&dir).join("new_timer_list.bmp"), hw, hh, &buf);
+    }
+    let farm = ui_state.borrow().saved_macros.iter().position(|(n, ..)| n == "Farm run").unwrap();
+    ui.invoke_select_timer_macro(farm as i32);
+    ui.set_color_macro_menu_open(false);
+    assert_eq!(ui.get_scheduler_macro(), "Farm run");
+    draw_into(&mut buf, hw as usize);
+    if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+        save_rgb_bmp(&std::path::Path::new(&dir).join("new_timer_picked.bmp"), hw, hh, &buf);
+    }
+
+    // Slow clicking: one click every 10 minutes.
+    callbacks::clicker::wire_clicker(&ui, &eng_arc, &ui_state);
+    ui.set_active_tab(plugins::TAB_MOUSE);
+    ui.set_interval_ms_text("10".into());
+    ui.invoke_set_interval_unit(2);
+    let every_ms = || (1000.0 / eng_arc.config.lock().unwrap().clicker.cps).round();
+    assert_eq!(every_ms(), 600_000.0);
+    assert_eq!((ui.get_interval_ms_text().as_str(), ui.get_interval_unit()), ("10", 2));
+    ui.invoke_set_cps(ui.get_cps_text());
+    assert_eq!(every_ms(), 600_000.0, "confirming the rounded rate must not change it");
+    draw_into(&mut buf, hw as usize);
+    if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
+        save_rgb_bmp(&std::path::Path::new(&dir).join("new_slow.bmp"), hw, hh, &buf);
+    }
+    ui.invoke_set_cps("20".into());
+    assert_eq!((ui.get_interval_ms_text().as_str(), ui.get_interval_unit()), ("50", 0));
+
     eng_arc.shutdown();
 }

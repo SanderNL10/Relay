@@ -15,7 +15,7 @@ use crate::data::types::{
     STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING, STATE_WATCHING,
 };
 use crate::system::input::{
-    current_modifiers, get_cursor_pos, in_failsafe_corner, is_point_in_own_window, is_vk_down,
+    current_modifiers, get_cursor_pos, hold_modifiers, in_failsafe_corner, is_point_in_own_window, is_vk_down,
     mouse_click_checked, mouse_drag_checked, mouse_scroll, move_mouse_abs,
     press_key_combo_checked, sleep_interruptible,
     sleep_interruptible_checked, system_cpu_times, type_unicode_text, HighResTimerGuard,
@@ -563,9 +563,16 @@ mod tests {
         cfg.cps = 100_000_000.0;
         assert_eq!(format_interval_ms(100_000_000.0), "<0.0001");
 
-        // The lowest rate is still clamped to MIN_CPS.
-        cfg.cps = 0.01;
-        assert!((cfg.effective_cps() - 0.1).abs() < 1e-9);
+        // Slow clicking keeps its interval, down to one click a day.
+        cfg.cps = 1.0 / 600.0;
+        assert_eq!(ClickerSettings::from_config(&cfg, &Default::default()).interval_ns, 600_000_000_000);
+        cfg.cps = 1e-9;
+        assert!((cfg.effective_cps() * 86_400.0 - 1.0).abs() < 1e-9);
+        for (ms, text, unit) in [(100.0, "100", 0), (1000.0, "1", 1), (90_000.0, "1.5", 2), (100_000.0, "100", 1), (600_000.0, "10", 2)] {
+            assert_eq!(crate::data::types::format_interval(1000.0 / ms), (text.to_string(), unit), "{ms}");
+        }
+        assert_eq!(format_cps_value(1.0 / 20.0), "0.05");
+        assert_eq!(format_cps_value(1.0 / 86_400.0), "<0.001");
 
         // An optional Speed cap limits any rate, and can be set above 2000 too.
         cfg.cps = 5000.0;

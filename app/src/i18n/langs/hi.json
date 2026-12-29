@@ -50,7 +50,6 @@
   "clicker_subtab_options": "विकल्प",
   "clicker_speed": "क्लिक गति",
   "clicker_cps_unit": "क्लिक/से",
-  "clicker_ms_apart": "ms अंतराल",
   "clicker_quick_speeds": "त्वरित गति",
   "clicker_bench_title": "स्पीड टेस्ट",
   "clicker_bench_run": "टेस्ट चलाएँ",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "कोई फ़्रेम डिकोड नहीं हुआ",
   "scheduler_countdown": "काउंटडाउन",
   "scheduler_clock_time": "घड़ी का समय",
-  "scheduler_label_placeholder": "नाम (वैकल्पिक)",
   "plugins_filter_all": "सभी",
   "plugins_filter_active": "सक्रिय",
   "plugins_filter_off": "बंद",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "रात की रेल",
   "theme_name_greenhouse": "ग्रीनहाउस",
   "theme_name_corner_cafe": "नुक्कड़ कैफ़े",
-  "theme_name_boathouse": "नाव घर"
+  "theme_name_boathouse": "नाव घर",
+  "macro_step_wait_text": "\"{0}\" का इंतज़ार",
+  "macro_step_wait_unset": "टेक्स्ट का इंतज़ार (सेट नहीं)",
+  "macro_step_wait_picture": "ट्रिगर की तस्वीर का इंतज़ार",
+  "macro_insp_screen_text": "टेक्स्ट",
+  "macro_insp_screen_picture": "तस्वीर",
+  "macro_insp_screen_placeholder": "जिस टेक्स्ट का इंतज़ार करना है",
+  "macro_insp_up_to": "अधिकतम",
+  "macro_hotkeys": "हॉटकी",
+  "clicker_or_every": "या हर",
+  "common_min": "मिनट"
 }

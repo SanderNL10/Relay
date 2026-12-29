@@ -49,6 +49,22 @@ pub(crate) fn wire_macro_editor(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<R
         let uw = ui.as_weak();
         let e = eng.clone();
         let st = state.clone();
+        ui.on_set_step_screen_mode(move |i| {
+            sounds::play(sounds::Sound::Tap);
+            if let Some(idx) = st.borrow().selected_step {
+                if let Some(step) = lock_or_recover(&e.macro_doc).steps.get_mut(idx) {
+                    step.wait_screen_mode = u8::from(i == 0);
+                }
+            }
+            if let Some(u) = uw.upgrade() {
+                sync_all(&u, &e, &st.borrow(), false);
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
         ui.on_add_macro_screen(move || {
             if e.state.load(Ordering::Relaxed) == STATE_RECORDING {
                 return;
@@ -615,7 +631,12 @@ pub(crate) fn wire_macro_editor(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<R
         ui.on_apply_inspector(move |delay, x, y, txt, hold, after, rep, max_delay| {
             if let Some(idx) = st.borrow().selected_step {
                 let mut d = lock_or_recover(&e.macro_doc);
-                if let Some(step) = d.steps.get_mut(idx) {
+                if let Some(step) = d.steps.get_mut(idx).filter(|s| s.step_type == 5) {
+                    if let Ok(sec) = delay.trim().parse::<u32>() {
+                        step.wait_screen_timeout_ms = sec.clamp(1, 300) * 1000;
+                    }
+                    step.wait_screen_text = txt.chars().take(256).collect();
+                } else if let Some(step) = d.steps.get_mut(idx) {
                     if let Ok(v) = delay.trim().parse::<u32>() {
                         step.delay_ms = v.clamp(1, 60_000);
                     }

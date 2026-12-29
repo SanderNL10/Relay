@@ -50,7 +50,6 @@
   "clicker_subtab_options": "ตัวเลือก",
   "clicker_speed": "ความเร็วคลิก",
   "clicker_cps_unit": "คลิก/วิ",
-  "clicker_ms_apart": "ms ต่อครั้ง",
   "clicker_quick_speeds": "ความเร็วด่วน",
   "clicker_bench_title": "ทดสอบความเร็ว",
   "clicker_bench_run": "เริ่มทดสอบ",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "ไม่ได้ถอดรหัสเฟรมใดๆ",
   "scheduler_countdown": "นับถอยหลัง",
   "scheduler_clock_time": "เวลานาฬิกา",
-  "scheduler_label_placeholder": "ชื่อ (ไม่บังคับ)",
   "plugins_filter_all": "ทั้งหมด",
   "plugins_filter_active": "เปิดอยู่",
   "plugins_filter_off": "ปิดอยู่",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "รถไฟกลางคืน",
   "theme_name_greenhouse": "เรือนกระจก",
   "theme_name_corner_cafe": "คาเฟ่หัวมุม",
-  "theme_name_boathouse": "โรงเก็บเรือ"
+  "theme_name_boathouse": "โรงเก็บเรือ",
+  "macro_step_wait_text": "รอ \"{0}\"",
+  "macro_step_wait_unset": "รอข้อความ (ยังไม่ได้ตั้ง)",
+  "macro_step_wait_picture": "รอรูปจากทริกเกอร์",
+  "macro_insp_screen_text": "ข้อความ",
+  "macro_insp_screen_picture": "รูป",
+  "macro_insp_screen_placeholder": "ข้อความที่จะรอ",
+  "macro_insp_up_to": "สูงสุด",
+  "macro_hotkeys": "ปุ่มลัด",
+  "clicker_or_every": "หรือทุก",
+  "common_min": "นาที"
 }

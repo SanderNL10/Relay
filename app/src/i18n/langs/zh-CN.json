@@ -50,7 +50,6 @@
   "clicker_subtab_options": "选项",
   "clicker_speed": "点击速度",
   "clicker_cps_unit": "次/秒",
-  "clicker_ms_apart": "毫秒间隔",
   "clicker_quick_speeds": "常用速度",
   "clicker_bench_title": "速度测试",
   "clicker_bench_run": "开始测试",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "未解码到任何帧",
   "scheduler_countdown": "倒计时",
   "scheduler_clock_time": "时钟时间",
-  "scheduler_label_placeholder": "名称（可选）",
   "plugins_filter_all": "全部",
   "plugins_filter_active": "已启用",
   "plugins_filter_off": "已关闭",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "夜行列车",
   "theme_name_greenhouse": "温室",
   "theme_name_corner_cafe": "街角咖啡馆",
-  "theme_name_boathouse": "湖畔船屋"
+  "theme_name_boathouse": "湖畔船屋",
+  "macro_step_wait_text": "等待“{0}”",
+  "macro_step_wait_unset": "等待文字（未设置）",
+  "macro_step_wait_picture": "等待触发器图片",
+  "macro_insp_screen_text": "文字",
+  "macro_insp_screen_picture": "图片",
+  "macro_insp_screen_placeholder": "要等待的文字",
+  "macro_insp_up_to": "最多",
+  "macro_hotkeys": "快捷键",
+  "clicker_or_every": "或每隔",
+  "common_min": "分"
 }

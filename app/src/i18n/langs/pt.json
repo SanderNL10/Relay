@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Opções",
   "clicker_speed": "Velocidade de clique",
   "clicker_cps_unit": "cliques/s",
-  "clicker_ms_apart": "ms de intervalo",
   "clicker_quick_speeds": "Velocidades rápidas",
   "clicker_bench_title": "Teste de velocidade",
   "clicker_bench_run": "Testar",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Nenhum quadro decodificado",
   "scheduler_countdown": "Contagem regressiva",
   "scheduler_clock_time": "Hora do relógio",
-  "scheduler_label_placeholder": "Nome (opcional)",
   "plugins_filter_all": "Todos",
   "plugins_filter_active": "Ativos",
   "plugins_filter_off": "Desativados",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Trem noturno",
   "theme_name_greenhouse": "Estufa",
   "theme_name_corner_cafe": "Café da esquina",
-  "theme_name_boathouse": "Casa de barcos"
+  "theme_name_boathouse": "Casa de barcos",
+  "macro_step_wait_text": "Esperar \"{0}\"",
+  "macro_step_wait_unset": "Esperar texto (não definido)",
+  "macro_step_wait_picture": "Esperar a imagem do gatilho",
+  "macro_insp_screen_text": "Texto",
+  "macro_insp_screen_picture": "Imagem",
+  "macro_insp_screen_placeholder": "Texto a esperar",
+  "macro_insp_up_to": "Até",
+  "macro_hotkeys": "Atalhos",
+  "clicker_or_every": "ou a cada",
+  "common_min": "min"
 }

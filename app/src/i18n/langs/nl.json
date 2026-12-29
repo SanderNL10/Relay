@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Opties",
   "clicker_speed": "Kliksnelheid",
   "clicker_cps_unit": "klikken/s",
-  "clicker_ms_apart": "ms ertussen",
   "clicker_quick_speeds": "Snelkeuze",
   "clicker_bench_title": "Snelheidstest",
   "clicker_bench_run": "Test starten",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Geen frames gedecodeerd",
   "scheduler_countdown": "Aftellen",
   "scheduler_clock_time": "Kloktijd",
-  "scheduler_label_placeholder": "Naam (optioneel)",
   "plugins_filter_all": "Alle",
   "plugins_filter_active": "Actief",
   "plugins_filter_off": "Uit",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Nachttrein",
   "theme_name_greenhouse": "Plantenkas",
   "theme_name_corner_cafe": "Hoekcafé",
-  "theme_name_boathouse": "Boothuis"
+  "theme_name_boathouse": "Boothuis",
+  "macro_step_wait_text": "Wacht op \"{0}\"",
+  "macro_step_wait_unset": "Wacht op tekst (niet ingesteld)",
+  "macro_step_wait_picture": "Wacht op de afbeelding van Trigger",
+  "macro_insp_screen_text": "Tekst",
+  "macro_insp_screen_picture": "Afbeelding",
+  "macro_insp_screen_placeholder": "Tekst om op te wachten",
+  "macro_insp_up_to": "Hooguit",
+  "macro_hotkeys": "Sneltoetsen",
+  "clicker_or_every": "of elke",
+  "common_min": "min"
 }

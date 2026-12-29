@@ -49,14 +49,24 @@ pub(crate) fn push_recorded_step(steps: &mut Vec<MacroStep>, step: MacroStep, ga
 }
 
 /// Adds a wheel turn, merged into the previous step while the wheel keeps turning the same way.
-pub(crate) fn push_recorded_scroll(steps: &mut Vec<MacroStep>, delta: i32, at: (i32, i32), gap_ms: u32) -> bool {
+pub(crate) fn push_recorded_scroll(
+    steps: &mut Vec<MacroStep>,
+    delta: i32,
+    at: (i32, i32),
+    modifiers: u32,
+    gap_ms: u32,
+) -> bool {
     if let Some(last) = steps.last_mut() {
-        if last.step_type == 4 && gap_ms < SCROLL_MERGE_MS && last.scroll_delta.signum() == delta.signum() {
+        if last.step_type == 4
+            && last.modifiers == modifiers
+            && gap_ms < SCROLL_MERGE_MS
+            && last.scroll_delta.signum() == delta.signum()
+        {
             last.scroll_delta = (last.scroll_delta + delta).clamp(-12_000, 12_000);
             return true;
         }
     }
-    let step = MacroStep { step_type: 4, scroll_delta: delta, x: at.0, y: at.1, ..Default::default() };
+    let step = MacroStep { step_type: 4, scroll_delta: delta, x: at.0, y: at.1, modifiers, ..Default::default() };
     push_recorded_step(steps, step, gap_ms).is_some()
 }
 
@@ -161,6 +171,7 @@ impl Engine {
                                             button: btn,
                                             x,
                                             y,
+                                            modifiers: mods,
                                             delay_after_ms: -1,
                                             repeat_count: 1,
                                             ..Default::default()
@@ -202,7 +213,7 @@ impl Engine {
                         }
                         let gap_ms = last_event.elapsed().as_millis() as u32;
                         let mut doc = lock_or_recover(&eng.macro_doc);
-                        if push_recorded_scroll(&mut doc.steps, turn.delta, (turn.x, turn.y), gap_ms) {
+                        if push_recorded_scroll(&mut doc.steps, turn.delta, (turn.x, turn.y), mods, gap_ms) {
                             last_event = Instant::now();
                             eng.dirty_ui.store(true, Ordering::Relaxed);
                         }
@@ -264,12 +275,15 @@ mod tests {
     #[test]
     fn recorder_merges_scrolls_and_keeps_waits_and_limits() {
         let mut steps = Vec::new();
-        assert!(push_recorded_scroll(&mut steps, -120, (5, 6), 900));
-        assert!(push_recorded_scroll(&mut steps, -120, (5, 7), 60));
-        assert!(push_recorded_scroll(&mut steps, 120, (5, 7), 60));
+        assert!(push_recorded_scroll(&mut steps, -120, (5, 6), 0, 900));
+        assert!(push_recorded_scroll(&mut steps, -120, (5, 7), 0, 60));
+        assert!(push_recorded_scroll(&mut steps, 120, (5, 7), 0, 60));
         let kinds: Vec<_> = steps.iter().map(|s| (s.step_type, s.scroll_delta, s.delay_ms)).collect();
         assert_eq!(kinds, [(4, -240, 100), (0, 0, 60), (4, 120, 100)]);
         assert_eq!((steps[0].x, steps[0].y), (5, 6));
+        // Ctrl+wheel zooms, so it never joins a plain scroll.
+        assert!(push_recorded_scroll(&mut steps, 120, (5, 7), 1, 10));
+        assert_eq!((steps.len(), steps[3].modifiers), (4, 1));
 
         let max = crate::data::storage::MAX_IMPORT_STEPS;
         let mut full = vec![MacroStep::default(); max - 1];

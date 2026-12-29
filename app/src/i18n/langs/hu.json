@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Opciók",
   "clicker_speed": "Kattintási sebesség",
   "clicker_cps_unit": "katt/mp",
-  "clicker_ms_apart": "ms szünet",
   "clicker_quick_speeds": "Gyors sebességek",
   "clicker_bench_title": "Sebességteszt",
   "clicker_bench_run": "Teszt futtatása",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Nem sikerült képkockát dekódolni",
   "scheduler_countdown": "Visszaszámláló",
   "scheduler_clock_time": "Óraidő",
-  "scheduler_label_placeholder": "Név (nem kötelező)",
   "plugins_filter_all": "Összes",
   "plugins_filter_active": "Aktív",
   "plugins_filter_off": "Ki",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Éjszakai vonat",
   "theme_name_greenhouse": "Üvegház",
   "theme_name_corner_cafe": "Sarki kávézó",
-  "theme_name_boathouse": "Csónakház"
+  "theme_name_boathouse": "Csónakház",
+  "macro_step_wait_text": "Várás erre: „{0}”",
+  "macro_step_wait_unset": "Várás szövegre (nincs megadva)",
+  "macro_step_wait_picture": "Várás az aktiváló képére",
+  "macro_insp_screen_text": "Szöveg",
+  "macro_insp_screen_picture": "Kép",
+  "macro_insp_screen_placeholder": "Várt szöveg",
+  "macro_insp_up_to": "Legfeljebb",
+  "macro_hotkeys": "Gyorsbillentyűk",
+  "clicker_or_every": "vagy ennyinként",
+  "common_min": "perc"
 }

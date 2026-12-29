@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Opciones",
   "clicker_speed": "Velocidad de clic",
   "clicker_cps_unit": "clics/s",
-  "clicker_ms_apart": "ms entre clics",
   "clicker_quick_speeds": "Velocidades rápidas",
   "clicker_bench_title": "Prueba de velocidad",
   "clicker_bench_run": "Probar",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "No se decodificaron fotogramas",
   "scheduler_countdown": "Cuenta atrás",
   "scheduler_clock_time": "Hora del reloj",
-  "scheduler_label_placeholder": "Nombre (opcional)",
   "plugins_filter_all": "Todos",
   "plugins_filter_active": "Activos",
   "plugins_filter_off": "Inactivos",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Tren nocturno",
   "theme_name_greenhouse": "Invernadero",
   "theme_name_corner_cafe": "Café de la esquina",
-  "theme_name_boathouse": "Casa del lago"
+  "theme_name_boathouse": "Casa del lago",
+  "macro_step_wait_text": "Esperar \"{0}\"",
+  "macro_step_wait_unset": "Esperar texto (sin definir)",
+  "macro_step_wait_picture": "Esperar la imagen del disparador",
+  "macro_insp_screen_text": "Texto",
+  "macro_insp_screen_picture": "Imagen",
+  "macro_insp_screen_placeholder": "Texto que esperar",
+  "macro_insp_up_to": "Hasta",
+  "macro_hotkeys": "Atajos",
+  "clicker_or_every": "o cada",
+  "common_min": "min"
 }

@@ -12,14 +12,15 @@ use windows_sys::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    DispatchMessageW, GetCursorPos, GetMessageW, GetWindowLongPtrW, LoadIconW, PostMessageW,
+    AllowSetForegroundWindow, AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
+    DispatchMessageW, FindWindowExW, GetCursorPos, GetMessageW, GetWindowLongPtrW, LoadIconW, PostMessageW,
     PostQuitMessage, RegisterClassW, SetForegroundWindow, SetWindowLongPtrW, TrackPopupMenu,
-    TranslateMessage, GWLP_USERDATA, HWND_MESSAGE, IDI_APPLICATION, MF_STRING, MSG,
+    TranslateMessage, ASFW_ANY, GWLP_USERDATA, HWND_MESSAGE, IDI_APPLICATION, MF_STRING, MSG, MSGFLT_ALLOW,
     TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_APP, WM_CANCELMODE, WM_CLOSE, WM_DESTROY,
     WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
 };
 
+const TRAY_CLASS: &str = "RelaySlintTrayHost";
 const WM_TRAY: u32 = WM_APP + 7;
 const TRAY_UID: u32 = 201;
 const CMD_OPEN: usize = 2001;
@@ -55,7 +56,7 @@ impl TrayHandle {
         let handle = std::thread::Builder::new()
             .spawn(move || unsafe {
                 let hinst = GetModuleHandleW(ptr::null());
-                let cls = wide("RelaySlintTrayHost");
+                let cls = wide(TRAY_CLASS);
                 let wc = WNDCLASSW {
                     style: 0,
                     lpfnWndProc: Some(tray_proc),
@@ -88,6 +89,8 @@ impl TrayHandle {
                 if hwnd.is_null() {
                     return;
                 }
+                // Lets a normal copy wake this one when it runs as administrator.
+                ChangeWindowMessageFilterEx(hwnd, WM_TRAY, MSGFLT_ALLOW, ptr::null_mut());
 
                 let boxed = Box::new(tx);
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(boxed) as isize);
@@ -144,6 +147,20 @@ impl TrayHandle {
                 let _ = h.join();
             }
         }
+    }
+}
+
+/// Shows the window of the Relay that is already running. False when there is none.
+pub fn open_running() -> bool {
+    unsafe {
+        let cls = wide(TRAY_CLASS);
+        let hwnd = FindWindowExW(HWND_MESSAGE, ptr::null_mut(), cls.as_ptr(), ptr::null());
+        if hwnd.is_null() {
+            return false;
+        }
+        AllowSetForegroundWindow(ASFW_ANY);
+        PostMessageW(hwnd, WM_TRAY, 0, WM_LBUTTONUP as LPARAM);
+        true
     }
 }
 

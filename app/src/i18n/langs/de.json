@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Optionen",
   "clicker_speed": "Klicktempo",
   "clicker_cps_unit": "Klicks/s",
-  "clicker_ms_apart": "ms Abstand",
   "clicker_quick_speeds": "Schnellwahl",
   "clicker_bench_title": "Tempotest",
   "clicker_bench_run": "Test starten",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Keine Frames dekodiert",
   "scheduler_countdown": "Countdown",
   "scheduler_clock_time": "Uhrzeit",
-  "scheduler_label_placeholder": "Name (optional)",
   "plugins_filter_all": "Alle",
   "plugins_filter_active": "Aktiv",
   "plugins_filter_off": "Aus",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Nachtzug",
   "theme_name_greenhouse": "Gewächshaus",
   "theme_name_corner_cafe": "Eckcafé",
-  "theme_name_boathouse": "Bootshaus"
+  "theme_name_boathouse": "Bootshaus",
+  "macro_step_wait_text": "Auf „{0}“ warten",
+  "macro_step_wait_unset": "Auf Text warten (nicht gesetzt)",
+  "macro_step_wait_picture": "Auf das Auslöser-Bild warten",
+  "macro_insp_screen_text": "Text",
+  "macro_insp_screen_picture": "Bild",
+  "macro_insp_screen_placeholder": "Text, auf den gewartet wird",
+  "macro_insp_up_to": "Bis zu",
+  "macro_hotkeys": "Tastenkürzel",
+  "clicker_or_every": "oder alle",
+  "common_min": "min"
 }

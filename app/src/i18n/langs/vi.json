@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Tùy chọn",
   "clicker_speed": "Tốc độ click",
   "clicker_cps_unit": "click/giây",
-  "clicker_ms_apart": "ms cách nhau",
   "clicker_quick_speeds": "Tốc độ nhanh",
   "clicker_bench_title": "Kiểm tra tốc độ",
   "clicker_bench_run": "Chạy thử",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Không giải mã được khung hình nào",
   "scheduler_countdown": "Đếm ngược",
   "scheduler_clock_time": "Giờ đồng hồ",
-  "scheduler_label_placeholder": "Tên (tùy chọn)",
   "plugins_filter_all": "Tất cả",
   "plugins_filter_active": "Đang bật",
   "plugins_filter_off": "Đã tắt",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Chuyến tàu đêm",
   "theme_name_greenhouse": "Nhà kính",
   "theme_name_corner_cafe": "Quán cà phê góc phố",
-  "theme_name_boathouse": "Nhà thuyền"
+  "theme_name_boathouse": "Nhà thuyền",
+  "macro_step_wait_text": "Chờ \"{0}\"",
+  "macro_step_wait_unset": "Chờ văn bản (chưa đặt)",
+  "macro_step_wait_picture": "Chờ hình của trình kích hoạt",
+  "macro_insp_screen_text": "Văn bản",
+  "macro_insp_screen_picture": "Hình",
+  "macro_insp_screen_placeholder": "Văn bản cần chờ",
+  "macro_insp_up_to": "Tối đa",
+  "macro_hotkeys": "Phím tắt",
+  "clicker_or_every": "hoặc mỗi",
+  "common_min": "phút"
 }

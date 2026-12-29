@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Опции",
   "clicker_speed": "Скорость кликов",
   "clicker_cps_unit": "клик/с",
-  "clicker_ms_apart": "мс интервал",
   "clicker_quick_speeds": "Быстрые скорости",
   "clicker_bench_title": "Тест скорости",
   "clicker_bench_run": "Тест",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Кадры не декодированы",
   "scheduler_countdown": "Таймер",
   "scheduler_clock_time": "Время по часам",
-  "scheduler_label_placeholder": "Название (необязательно)",
   "plugins_filter_all": "Все",
   "plugins_filter_active": "Активные",
   "plugins_filter_off": "Выкл.",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Ночной поезд",
   "theme_name_greenhouse": "Оранжерея",
   "theme_name_corner_cafe": "Кафе на углу",
-  "theme_name_boathouse": "Лодочный домик"
+  "theme_name_boathouse": "Лодочный домик",
+  "macro_step_wait_text": "Ждать «{0}»",
+  "macro_step_wait_unset": "Ждать текст (не задан)",
+  "macro_step_wait_picture": "Ждать картинку из триггера",
+  "macro_insp_screen_text": "Текст",
+  "macro_insp_screen_picture": "Картинка",
+  "macro_insp_screen_placeholder": "Какой текст ждать",
+  "macro_insp_up_to": "До",
+  "macro_hotkeys": "Горячие клавиши",
+  "clicker_or_every": "или каждые",
+  "common_min": "мин"
 }

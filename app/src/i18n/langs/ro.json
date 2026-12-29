@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Opțiuni",
   "clicker_speed": "Viteză clic",
   "clicker_cps_unit": "clicuri/s",
-  "clicker_ms_apart": "ms între ele",
   "clicker_quick_speeds": "Viteze rapide",
   "clicker_bench_title": "Test de viteză",
   "clicker_bench_run": "Rulează test",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Nu s-au decodat cadre",
   "scheduler_countdown": "Numărătoare inversă",
   "scheduler_clock_time": "Oră de ceas",
-  "scheduler_label_placeholder": "Nume (opțional)",
   "plugins_filter_all": "Toate",
   "plugins_filter_active": "Active",
   "plugins_filter_off": "Oprite",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Tren de noapte",
   "theme_name_greenhouse": "Seră",
   "theme_name_corner_cafe": "Cafeneaua din colț",
-  "theme_name_boathouse": "Casa bărcilor"
+  "theme_name_boathouse": "Casa bărcilor",
+  "macro_step_wait_text": "Așteaptă „{0}”",
+  "macro_step_wait_unset": "Așteaptă text (nesetat)",
+  "macro_step_wait_picture": "Așteaptă imaginea declanșatorului",
+  "macro_insp_screen_text": "Text",
+  "macro_insp_screen_picture": "Imagine",
+  "macro_insp_screen_placeholder": "Textul de așteptat",
+  "macro_insp_up_to": "Până la",
+  "macro_hotkeys": "Taste rapide",
+  "clicker_or_every": "sau la fiecare",
+  "common_min": "min"
 }

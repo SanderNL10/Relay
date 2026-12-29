@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Alternativ",
   "clicker_speed": "Klickhastighet",
   "clicker_cps_unit": "klick/s",
-  "clicker_ms_apart": "ms emellan",
   "clicker_quick_speeds": "Snabbval",
   "clicker_bench_title": "Hastighetstest",
   "clicker_bench_run": "Kör test",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Inga bildrutor avkodades",
   "scheduler_countdown": "Nedräkning",
   "scheduler_clock_time": "Klockslag",
-  "scheduler_label_placeholder": "Namn (valfritt)",
   "plugins_filter_all": "Alla",
   "plugins_filter_active": "Aktiva",
   "plugins_filter_off": "Av",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Nattåg",
   "theme_name_greenhouse": "Växthus",
   "theme_name_corner_cafe": "Hörncafé",
-  "theme_name_boathouse": "Båthus"
+  "theme_name_boathouse": "Båthus",
+  "macro_step_wait_text": "Vänta på \"{0}\"",
+  "macro_step_wait_unset": "Vänta på text (inte angiven)",
+  "macro_step_wait_picture": "Vänta på utlösarens bild",
+  "macro_insp_screen_text": "Text",
+  "macro_insp_screen_picture": "Bild",
+  "macro_insp_screen_placeholder": "Text att vänta på",
+  "macro_insp_up_to": "Upp till",
+  "macro_hotkeys": "Snabbtangenter",
+  "clicker_or_every": "eller var",
+  "common_min": "min"
 }

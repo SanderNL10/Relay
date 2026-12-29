@@ -1,7 +1,7 @@
 //! Auto Clicker tab.
 
 use crate::app::callbacks::macro_editor::cancel_capture;
-use crate::data::types::{format_cps_value, format_interval_ms, AppConfig, MIN_CPS};
+use crate::data::types::{format_cps_value, format_interval, AppConfig, INTERVAL_UNITS_MS, MIN_CPS};
 use crate::app::*;
 
 fn update_config(eng: &Engine, f: impl FnOnce(&mut AppConfig)) {
@@ -54,6 +54,10 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_cps(move |s| {
+            // The shown rate is rounded; confirming it unchanged must not change a slow interval.
+            if s.trim() == format_cps_value(lock_or_recover(&e.config).clicker.cps) {
+                return;
+            }
             let Some(v) = s
                 .trim()
                 .parse::<f64>()
@@ -66,7 +70,9 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
             let cps = v.max(MIN_CPS);
             update_config(&e, |c| c.clicker.cps = cps);
             if let Some(u) = uw.upgrade() {
-                u.set_interval_ms_text(format_interval_ms(cps).into());
+                let (text, unit) = format_interval(cps);
+                u.set_interval_ms_text(text.into());
+                u.set_interval_unit(unit as i32);
                 sync_all(&u, &e, &st.borrow(), false);
             }
         });
@@ -76,7 +82,9 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         let e = eng.clone();
         let st = state.clone();
         ui.on_set_interval_ms(move |s| {
-            if let Ok(ms) = s.trim().parse::<f64>() {
+            let unit = uw.upgrade().map_or(0, |u| u.get_interval_unit()).clamp(0, 2) as usize;
+            if let Ok(v) = s.trim().replace(',', ".").parse::<f64>() {
+                let ms = v * INTERVAL_UNITS_MS[unit];
                 if !ms.is_finite() || ms <= 0.0 {
                     return;
                 }
@@ -90,6 +98,16 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                     u.set_cps_text(format_cps_value(cps).into());
                     sync_all(&u, &e, &st.borrow(), false);
                 }
+            }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        ui.on_set_interval_unit(move |unit| {
+            sounds::play(sounds::Sound::Tap);
+            if let Some(u) = uw.upgrade() {
+                u.set_interval_unit(unit);
+                u.invoke_set_interval_ms(u.get_interval_ms_text());
             }
         });
     }

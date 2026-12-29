@@ -500,7 +500,15 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_clicker_subtab_options(t("clicker_subtab_options").into());
     tr.set_clicker_speed(t("clicker_speed").into());
     tr.set_clicker_cps_unit(t("clicker_cps_unit").into());
-    tr.set_clicker_ms_apart(t("clicker_ms_apart").into());
+    tr.set_macro_step_wait_picture(t("macro_step_wait_picture").into());
+    tr.set_macro_insp_screen_text(t("macro_insp_screen_text").into());
+    tr.set_macro_insp_screen_picture(t("macro_insp_screen_picture").into());
+    tr.set_macro_insp_screen_placeholder(t("macro_insp_screen_placeholder").into());
+    tr.set_macro_insp_up_to(t("macro_insp_up_to").into());
+    tr.set_macro_hotkeys(t("macro_hotkeys").into());
+    tr.set_clicker_or_every(t("clicker_or_every").into());
+    tr.set_min(t("common_min").into());
+    tr.set_record(t("common_record").into());
     tr.set_clicker_quick_speeds(t("clicker_quick_speeds").into());
     tr.set_clicker_bench_title(t("clicker_bench_title").into());
     tr.set_clicker_mouse_section(t("clicker_mouse_section").into());
@@ -770,7 +778,6 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_scheduler_countdown(t("scheduler_countdown").into());
     tr.set_scheduler_seconds(t("scheduler_seconds").into());
     tr.set_scheduler_clock_time(t("scheduler_clock_time").into());
-    tr.set_scheduler_label_placeholder(t("scheduler_label_placeholder").into());
     tr.set_plugins_filter_all(t("plugins_filter_all").into());
     tr.set_plugins_filter_active(t("plugins_filter_active").into());
     tr.set_plugins_filter_off(t("plugins_filter_off").into());

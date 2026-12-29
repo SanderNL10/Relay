@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Opcje",
   "clicker_speed": "Prędkość kliknięć",
   "clicker_cps_unit": "klik/s",
-  "clicker_ms_apart": "ms odstępu",
   "clicker_quick_speeds": "Szybkie ustawienia",
   "clicker_bench_title": "Test szybkości",
   "clicker_bench_run": "Testuj",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Nie zdekodowano klatek",
   "scheduler_countdown": "Odliczanie",
   "scheduler_clock_time": "Godzina",
-  "scheduler_label_placeholder": "Nazwa (opcjonalnie)",
   "plugins_filter_all": "Wszystkie",
   "plugins_filter_active": "Aktywne",
   "plugins_filter_off": "Wył.",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Nocny pociąg",
   "theme_name_greenhouse": "Szklarnia",
   "theme_name_corner_cafe": "Kawiarnia na rogu",
-  "theme_name_boathouse": "Przystań"
+  "theme_name_boathouse": "Przystań",
+  "macro_step_wait_text": "Czekaj na „{0}”",
+  "macro_step_wait_unset": "Czekaj na tekst (nie ustawiono)",
+  "macro_step_wait_picture": "Czekaj na obraz wyzwalacza",
+  "macro_insp_screen_text": "Tekst",
+  "macro_insp_screen_picture": "Obraz",
+  "macro_insp_screen_placeholder": "Tekst, na który czekać",
+  "macro_insp_up_to": "Do",
+  "macro_hotkeys": "Skróty klawiszowe",
+  "clicker_or_every": "lub co",
+  "common_min": "min"
 }

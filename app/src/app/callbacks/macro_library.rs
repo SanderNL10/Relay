@@ -27,7 +27,7 @@ pub(crate) fn macro_is_dirty(
     }
 }
 
-/// Called on quit so unsaved edits come back at the next start.
+/// Called on quit and shortly after each change, so unsaved edits come back at the next start.
 pub(crate) fn persist_draft(eng: &Engine, st: &UiState) {
     let doc = lock_or_recover(&eng.macro_doc);
     let dirty = macro_is_dirty(&doc, &st.saved_macros, st.macro_baseline.as_deref());

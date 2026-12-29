@@ -50,7 +50,6 @@
   "clicker_subtab_options": "オプション",
   "clicker_speed": "クリック速度",
   "clicker_cps_unit": "回/秒",
-  "clicker_ms_apart": "ms 間隔",
   "clicker_quick_speeds": "プリセット速度",
   "clicker_bench_title": "速度テスト",
   "clicker_bench_run": "テスト実行",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "フレームをデコードできませんでした",
   "scheduler_countdown": "カウントダウン",
   "scheduler_clock_time": "時刻指定",
-  "scheduler_label_placeholder": "名前（任意）",
   "plugins_filter_all": "すべて",
   "plugins_filter_active": "有効",
   "plugins_filter_off": "無効",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "夜行列車",
   "theme_name_greenhouse": "温室",
   "theme_name_corner_cafe": "街角のカフェ",
-  "theme_name_boathouse": "湖畔の舟小屋"
+  "theme_name_boathouse": "湖畔の舟小屋",
+  "macro_step_wait_text": "「{0}」を待つ",
+  "macro_step_wait_unset": "テキストを待つ（未設定）",
+  "macro_step_wait_picture": "トリガーの画像を待つ",
+  "macro_insp_screen_text": "テキスト",
+  "macro_insp_screen_picture": "画像",
+  "macro_insp_screen_placeholder": "待つテキスト",
+  "macro_insp_up_to": "最大",
+  "macro_hotkeys": "ホットキー",
+  "clicker_or_every": "または間隔",
+  "common_min": "分"
 }

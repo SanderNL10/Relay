@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 
 use windows_sys::core::GUID;
+use windows_sys::Win32::Foundation::{
+    GetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, WAIT_ABANDONED, WAIT_OBJECT_0,
+};
+use windows_sys::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
 use windows_sys::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
     COINIT_APARTMENTTHREADED,
@@ -30,6 +34,35 @@ pub const APP_USER_MODEL_ID: &str = "SanderNL10.Relay";
 const CLSID_SHELL_LINK: GUID = GUID::from_u128(0x00021401_0000_0000_C000_000000000046);
 const IID_ISHELL_LINK_W: GUID = GUID::from_u128(0x000214F9_0000_0000_C000_000000000046);
 const IID_IPERSIST_FILE: GUID = GUID::from_u128(0x0000010B_0000_0000_C000_000000000046);
+
+/// True when this is the only Relay using these settings. Otherwise shows the running one.
+/// Two copies would both answer the hotkeys and overwrite each other's settings.
+pub fn claim_single_instance(data_dir: &Path) -> bool {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    data_dir.to_string_lossy().to_lowercase().hash(&mut h);
+    let name = wide(&format!("Local\\Relay-{:016x}", h.finish()));
+    // Never closed: Windows frees it when Relay ends, also after a crash.
+    let (mutex, existed) = unsafe {
+        let m = CreateMutexW(ptr::null(), 1, name.as_ptr());
+        (m, matches!(GetLastError(), ERROR_ALREADY_EXISTS | ERROR_ACCESS_DENIED))
+    };
+    if !existed {
+        return true;
+    }
+    // The other one may still be starting or closing, so give it a moment.
+    for _ in 0..50 {
+        if crate::system::tray::open_running() {
+            return false;
+        }
+        if mutex.is_null() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        } else if matches!(unsafe { WaitForSingleObject(mutex, 100) }, WAIT_OBJECT_0 | WAIT_ABANDONED) {
+            return true;
+        }
+    }
+    false
+}
 
 pub fn set_app_user_model_id() {
     let id = wide(APP_USER_MODEL_ID);

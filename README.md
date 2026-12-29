@@ -71,7 +71,8 @@ The source code of every plugin is in [`plugins`](plugins/README.md), and the fi
 - **New Plugins page:** every plugin has its own picture and a small demo.
 - **New welcome screen**, and more room because the strip across the top is gone.
 - **You see and hear every click you add** to a macro, and the banner says **Right-click to finish**.
-- **Safer:** unsaved macros come back, and a failed update goes back to the version you had.
+- **Slow clicking** in seconds or minutes, your own Record and Play keys, and Ctrl or Shift clicks in macros.
+- **Safer:** unsaved macros come back, even after a crash, and a failed update goes back to the version you had.
 - **Removed:** Run in background and the Target window setting.
 
 Full list: [release notes](docs/release-notes.md).

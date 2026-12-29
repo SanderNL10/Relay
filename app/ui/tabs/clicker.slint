@@ -39,6 +39,7 @@ export component ClickerTab inherits VerticalLayout {
     callback set-scroll-dir(int);
     callback set-scroll-amount(string);
     in-out property <string> interval-ms-text;
+    in property <int> interval-unit;
     in property <[MultiPointItem]> multi-points;
     in property <string> multi-points-label;
     in-out property <string> speed-cap-text;
@@ -63,6 +64,7 @@ export component ClickerTab inherits VerticalLayout {
     callback set-fixed-x(string);
     callback set-fixed-y(string);
     callback set-interval-ms(string);
+    callback set-interval-unit(int);
     callback set-speed-cap(string);
     callback set-start-delay(string);
     callback toggle-click-humanize();
@@ -143,9 +145,16 @@ export component ClickerTab inherits VerticalLayout {
                                 alignment: end;
                                 MacInput { label: Tr.clicker-speed; width: 72px; y: (parent.height - self.height) / 2; text <=> root.cps-text; placeholder: "10.0"; accepted(v) => { root.set-cps(v); root.normalize-inputs(); } edited(v) => { root.set-cps(v); } }
                                 Text { text: Tr.clicker-cps-unit; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
-                                Text { text: "="; font-size: 13px; color: Mac.label-ter; vertical-alignment: center; }
-                                MacInput { label: Tr.ms; width: 64px; y: (parent.height - self.height) / 2; text <=> root.interval-ms-text; placeholder: "100"; accepted(v) => { root.set-interval-ms(v); root.normalize-inputs(); } edited(v) => { root.set-interval-ms(v); } }
-                                Text { text: Tr.clicker-ms-apart; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
+                                Text { text: Tr.clicker-or-every; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; }
+                                MacInput { label: Tr.clicker-or-every; width: 60px; y: (parent.height - self.height) / 2; text <=> root.interval-ms-text; placeholder: "100"; accepted(v) => { root.set-interval-ms(v); root.normalize-inputs(); } edited(v) => { root.set-interval-ms(v); } }
+                                MacSegmented { label: Tr.clicker-or-every;
+                                    width: 132px; height: 28px; y: (parent.height - self.height) / 2;
+                                    a: Tr.ms;
+                                    b: Tr.sec;
+                                    c: Tr.min;
+                                    current: root.interval-unit;
+                                    select(i) => { root.set-interval-unit(i); }
+                                }
                             }
                         }
                         MacDivider {}
@@ -535,7 +544,8 @@ export component ClickerTab inherits VerticalLayout {
                 }
             }
             MacBtn {
-                width: 140px;
+                min-width: 140px;
+                horizontal-stretch: 0;
                 height: 32px;
                 y: (parent.height - self.height) / 2;
                 text: root.clicker-cta-label;

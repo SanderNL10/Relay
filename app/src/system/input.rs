@@ -12,7 +12,8 @@ use windows_sys::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateRoundRectRgn, DeleteObject, SetWindowRgn,
+    CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromPoint, SetWindowRgn, MONITORINFO,
+    MONITOR_DEFAULTTONULL,
 };
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows_sys::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
@@ -38,10 +39,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
+    CallNextHookEx, EnumWindows, FindWindowExW, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
     GetWindowThreadProcessId,
     IsWindowVisible, MsgWaitForMultipleObjectsEx, PeekMessageW, SetWindowsHookExW,
     UnhookWindowsHookEx, WindowFromPoint, HHOOK, MSG, MSLLHOOKSTRUCT, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT,
+    SetForegroundWindow,
     SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
     SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     WH_MOUSE_LL, WM_MOUSEWHEEL,
@@ -101,10 +103,31 @@ pub fn sleep_interruptible(ms: u64, stop: &AtomicBool) -> bool {
     sleep_duration_interruptible(Duration::from_millis(ms), stop)
 }
 
-/// Returns true when `(cx, cy)` lies inside the virtual desktop's top-left failsafe corner.
-#[inline]
-pub fn is_in_failsafe_corner(cx: i32, cy: i32, vs: VirtualScreen) -> bool {
-    cx >= vs.x && cx <= vs.x.saturating_add(4) && cy >= vs.y && cy <= vs.y.saturating_add(4)
+/// True in the top-left corner of a monitor when no other monitor continues to the left or above,
+/// so a flick up and left gets stuck there. Works for monitors that are not lined up.
+fn is_dead_corner(cx: i32, cy: i32, monitor_origin_at: impl Fn(i32, i32) -> Option<(i32, i32)>) -> bool {
+    let Some((left, top)) = monitor_origin_at(cx, cy) else {
+        return false;
+    };
+    cx <= left + 4
+        && cy <= top + 4
+        && monitor_origin_at(left - 1, top).is_none()
+        && monitor_origin_at(left, top - 1).is_none()
+}
+
+fn monitor_origin_at(x: i32, y: i32) -> Option<(i32, i32)> {
+    unsafe {
+        let monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL);
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        (!monitor.is_null() && GetMonitorInfoW(monitor, &mut info) != 0)
+            .then_some((info.rcMonitor.left, info.rcMonitor.top))
+    }
+}
+
+/// Returns true when `(cx, cy)` lies inside a top-left failsafe corner of the desktop.
+pub fn is_in_failsafe_corner(cx: i32, cy: i32) -> bool {
+    is_dead_corner(cx, cy, monitor_origin_at)
 }
 
 /// Returns true when the cursor is parked in the top-left corner failsafe zone.
@@ -114,7 +137,7 @@ pub fn in_failsafe_corner() -> bool {
     let Some((cx, cy)) = get_cursor_pos_checked() else {
         return false;
     };
-    is_in_failsafe_corner(cx, cy, VirtualScreen::current())
+    is_in_failsafe_corner(cx, cy)
 }
 
 /// Paced interruptible sleep for macro waits. When `corner_failsafe` is on,
@@ -171,6 +194,26 @@ pub fn get_cursor_pos_checked() -> Option<(i32, i32)> {
         return None;
     }
     Some((pt.x, pt.y))
+}
+
+/// Puts Relay's main window in front of other windows.
+pub fn bring_own_window_to_front() {
+    let title = crate::system::wide("Relay");
+    let mut hwnd: HWND = std::ptr::null_mut();
+    unsafe {
+        loop {
+            hwnd = FindWindowExW(std::ptr::null_mut(), hwnd, std::ptr::null(), title.as_ptr());
+            if hwnd.is_null() {
+                return;
+            }
+            let mut pid = 0;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid == GetCurrentProcessId() {
+                SetForegroundWindow(hwnd);
+                return;
+            }
+        }
+    }
 }
 
 /// Returns true if the screen point lies over a window belonging to this Relay process.
@@ -660,7 +703,8 @@ pub fn force_key_up(vk: u16) {
     }
 }
 
-struct KeyComboGuard {
+/// Keys held down until this is dropped.
+pub struct KeyComboGuard {
     vks: [u16; 4],
     len: usize,
 }
@@ -688,6 +732,17 @@ impl Drop for KeyComboGuard {
     }
 }
 
+/// Holds Ctrl (1), Shift (2) and Alt (4) until the guard is dropped.
+pub fn hold_modifiers(mods: u32) -> KeyComboGuard {
+    let mut guard = KeyComboGuard::new();
+    for (bit, vk) in [(1, VK_CONTROL), (2, VK_SHIFT), (4, VK_MENU)] {
+        if mods & bit != 0 {
+            guard.press(vk);
+        }
+    }
+    guard
+}
+
 pub fn press_key_combo_checked(
     vk: u32,
     mods: u32,
@@ -695,16 +750,7 @@ pub fn press_key_combo_checked(
     stop: &AtomicBool,
     corner_failsafe: bool,
 ) {
-    let mut guard = KeyComboGuard::new();
-    if (mods & 1) != 0 {
-        guard.press(VK_CONTROL);
-    }
-    if (mods & 2) != 0 {
-        guard.press(VK_SHIFT);
-    }
-    if (mods & 4) != 0 {
-        guard.press(VK_MENU);
-    }
+    let mut guard = hold_modifiers(mods);
     if vk != 0 {
         guard.press(vk as u16);
     }
@@ -916,28 +962,30 @@ mod tests {
     }
 
     #[test]
-    fn failsafe_corner_uses_virtual_screen_origin() {
-        let multi = VirtualScreen {
-            x: -1920,
-            y: -1080,
-            w: 3840,
-            h: 2160,
+    fn failsafe_corner_works_for_any_monitor_layout() {
+        // Monitors as (left, top, right, bottom).
+        type Rects = &'static [(i32, i32, i32, i32)];
+        let hit = |monitors: Rects, x: i32, y: i32| {
+            is_dead_corner(x, y, |px, py| {
+                let on = |m: &&(i32, i32, i32, i32)| px >= m.0 && px < m.2 && py >= m.1 && py < m.3;
+                monitors.iter().find(on).map(|m| (m.0, m.1))
+            })
         };
-        assert!(!is_in_failsafe_corner(-500, -200, multi));
-        assert!(!is_in_failsafe_corner(0, 0, multi));
-        assert!(is_in_failsafe_corner(-1920, -1080, multi));
-        assert!(is_in_failsafe_corner(-1918, -1078, multi));
-        assert!(!is_in_failsafe_corner(-1915, -1080, multi));
+        let single: Rects = &[(0, 0, 1920, 1080)];
+        assert!(hit(single, 0, 0) && hit(single, 4, 4));
+        assert!(!hit(single, 5, 0) && !hit(single, 0, 5) && !hit(single, 900, 500));
 
-        let single = VirtualScreen {
-            x: 0,
-            y: 0,
-            w: 1920,
-            h: 1080,
-        };
-        assert!(is_in_failsafe_corner(0, 0, single));
-        assert!(is_in_failsafe_corner(4, 4, single));
-        assert!(!is_in_failsafe_corner(5, 0, single));
+        // Side by side: only the left monitor's corner counts, not the seam between the two.
+        let level: Rects = &[(-1920, 0, 0, 1080), (0, 0, 1920, 1080)];
+        assert!(hit(level, -1920, 0) && !hit(level, 0, 0));
+
+        // The left monitor sits 200 px lower: both corners stop a flick, so both count.
+        let lower: Rects = &[(-1920, 200, 0, 1280), (0, 0, 1920, 1080)];
+        assert!(hit(lower, -1920, 200) && hit(lower, 0, 0));
+
+        // One above the other: the lower corner is open at the top.
+        let stacked: Rects = &[(0, -1080, 1920, 0), (0, 0, 1920, 1080)];
+        assert!(hit(stacked, 0, -1080) && !hit(stacked, 0, 0));
     }
 
     #[test]

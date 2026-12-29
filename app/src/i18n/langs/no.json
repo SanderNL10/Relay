@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Valg",
   "clicker_speed": "Klikkhastighet",
   "clicker_cps_unit": "klikk/s",
-  "clicker_ms_apart": "ms mellom",
   "clicker_quick_speeds": "Hurtigvalg",
   "clicker_bench_title": "Hastighetstest",
   "clicker_bench_run": "Kjør test",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Ingen bilder dekodet",
   "scheduler_countdown": "Nedtelling",
   "scheduler_clock_time": "Klokkeslett",
-  "scheduler_label_placeholder": "Navn (valgfritt)",
   "plugins_filter_all": "Alle",
   "plugins_filter_active": "Aktive",
   "plugins_filter_off": "Av",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Nattog",
   "theme_name_greenhouse": "Drivhus",
   "theme_name_corner_cafe": "Hjørnekafé",
-  "theme_name_boathouse": "Naust"
+  "theme_name_boathouse": "Naust",
+  "macro_step_wait_text": "Vent på \"{0}\"",
+  "macro_step_wait_unset": "Vent på tekst (ikke angitt)",
+  "macro_step_wait_picture": "Vent på utløserens bilde",
+  "macro_insp_screen_text": "Tekst",
+  "macro_insp_screen_picture": "Bilde",
+  "macro_insp_screen_placeholder": "Tekst å vente på",
+  "macro_insp_up_to": "Opptil",
+  "macro_hotkeys": "Hurtigtaster",
+  "clicker_or_every": "eller hver",
+  "common_min": "min"
 }

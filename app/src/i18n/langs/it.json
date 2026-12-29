@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Opzioni",
   "clicker_speed": "Velocità clic",
   "clicker_cps_unit": "clic/s",
-  "clicker_ms_apart": "ms tra clic",
   "clicker_quick_speeds": "Velocità rapide",
   "clicker_bench_title": "Test di velocità",
   "clicker_bench_run": "Avvia test",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Nessun fotogramma decodificato",
   "scheduler_countdown": "Conto alla rovescia",
   "scheduler_clock_time": "Orario",
-  "scheduler_label_placeholder": "Nome (facoltativo)",
   "plugins_filter_all": "Tutti",
   "plugins_filter_active": "Attivi",
   "plugins_filter_off": "Spenti",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Treno notturno",
   "theme_name_greenhouse": "Serra",
   "theme_name_corner_cafe": "Caffè all'angolo",
-  "theme_name_boathouse": "Rimessa sul lago"
+  "theme_name_boathouse": "Rimessa sul lago",
+  "macro_step_wait_text": "Attendi \"{0}\"",
+  "macro_step_wait_unset": "Attendi testo (non impostato)",
+  "macro_step_wait_picture": "Attendi l'immagine del trigger",
+  "macro_insp_screen_text": "Testo",
+  "macro_insp_screen_picture": "Immagine",
+  "macro_insp_screen_placeholder": "Testo da attendere",
+  "macro_insp_up_to": "Fino a",
+  "macro_hotkeys": "Scorciatoie",
+  "clicker_or_every": "o ogni",
+  "common_min": "min"
 }

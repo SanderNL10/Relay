@@ -50,7 +50,6 @@
   "clicker_subtab_options": "خيارات",
   "clicker_speed": "سرعة النقر",
   "clicker_cps_unit": "نقرة/ث",
-  "clicker_ms_apart": "مللي ث بينها",
   "clicker_quick_speeds": "سرعات سريعة",
   "clicker_bench_title": "اختبار السرعة",
   "clicker_bench_run": "بدء الاختبار",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "لم يتم فك ترميز أي إطارات",
   "scheduler_countdown": "عدّ تنازلي",
   "scheduler_clock_time": "وقت الساعة",
-  "scheduler_label_placeholder": "الاسم (اختياري)",
   "plugins_filter_all": "الكل",
   "plugins_filter_active": "نشط",
   "plugins_filter_off": "متوقف",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "قطار الليل",
   "theme_name_greenhouse": "البيت الزجاجي",
   "theme_name_corner_cafe": "مقهى الزاوية",
-  "theme_name_boathouse": "بيت القوارب"
+  "theme_name_boathouse": "بيت القوارب",
+  "macro_step_wait_text": "انتظار \"{0}\"",
+  "macro_step_wait_unset": "انتظار نص (غير محدد)",
+  "macro_step_wait_picture": "انتظار صورة المشغّل",
+  "macro_insp_screen_text": "نص",
+  "macro_insp_screen_picture": "صورة",
+  "macro_insp_screen_placeholder": "النص المنتظر",
+  "macro_insp_up_to": "حتى",
+  "macro_hotkeys": "مفاتيح الاختصار",
+  "clicker_or_every": "أو كل",
+  "common_min": "د"
 }

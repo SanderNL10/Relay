@@ -1,6 +1,6 @@
 //! Copies the engine and settings into the window.
 
-use crate::data::types::{format_cps_value, format_interval_ms};
+use crate::data::types::{format_cps_value, format_interval, format_interval_ms, modifier_prefix};
 use crate::app::*;
 
 pub(crate) fn show_toast(ui: &MainWindow, st: &mut UiState, msg: impl Into<String>) {
@@ -35,6 +35,7 @@ pub(crate) fn macro_signature(doc: &crate::data::types::MacroDoc) -> String {
         s.delay_after_ms.hash(&mut h);
         s.repeat_count.hash(&mut h);
         s.name.hash(&mut h);
+        (s.wait_screen_mode, &s.wait_screen_text, s.wait_screen_timeout_ms).hash(&mut h);
     }
     let pb = &doc.playback;
     pb.repeat_mode.hash(&mut h);
@@ -226,7 +227,9 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
 
     if update_text_fields {
         ui.set_cps_text(format_cps_value(cl.cps).into());
-        ui.set_interval_ms_text(format_interval_ms(cl.cps).into());
+        let (interval, unit) = format_interval(cl.cps);
+        ui.set_interval_ms_text(interval.into());
+        ui.set_interval_unit(unit as i32);
         ui.set_speed_cap_text(
             if cl.speed_cap_cps > 0.0 {
                 format_cps_value(cl.speed_cap_cps)
@@ -386,6 +389,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         s.drag_to.hash(&mut ms_hasher);
         s.scroll_delta.hash(&mut ms_hasher);
         s.repeat_count.hash(&mut ms_hasher);
+        (s.wait_screen_mode, &s.wait_screen_text).hash(&mut ms_hasher);
     }
     if model_changed(2, ms_hasher.finish()) {
         let rows: Vec<StepRow> = doc
@@ -420,8 +424,12 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
                     2 => i18n::tf("macro_step_press", &[&format_hotkey(s.vk_code, s.modifiers)]),
                     3 => i18n::tf("macro_step_type", &[&s.text]),
                     4 => i18n::tf("macro_step_scroll", &[&s.scroll_delta.to_string()]),
+                    5 if s.wait_screen_mode == 0 => i18n::t("macro_step_wait_picture").into(),
+                    5 if s.wait_screen_text.trim().is_empty() => i18n::t("macro_step_wait_unset").into(),
+                    5 => i18n::tf("macro_step_wait_text", &[s.wait_screen_text.trim()]),
                     _ => i18n::t("macro_step_generic").into(),
                 };
+                let desc = if matches!(s.step_type, 1 | 4) { modifier_prefix(s.modifiers) + &desc } else { desc };
                 let meta = if s.step_type == 0 {
                     String::new()
                 } else {
@@ -452,6 +460,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         ui.set_inspector_open(true);
         ui.set_insp_title(i18n::tf("macro_step_title", &[&(idx + 1).to_string()]).into());
         ui.set_insp_type(s.step_type as i32);
+        ui.set_insp_screen_picture(s.wait_screen_mode == 0);
         ui.set_insp_key_label(format_hotkey(s.vk_code, s.modifiers).into());
         ui.set_insp_key_listening(st.rebind_step_key);
         let btn_lbl = match s.button.min(2) {
@@ -465,7 +474,10 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
         ui.set_insp_hold_auto_label(i18n::tf("macro_insp_auto_hold", &[&hold_ph]).into());
         ui.set_insp_after_placeholder(pb.default_step_delay_ms.to_string().into());
         if update_text_fields {
-            ui.set_insp_delay_text(s.delay_ms.to_string().into());
+            // A screen step keeps its time limit (in seconds) and its text in the same two fields.
+            let screen = s.step_type == 5;
+            let delay = if screen { s.wait_screen_timeout_ms.div_ceil(1000) } else { s.delay_ms };
+            ui.set_insp_delay_text(delay.to_string().into());
             ui.set_insp_max_delay_text(
                 if s.max_delay_ms > s.delay_ms {
                     s.max_delay_ms.to_string()
@@ -477,7 +489,7 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
             ui.set_insp_x_text(s.x.to_string().into());
             ui.set_insp_name_text(s.name.clone().into());
             ui.set_insp_y_text(s.y.to_string().into());
-            ui.set_insp_text_val(s.text.clone().into());
+            ui.set_insp_text_val(if screen { &s.wait_screen_text } else { &s.text }.into());
             ui.set_insp_hold_text(
                 if s.hold_ms > 0 {
                     s.hold_ms.to_string()

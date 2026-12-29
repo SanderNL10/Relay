@@ -142,6 +142,10 @@ pub fn run_macro_loop_with_trigger(
                     } else {
                         None
                     };
+                    // Nothing to look for: go on at once instead of waiting for the time limit.
+                    if (s.wait_screen_mode == 1 && needle.is_empty()) || (s.wait_screen_mode == 0 && tmpl.is_none()) {
+                        continue;
+                    }
                     let scanner = crate::plugins::screen_trigger::Scanner::new();
                     let mut last_wait_ocr_err: Option<String> = None;
                     while Instant::now() < deadline && !stop.load(Ordering::Relaxed) {
@@ -150,7 +154,7 @@ pub fn run_macro_loop_with_trigger(
                             break;
                         }
                         let matched = scanner.as_ref().is_some_and(|sc| {
-                            if s.wait_screen_mode == 1 && !needle.is_empty() {
+                            if s.wait_screen_mode == 1 {
                                 find_text_logged(sc, whole_screen(), &needle, false, &mut last_wait_ocr_err)
                                     .is_some()
                             } else {
@@ -201,6 +205,8 @@ pub fn run_macro_loop_with_trigger(
                     break;
                 }
                 if emit_input {
+                    // Key steps hold their own modifiers; clicks, drags and scrolls get them here.
+                    let _held = matches!(s.step_type, 1 | 4).then(|| hold_modifiers(s.modifiers));
                     match s.step_type {
                         1 if s.drag_to.is_some() => {
                             let (from, to) = ((s.x, s.y), s.drag_to.unwrap_or((s.x, s.y)));

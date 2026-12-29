@@ -718,7 +718,7 @@ pub fn run_clicker_engine(settings: ClickerSettings, rt: ClickerRuntime) {
                     .checked_add(Duration::from_millis(4))
                     .unwrap_or(now);
                 if get_cursor_pos_checked()
-                    .is_some_and(|(cx, cy)| is_in_failsafe_corner(cx, cy, vs))
+                    .is_some_and(|(cx, cy)| is_in_failsafe_corner(cx, cy))
                 {
                     break;
                 }

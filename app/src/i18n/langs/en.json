@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Options",
   "clicker_speed": "Click speed",
   "clicker_cps_unit": "clicks/s",
-  "clicker_ms_apart": "ms apart",
   "clicker_quick_speeds": "Quick speeds",
   "clicker_bench_title": "Speed test",
   "clicker_bench_run": "Run test",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "No frames decoded",
   "scheduler_countdown": "Countdown",
   "scheduler_clock_time": "Clock time",
-  "scheduler_label_placeholder": "Name (optional)",
   "plugins_filter_all": "All",
   "plugins_filter_active": "Active",
   "plugins_filter_off": "Off",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Night Train",
   "theme_name_greenhouse": "Greenhouse",
   "theme_name_corner_cafe": "Corner Cafe",
-  "theme_name_boathouse": "Boathouse"
+  "theme_name_boathouse": "Boathouse",
+  "macro_step_wait_text": "Wait for \"{0}\"",
+  "macro_step_wait_unset": "Wait for text (not set)",
+  "macro_step_wait_picture": "Wait for the Trigger picture",
+  "macro_insp_screen_text": "Text",
+  "macro_insp_screen_picture": "Picture",
+  "macro_insp_screen_placeholder": "Text to wait for",
+  "macro_insp_up_to": "Up to",
+  "macro_hotkeys": "Hotkeys",
+  "clicker_or_every": "or every",
+  "common_min": "min"
 }

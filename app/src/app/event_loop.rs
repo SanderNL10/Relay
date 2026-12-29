@@ -24,6 +24,8 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
     let mut last_admin_check = Instant::now();
     let mut admin_warned = false;
     let mut save_warned = false;
+    let mut last_draft_check = Instant::now();
+    let mut draft_sig = String::new();
     // 1 ms Windows timer, held only while something on screen can animate.
     let mut hi_res: Option<input::HighResTimerGuard> = Some(input::HighResTimerGuard::new());
     {
@@ -55,6 +57,8 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                         }
                         callbacks::themes::restore_background();
                         let _ = u.show();
+                        u.window().set_minimized(false);
+                        input::bring_own_window_to_front();
                         let hud_on = {
                             let c = lock_or_recover(&e.config);
                             c.safety.hud_enabled && c.plugins.is_enabled(plugins::PLUGIN_FLOATING_BAR)
@@ -445,6 +449,15 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                 400
             };
             drop(s);
+            // A crash, shutdown or "End task" gives no chance to save, so keep the draft up to date.
+            if last_draft_check.elapsed() >= Duration::from_secs(2) {
+                last_draft_check = Instant::now();
+                let sig = macro_signature(&lock_or_recover(&e.macro_doc));
+                if sig != draft_sig {
+                    draft_sig = sig;
+                    callbacks::macro_library::persist_draft(&e, &st.borrow());
+                }
+            }
             if dirty {
                 sync_all(&u, &e, &st.borrow(), false);
             } else if (active && live_changed) || bench_running {

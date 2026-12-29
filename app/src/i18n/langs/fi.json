@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Asetukset",
   "clicker_speed": "Klikkausnopeus",
   "clicker_cps_unit": "klikkausta/s",
-  "clicker_ms_apart": "ms väli",
   "clicker_quick_speeds": "Pikanopeudet",
   "clicker_bench_title": "Nopeustesti",
   "clicker_bench_run": "Aja testi",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Kehyksiä ei dekoodattu",
   "scheduler_countdown": "Ajastin",
   "scheduler_clock_time": "Kellonaika",
-  "scheduler_label_placeholder": "Nimi (valinnainen)",
   "plugins_filter_all": "Kaikki",
   "plugins_filter_active": "Aktiiviset",
   "plugins_filter_off": "Pois",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Yöjuna",
   "theme_name_greenhouse": "Kasvihuone",
   "theme_name_corner_cafe": "Kulmakahvila",
-  "theme_name_boathouse": "Venevaja"
+  "theme_name_boathouse": "Venevaja",
+  "macro_step_wait_text": "Odota: \"{0}\"",
+  "macro_step_wait_unset": "Odota tekstiä (ei asetettu)",
+  "macro_step_wait_picture": "Odota laukaisimen kuvaa",
+  "macro_insp_screen_text": "Teksti",
+  "macro_insp_screen_picture": "Kuva",
+  "macro_insp_screen_placeholder": "Odotettava teksti",
+  "macro_insp_up_to": "Enintään",
+  "macro_hotkeys": "Pikanäppäimet",
+  "clicker_or_every": "tai joka",
+  "common_min": "min"
 }

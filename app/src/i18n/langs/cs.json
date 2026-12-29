@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Možnosti",
   "clicker_speed": "Rychlost klikání",
   "clicker_cps_unit": "klik/s",
-  "clicker_ms_apart": "ms rozestup",
   "clicker_quick_speeds": "Rychlé volby",
   "clicker_bench_title": "Test rychlosti",
   "clicker_bench_run": "Test",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Nebyly dekódovány žádné snímky",
   "scheduler_countdown": "Odpočet",
   "scheduler_clock_time": "Čas na hodinách",
-  "scheduler_label_placeholder": "Název (volitelné)",
   "plugins_filter_all": "Vše",
   "plugins_filter_active": "Aktivní",
   "plugins_filter_off": "Vypnuto",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Noční vlak",
   "theme_name_greenhouse": "Skleník",
   "theme_name_corner_cafe": "Kavárna na rohu",
-  "theme_name_boathouse": "Loděnice"
+  "theme_name_boathouse": "Loděnice",
+  "macro_step_wait_text": "Čekat na „{0}“",
+  "macro_step_wait_unset": "Čekat na text (nenastaveno)",
+  "macro_step_wait_picture": "Čekat na obrázek spouštěče",
+  "macro_insp_screen_text": "Text",
+  "macro_insp_screen_picture": "Obrázek",
+  "macro_insp_screen_placeholder": "Text, na který čekat",
+  "macro_insp_up_to": "Nejvýše",
+  "macro_hotkeys": "Klávesové zkratky",
+  "clicker_or_every": "nebo každých",
+  "common_min": "min"
 }

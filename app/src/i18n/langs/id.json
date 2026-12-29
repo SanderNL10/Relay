@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Opsi",
   "clicker_speed": "Kecepatan klik",
   "clicker_cps_unit": "klik/dtk",
-  "clicker_ms_apart": "md jarak",
   "clicker_quick_speeds": "Kecepatan cepat",
   "clicker_bench_title": "Tes kecepatan",
   "clicker_bench_run": "Mulai tes",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Tidak ada frame yang didekode",
   "scheduler_countdown": "Hitung mundur",
   "scheduler_clock_time": "Jam",
-  "scheduler_label_placeholder": "Nama (opsional)",
   "plugins_filter_all": "Semua",
   "plugins_filter_active": "Aktif",
   "plugins_filter_off": "Mati",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Kereta Malam",
   "theme_name_greenhouse": "Rumah Kaca",
   "theme_name_corner_cafe": "Kafe Sudut",
-  "theme_name_boathouse": "Rumah Perahu"
+  "theme_name_boathouse": "Rumah Perahu",
+  "macro_step_wait_text": "Tunggu \"{0}\"",
+  "macro_step_wait_unset": "Tunggu teks (belum diatur)",
+  "macro_step_wait_picture": "Tunggu gambar pemicu",
+  "macro_insp_screen_text": "Teks",
+  "macro_insp_screen_picture": "Gambar",
+  "macro_insp_screen_placeholder": "Teks yang ditunggu",
+  "macro_insp_up_to": "Hingga",
+  "macro_hotkeys": "Tombol pintas",
+  "clicker_or_every": "atau tiap",
+  "common_min": "mnt"
 }

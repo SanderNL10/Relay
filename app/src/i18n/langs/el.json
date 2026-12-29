@@ -50,7 +50,6 @@
   "clicker_subtab_options": "Επιλογές",
   "clicker_speed": "Ταχύτητα κλικ",
   "clicker_cps_unit": "κλικ/δ",
-  "clicker_ms_apart": "ms απόσταση",
   "clicker_quick_speeds": "Γρήγορες επιλογές",
   "clicker_bench_title": "Δοκιμή ταχύτητας",
   "clicker_bench_run": "Εκτέλεση",
@@ -471,7 +470,6 @@
   "themes_status_no_frames": "Δεν αποκωδικοποιήθηκαν καρέ",
   "scheduler_countdown": "Αντίστροφη μέτρηση",
   "scheduler_clock_time": "Ώρα ρολογιού",
-  "scheduler_label_placeholder": "Όνομα (προαιρετικό)",
   "plugins_filter_all": "Όλα",
   "plugins_filter_active": "Ενεργά",
   "plugins_filter_off": "Ανενεργά",
@@ -530,5 +528,15 @@
   "theme_name_night_train": "Νυχτερινό τρένο",
   "theme_name_greenhouse": "Θερμοκήπιο",
   "theme_name_corner_cafe": "Γωνιακό καφέ",
-  "theme_name_boathouse": "Λεμβόσπιτο"
+  "theme_name_boathouse": "Λεμβόσπιτο",
+  "macro_step_wait_text": "Αναμονή για «{0}»",
+  "macro_step_wait_unset": "Αναμονή για κείμενο (δεν ορίστηκε)",
+  "macro_step_wait_picture": "Αναμονή για την εικόνα ενεργοποίησης",
+  "macro_insp_screen_text": "Κείμενο",
+  "macro_insp_screen_picture": "Εικόνα",
+  "macro_insp_screen_placeholder": "Κείμενο αναμονής",
+  "macro_insp_up_to": "Έως",
+  "macro_hotkeys": "Συντομεύσεις",
+  "clicker_or_every": "ή κάθε",
+  "common_min": "λεπτά"
 }
