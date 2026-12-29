@@ -143,7 +143,6 @@ pub(crate) fn wire_backup(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
                         let mut s = st.borrow_mut();
                         s.relay_previews.clear();
                         s.relay_conflicts.clear();
-                        s.windows.clear();
                         s.update_available = None;
                         s.update_status = None;
                     }
@@ -153,7 +152,6 @@ pub(crate) fn wire_backup(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
                     u.set_whats_new_open(false);
                     u.set_relay_import_open(false);
                     u.set_lang_menu_open(false);
-                    u.set_win_menu_open(false);
                     u.set_color_macro_menu_open(false);
                     u.set_welcome_step(0);
                     u.set_welcome_theme(0);
@@ -238,7 +236,12 @@ pub(crate) fn wire_backup(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
             for p in paths {
                 match inspect_relay_file(&p) {
                     Ok(prev) => {
-                        conflicts.push(ConflictAction::KeepBoth);
+                        // A backup without name clashes shows no choice; restore it whole.
+                        conflicts.push(if prev.backup.is_some() && prev.conflicts.is_empty() {
+                            ConflictAction::Replace
+                        } else {
+                            ConflictAction::KeepBoth
+                        });
                         previews.push(prev);
                     }
                     Err(e) => {
@@ -303,6 +306,13 @@ pub(crate) fn wire_backup(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
                             if act == ConflictAction::Skip {
                                 continue;
                             }
+                            for pid in &b.config_plugins_enabled {
+                                want_plugin(pid, &u, &e, &st);
+                            }
+                            // Keep both leaves the current theme and schedules alone.
+                            if act != ConflictAction::Replace {
+                                continue;
+                            }
                             let (theme_snap, sched_snap) = {
                                 let mut c = lock_or_recover(&e.config);
                                 c.theme = b.theme.clone();
@@ -311,9 +321,6 @@ pub(crate) fn wire_backup(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
                                 storage::save_config(&c);
                                 (c.clone(), c.scheduler.clone())
                             };
-                            for pid in &b.config_plugins_enabled {
-                                want_plugin(pid, &u, &e, &st);
-                            }
                             let mut s = st.borrow_mut();
                             apply_active_background(&u, &mut s, &theme_snap);
                             if let Some(h) = s.scheduler.as_mut() {

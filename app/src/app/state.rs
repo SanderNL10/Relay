@@ -28,8 +28,6 @@ pub(crate) struct UiState {
     pub(crate) pick_placed: usize,
     pub(crate) last_live_state: std::cell::Cell<u8>,
     pub(crate) prev_keys: [bool; 256],
-    pub(crate) windows: Vec<WindowInfo>,
-    pub(crate) win_idx: usize,
     pub(crate) saved_macros: Vec<(String, usize, Option<String>)>,
     pub(crate) toast_until: Option<Instant>,
     pub(crate) clear_confirm_until: Option<Instant>,
@@ -55,10 +53,15 @@ pub(crate) struct UiState {
     pub(crate) dragging_spot: Option<usize>,
     pub(crate) scheduler: Option<scheduler::SchedulerHandle>,
     pub(crate) live_bg: Option<themes::LiveBgRenderer>,
+    /// The "Moving themes" switch, and how fast this PC can move them.
+    pub(crate) theme_moving: bool,
+    pub(crate) frame_governor: themes::FrameGovernor,
     pub(crate) live_bg_next_at: Option<Instant>,
     pub(crate) media_frames: Vec<(Vec<u8>, u32, u32, u32)>,
     pub(crate) media_frame_idx: usize,
     pub(crate) media_next_at: Option<Instant>,
+    /// Backdrop pictures were freed while the window sat in the tray.
+    pub(crate) bg_released: bool,
     pub(crate) relay_previews: Vec<relay_file::RelayImportPreview>,
     pub(crate) relay_conflicts: Vec<relay_file::ConflictAction>,
     pub(crate) last_synced_clicks: u64,
@@ -101,8 +104,6 @@ impl UiState {
             pick_placed: 0,
             last_live_state: std::cell::Cell::new(STATE_IDLE),
             prev_keys: [false; 256],
-            windows: Vec::new(),
-            win_idx: 0,
             saved_macros: load_saved_macro_summaries(),
             toast_until: None,
             clear_confirm_until: None,
@@ -128,10 +129,13 @@ impl UiState {
             dragging_spot: None,
             scheduler: None,
             live_bg: None,
+            theme_moving: true,
+            frame_governor: Default::default(),
             live_bg_next_at: None,
             media_frames: Vec::new(),
             media_frame_idx: 0,
             media_next_at: None,
+            bg_released: false,
             relay_previews: Vec::new(),
             relay_conflicts: Vec::new(),
             last_synced_clicks: u64::MAX,
@@ -161,11 +165,6 @@ impl UiState {
         self.saved_macros = load_saved_macro_summaries();
     }
 
-    pub(crate) fn clear_window_cache(&mut self, ui: &MainWindow) {
-        self.windows.clear();
-        self.windows.shrink_to_fit();
-        ui.set_open_windows(ModelRc::default());
-    }
 
     pub(crate) fn snapshot_keys(&mut self) {
         for (vk, key) in self.prev_keys.iter_mut().enumerate().take(255).skip(1) {

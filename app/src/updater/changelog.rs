@@ -1,4 +1,4 @@
-//! What's new notes: the built-in list for this version and parsing of release notes.
+//! What's new notes: reads them from the release notes, for this version and for updates.
 
 use super::CURRENT_VERSION;
 
@@ -60,57 +60,9 @@ pub fn grouped_rows(entries: &[ChangelogEntry]) -> Vec<(i32, String, String)> {
     out
 }
 
+/// The notes for this version come from the same file the release page uses.
 pub fn current_version_changelog() -> ChangelogNotes {
-    ChangelogNotes {
-        version: format!("v{CURRENT_VERSION}"),
-        entries: vec![
-            entry(
-                ChangeKind::New,
-                "See and hear every click you add",
-                "Clicks you add to a macro play a sound, get a number and show a short ring.",
-            ),
-            entry(
-                ChangeKind::Improved,
-                "Clear way out",
-                "The banner says Right-click to finish and counts your clicks.",
-            ),
-            entry(
-                ChangeKind::Improved,
-                "Normal cursor while dragging",
-                "Dragging macro steps no longer shows the four-way arrow icon.",
-            ),
-            entry(
-                ChangeKind::Improved,
-                "Sound for other steps",
-                "Adding a key, wait, text or screen step plays a sound too.",
-            ),
-            entry(
-                ChangeKind::Improved,
-                "One simple changelog",
-                "The Advanced list is gone.",
-            ),
-            entry(
-                ChangeKind::Improved,
-                "More translated text",
-                "The hints for capturing an image are now shown in your language.",
-            ),
-            entry(
-                ChangeKind::Improved,
-                "Tidier source code",
-                "Files are named after what they do, and unused code is gone.",
-            ),
-            entry(
-                ChangeKind::Fixed,
-                "Click counter",
-                "The banner now really counts the clicks you add to a macro.",
-            ),
-            entry(
-                ChangeKind::Fixed,
-                "No surprise menus",
-                "Finishing with right-click no longer opens the menu of the app underneath.",
-            ),
-        ],
-    }
+    parse_release_changelog(&format!("v{CURRENT_VERSION}"), include_str!("../../../docs/release-notes.md"))
 }
 
 fn clean_bullet(line: &str, section_kind: Option<ChangeKind>) -> Option<ChangelogEntry> {
@@ -196,7 +148,10 @@ mod tests {
     fn current_changelog_matches_crate_version() {
         let notes = current_version_changelog();
         assert_eq!(notes.version, format!("v{CURRENT_VERSION}"));
-        assert!(!notes.entries.is_empty());
+        for kind in [ChangeKind::New, ChangeKind::Improved, ChangeKind::Fixed] {
+            assert!(notes.entries.iter().any(|e| e.kind == kind), "no {kind:?} notes");
+        }
+        assert!(notes.entries.iter().all(|e| !e.label.is_empty()), "a label is missing or too long");
         let rows = grouped_rows(&notes.entries);
         assert_eq!(rows.first().map(|r| r.0), Some(0));
     }

@@ -16,6 +16,7 @@ pub(crate) fn refresh_themes_ui(ui: &MainWindow, cfg: &types::ThemeConfig) {
     ui.set_theme_bg_pan_x(cfg.bg_pan_x as f32);
     ui.set_theme_bg_pan_y(cfg.bg_pan_y as f32);
     ui.set_theme_bg_dim(cfg.bg_dim as f32);
+    ui.global::<crate::Mac>().set_themes_moving(cfg.moving);
 }
 
 fn preset_label(preset: &themes::ThemePreset) -> String {
@@ -36,6 +37,10 @@ pub(crate) fn apply_active_background(ui: &MainWindow, st: &mut UiState, cfg: &t
     let themes_on = cfg.plugins.is_enabled(PLUGIN_THEMES);
     st.media_frames = Vec::new();
     st.media_next_at = None;
+    st.theme_moving = cfg.theme.moving;
+    // Before the first show the window has no size to draw for; the event loop then draws it later.
+    st.bg_released = ui.window().size().width == 0;
+    st.frame_governor = Default::default();
 
     if themes_on && !cfg.theme.bg_media_path.trim().is_empty() {
         st.live_bg = None;
@@ -57,7 +62,7 @@ pub(crate) fn apply_active_background(ui: &MainWindow, st: &mut UiState, cfg: &t
     themes::apply_chrome_for_background(ui, true, preset.id);
     ui.set_theme_status_text(preset_label(preset).into());
     let (size, dim) = (ui.window().size(), cfg.theme.bg_dim);
-    let shown = if cfg.safety.effects {
+    let shown = if cfg.safety.effects && cfg.theme.moving && themes::system_motion() {
         if st.live_bg.is_none() {
             st.live_bg = themes::LiveBgRenderer::for_effect(preset.effect_id);
         }
@@ -69,6 +74,33 @@ pub(crate) fn apply_active_background(ui: &MainWindow, st: &mut UiState, cfg: &t
     if let Some(shown) = shown {
         themes::show_background(ui, shown);
     }
+}
+
+/// Frees the backdrop, decoded media and thumbnails of a window that is not on screen.
+pub(crate) fn release_background(ui: &MainWindow, st: &mut UiState) {
+    st.live_bg = None;
+    st.media_frames = Vec::new();
+    st.media_next_at = None;
+    st.bg_released = true;
+    themes::clear_background(ui);
+    // Kept on the Themes tab, so reopening there does not pop the cards in again.
+    if ui.get_active_tab() != plugins::TAB_THEMES {
+        clear_theme_thumbs(ui);
+    }
+    input::trim_working_set();
+}
+
+thread_local! {
+    static RESTORE: RefCell<Option<Box<dyn Fn()>>> = RefCell::new(None);
+}
+
+/// Redraws a released backdrop. Call before showing the window, so it never appears black.
+pub(crate) fn restore_background() {
+    RESTORE.with(|r| {
+        if let Some(f) = r.borrow().as_ref() {
+            f();
+        }
+    });
 }
 
 /// Draws the current frame of the custom background.
@@ -114,7 +146,7 @@ fn reload_media_bg(ui: &MainWindow, st: &mut UiState, cfg: &types::ThemeConfig) 
 }
 
 static THUMB_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static THUMB_PENDING_MASK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static THUMB_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 thread_local! {
     static THEME_THUMB_CACHE: RefCell<std::collections::HashMap<u8, slint::Image>> =
@@ -147,97 +179,40 @@ fn make_theme_card(p: &themes::ThemePreset, render_missing: bool) -> ThemeCardIt
         id: p.id.into(),
         effect_id: p.effect_id as i32,
         name: preset_label(p).into(),
-        category: p.category,
         swatch_top: parse_hex_rgb(p.swatch_top),
         swatch_mid: parse_hex_rgb(p.swatch_mid),
         swatch_bot: parse_hex_rgb(p.swatch_bot),
-        accent: parse_hex_rgb(p.accent_hex),
-        is_pixel: p.is_pixel,
         preview_img: thumb.unwrap_or_default(),
         has_preview,
     }
 }
 
-fn build_theme_card_items(category_filter: i32, render_missing: bool) -> Vec<ThemeCardItem> {
-    themes::PRESETS
-        .iter()
-        .filter(|p| category_filter == 0 || p.category == (category_filter - 1))
-        .map(|p| make_theme_card(p, render_missing))
-        .collect()
-}
-
-const WELCOME_FLAGSHIP_IDS: [&str; 6] = [
-    "stock",
-    "sunset",
-    "aurora",
-    "sakura_breeze",
-    "px_night_city",
-    "px_campfire",
-];
-
-fn build_welcome_theme_cards(render_missing: bool) -> Vec<ThemeCardItem> {
-    WELCOME_FLAGSHIP_IDS
-        .iter()
-        .map(|id| make_theme_card(themes::find_preset(id), render_missing))
-        .collect()
+fn build_theme_card_items(render_missing: bool) -> Vec<ThemeCardItem> {
+    themes::PRESETS.iter().map(|p| make_theme_card(p, render_missing)).collect()
 }
 
 #[cfg(test)]
 pub(crate) fn ensure_theme_thumbs_loaded(ui: &MainWindow) {
-    let items = build_theme_card_items(ui.get_theme_category(), true);
-    ui.set_theme_cards(ModelRc::new(VecModel::from(items)));
-    ui.set_welcome_theme_cards(ModelRc::new(VecModel::from(build_welcome_theme_cards(true))));
+    ui.set_theme_cards(ModelRc::new(VecModel::from(build_theme_card_items(true))));
+    ui.set_welcome_theme_cards(ModelRc::new(VecModel::from(build_theme_card_items(true))));
 }
 
 /// Immediately shows swatch-gradient cards, then renders missing thumbnails off the UI thread.
 pub(crate) fn ensure_theme_thumbs_loaded_async(ui: &MainWindow, welcome_only: bool) {
     if !welcome_only {
-        let items = build_theme_card_items(ui.get_theme_category(), false);
-        ui.set_theme_cards(ModelRc::new(VecModel::from(items)));
+        ui.set_theme_cards(ModelRc::new(VecModel::from(build_theme_card_items(false))));
     }
-    ui.set_welcome_theme_cards(ModelRc::new(VecModel::from(build_welcome_theme_cards(false))));
+    ui.set_welcome_theme_cards(ModelRc::new(VecModel::from(build_theme_card_items(false))));
 
-    let category = ui.get_theme_category();
-    let gen = THUMB_GEN.load(Ordering::Acquire);
-    let mut to_render = Vec::new();
-    let mut claimed_mask = 0u32;
-
-    THEME_THUMB_CACHE.with(|cache| {
+    let to_render: Vec<u8> = THEME_THUMB_CACHE.with(|cache| {
         let map = cache.borrow();
-        let mut queue = |id: u8| {
-            if id == 0 || id >= 32 || map.contains_key(&id) {
-                return;
-            }
-            let bit = 1u32 << id;
-            if (claimed_mask & bit) != 0 {
-                return;
-            }
-            let prev = THUMB_PENDING_MASK.fetch_or(bit, Ordering::AcqRel);
-            if (prev & bit) == 0 {
-                claimed_mask |= bit;
-                to_render.push(id);
-            }
-        };
-        if welcome_only {
-            for wid in WELCOME_FLAGSHIP_IDS {
-                queue(themes::find_preset(wid).effect_id);
-            }
-        } else {
-            for p in themes::PRESETS {
-                if category == 0 || p.category == (category - 1) {
-                    queue(p.effect_id);
-                }
-            }
-            for p in themes::PRESETS {
-                queue(p.effect_id);
-            }
-        }
+        themes::PRESETS.iter().map(|p| p.effect_id).filter(|id| *id != 0 && !map.contains_key(id)).collect()
     });
-
-    if to_render.is_empty() {
+    if to_render.is_empty() || THUMB_PENDING.swap(true, Ordering::AcqRel) {
         return;
     }
 
+    let gen = THUMB_GEN.load(Ordering::Acquire);
     let uw = ui.as_weak();
     let spawned = std::thread::Builder::new()
         .stack_size(256 * 1024)
@@ -253,10 +228,11 @@ pub(crate) fn ensure_theme_thumbs_loaded_async(ui: &MainWindow, welcome_only: bo
                 })
                 .collect();
 
-            if THUMB_GEN.load(Ordering::Acquire) != gen || rendered.is_empty() {
-                if THUMB_GEN.load(Ordering::Acquire) == gen {
-                    THUMB_PENDING_MASK.fetch_and(!claimed_mask, Ordering::AcqRel);
-                }
+            if THUMB_GEN.load(Ordering::Acquire) != gen {
+                return;
+            }
+            if rendered.is_empty() {
+                THUMB_PENDING.store(false, Ordering::Release);
                 return;
             }
 
@@ -264,7 +240,7 @@ pub(crate) fn ensure_theme_thumbs_loaded_async(ui: &MainWindow, welcome_only: bo
                 if THUMB_GEN.load(Ordering::Acquire) != gen {
                     return;
                 }
-                THUMB_PENDING_MASK.fetch_and(!claimed_mask, Ordering::AcqRel);
+                THUMB_PENDING.store(false, Ordering::Release);
                 THEME_THUMB_CACHE.with(|cache| {
                     let mut map = cache.borrow_mut();
                     for (id, rgba, w, h) in rendered {
@@ -273,26 +249,25 @@ pub(crate) fn ensure_theme_thumbs_loaded_async(ui: &MainWindow, welcome_only: bo
                 });
                 if let Some(u) = uw.upgrade() {
                     if !welcome_only || u.get_active_tab() == plugins::TAB_THEMES {
-                        let items = build_theme_card_items(u.get_theme_category(), false);
-                        u.set_theme_cards(ModelRc::new(VecModel::from(items)));
+                        u.set_theme_cards(ModelRc::new(VecModel::from(build_theme_card_items(false))));
                     }
                     u.set_welcome_theme_cards(ModelRc::new(VecModel::from(
-                        build_welcome_theme_cards(false),
+                        build_theme_card_items(false),
                     )));
                 }
             });
             if sent.is_err() && THUMB_GEN.load(Ordering::Acquire) == gen {
-                THUMB_PENDING_MASK.fetch_and(!claimed_mask, Ordering::AcqRel);
+                THUMB_PENDING.store(false, Ordering::Release);
             }
         });
-    if spawned.is_err() && THUMB_GEN.load(Ordering::Acquire) == gen {
-        THUMB_PENDING_MASK.fetch_and(!claimed_mask, Ordering::AcqRel);
+    if spawned.is_err() {
+        THUMB_PENDING.store(false, Ordering::Release);
     }
 }
 
 pub(crate) fn clear_theme_thumbs(ui: &MainWindow) {
     THUMB_GEN.fetch_add(1, Ordering::AcqRel);
-    THUMB_PENDING_MASK.store(0, Ordering::Release);
+    THUMB_PENDING.store(false, Ordering::Release);
     THEME_THUMB_CACHE.with(|cache| {
         cache.borrow_mut().clear();
     });
@@ -306,14 +281,23 @@ pub(crate) fn wire_themes(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
     {
         let uw = ui.as_weak();
         let e = eng.clone();
-        ui.on_select_theme_category(move |cat| {
-            if !lock_or_recover(&e.config).plugins.is_enabled(PLUGIN_THEMES) {
-                return;
-            }
+        let st = state.clone();
+        ui.global::<crate::Mac>().on_set_themes_moving(move |moving| {
+            let snap = {
+                let mut c = lock_or_recover(&e.config);
+                if !c.plugins.is_enabled(PLUGIN_THEMES) {
+                    return;
+                }
+                c.theme.moving = moving;
+                storage::save_config(&c);
+                c.clone()
+            };
             sounds::play(sounds::Sound::Tap);
             if let Some(u) = uw.upgrade() {
-                u.set_theme_category(cat.clamp(0, 4));
-                ensure_theme_thumbs_loaded_async(&u, false);
+                let mut s = st.borrow_mut();
+                s.live_bg = None;
+                apply_active_background(&u, &mut s, &snap);
+                refresh_themes_ui(&u, &snap.theme);
             }
         });
     }
@@ -542,14 +526,14 @@ pub(crate) fn wire_themes(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
         let st = state.clone();
         ui.on_theme_set_dim(move |d| {
             let dim = (d.round() as u32).clamp(0, 80);
-            let effects = {
+            let moving = {
                 let mut c = lock_or_recover(&e.config);
                 if !c.plugins.is_enabled(PLUGIN_THEMES) {
                     return;
                 }
                 c.theme.bg_dim = dim;
                 storage::save_config(&c);
-                c.safety.effects
+                c.safety.effects && c.theme.moving && themes::system_motion()
             };
             let Some(u) = uw.upgrade() else { return };
             let mut s = st.borrow_mut();
@@ -558,7 +542,7 @@ pub(crate) fn wire_themes(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
                 show_media_frame(&u, &mut s, dim);
             } else if fx != 0 {
                 let shown = match s.live_bg.as_mut() {
-                    Some(live) if effects => live.draw(fx, 0.0, dim, size, true),
+                    Some(live) if moving => live.draw(fx, 0.0, dim, size, true),
                     _ => themes::still_image(fx, dim, size),
                 };
                 if let Some(shown) = shown {
@@ -585,6 +569,21 @@ pub(crate) fn wire_themes(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
                 apply_active_background(&u, &mut st.borrow_mut(), &snap);
                 refresh_themes_ui(&u, &snap.theme);
             }
+        });
+    }
+    {
+        let uw = ui.as_weak();
+        let e = eng.clone();
+        let st = state.clone();
+        RESTORE.with(|r| {
+            *r.borrow_mut() = Some(Box::new(move || {
+                let Some(u) = uw.upgrade() else { return };
+                let Ok(mut s) = st.try_borrow_mut() else { return };
+                if std::mem::take(&mut s.bg_released) {
+                    let cfg = lock_or_recover(&e.config).clone();
+                    apply_active_background(&u, &mut s, &cfg);
+                }
+            }));
         });
     }
     // Thumbnails are rendered later, when the Themes tab or the welcome theme step opens.

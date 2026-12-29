@@ -136,16 +136,9 @@ impl Engine {
                             hits += 1;
                             eng.color_hits.store(hits, Ordering::Relaxed);
                             if color_cfg.action == 1 {
-                                let bg_hwnd =
-                                    if safety.background_window_mode && safety.target_hwnd != 0 {
-                                        Some(safety.target_hwnd)
-                                    } else {
-                                        None
-                                    };
                                 run_macro_loop(
                                     &doc,
                                     safety.corner_flick_failsafe,
-                                    bg_hwnd,
                                     &eng.stop_flag,
                                     &eng.current_macro_step,
                                     true,
@@ -184,8 +177,6 @@ impl Engine {
                                     eng.state.store(STATE_WATCHING, Ordering::SeqCst);
                                     eng.dirty_ui.store(true, Ordering::Relaxed);
                                 }
-                            } else if safety.background_window_mode && safety.target_hwnd != 0 {
-                                post_bg_click(safety.target_hwnd, color_cfg.button, hx, hy);
                             } else {
                                 // Instant OS SendInput move + brief frame settle + real press/release.
                                 move_mouse_abs(hx, hy);

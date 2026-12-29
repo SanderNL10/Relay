@@ -1,7 +1,7 @@
 //! Slint callbacks and lifecycle wiring for the official plugins.
 
 use crate::plugins::{
-    build_plugin_items, plugin_status_text, visible_tab_ids,
+    build_plugin_items, visible_tab_ids,
     PLUGIN_FLOATING_BAR, PLUGIN_HUMANIZE, PLUGIN_MULTI_SPOT, PLUGIN_SCHEDULER,
     PLUGIN_SCREEN_TRIGGER, PLUGIN_THEMES, REGISTRY, TAB_MACRO, TAB_MOUSE, TAB_PLUGINS,
     TAB_SCHEDULER, TAB_SETTINGS, TAB_THEMES, TAB_TRIGGER,
@@ -87,7 +87,6 @@ pub(crate) fn refresh_plugin_flags_and_nav(ui: &MainWindow, eng: &Engine) {
     let count = cfg.enabled_count();
 
     ui.set_plugins_enabled_count(count as i32);
-    ui.set_plugins_status_text(SharedString::from(plugin_status_text(count)));
     let floating_on = cfg.is_enabled(PLUGIN_FLOATING_BAR);
     ui.set_plugin_floating_bar_on(floating_on);
     crate::system::tray::set_floating_bar_enabled(floating_on);
@@ -271,6 +270,10 @@ pub(crate) fn activate_plugin(id: &str, ui: &MainWindow, eng: &Arc<Engine>, stat
     sync_plugin_state(id, ui, eng, state);
     if loaded.is_ok() {
         start_plugin_features(id, ui, eng, state);
+        // A theme picked on the welcome screen can only be shown once its plugin has arrived.
+        if id == PLUGIN_THEMES && ui.get_welcome_open() {
+            ui.invoke_welcome_select_theme(ui.get_welcome_theme());
+        }
         sync_all(ui, eng, &state.borrow(), false);
     }
     loaded.is_ok()

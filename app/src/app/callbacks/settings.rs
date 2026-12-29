@@ -1,4 +1,4 @@
-//! Settings tab: language, hotkeys, target window, sounds, effects and links.
+//! Settings tab: language, hotkeys, sounds, effects and links.
 
 use crate::app::*;
 
@@ -78,7 +78,6 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             sounds::play(sounds::Sound::Tap);
             if let Some(u) = uw.upgrade() {
                 let opening = !u.get_lang_menu_open();
-                u.set_win_menu_open(false);
                 if opening {
                     u.set_lang_search_text("".into());
                     let items = build_language_items("");
@@ -226,148 +225,6 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 storage::save_config(&c);
             }
             if let Some(u) = uw.upgrade() {
-                sync_all(&u, &e, &st.borrow(), false);
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
-        ui.on_refresh_windows(move || {
-            sounds::play(sounds::Sound::Tap);
-            let mut s = st.borrow_mut();
-            s.windows = enumerate_windows(0);
-            s.win_idx = 0;
-            let n = s.windows.len();
-            if let Some(u) = uw.upgrade() {
-                show_toast(
-                    &u,
-                    &mut s,
-                    i18n::tf("settings_toast_found_windows", &[&n.to_string()]),
-                );
-                sync_all(&u, &e, &s, false);
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
-        ui.on_cycle_target_window(move || {
-            sounds::play(sounds::Sound::Tap);
-            let mut s = st.borrow_mut();
-            if s.windows.is_empty() {
-                s.windows = enumerate_windows(0);
-            }
-            if !s.windows.is_empty() {
-                s.win_idx %= s.windows.len();
-                let w = s.windows[s.win_idx].clone();
-                s.win_idx = (s.win_idx + 1) % s.windows.len();
-                let mut c = e.config.lock().unwrap();
-                c.safety.target_hwnd = w.hwnd;
-                c.safety.target_title = w.title;
-                storage::save_config(&c);
-            }
-            if let Some(u) = uw.upgrade() {
-                sync_all(&u, &e, &s, false);
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
-        ui.on_open_window_picker(move || {
-            sounds::play(sounds::Sound::Tap);
-            let mut s = st.borrow_mut();
-            s.windows = enumerate_windows(0);
-            let cur_hwnd = e.config.lock().unwrap().safety.target_hwnd;
-            let items: Vec<WindowItem> = s
-                .windows
-                .iter()
-                .map(|w| WindowItem {
-                    title: w.title.clone().into(),
-                    active: w.hwnd == cur_hwnd && cur_hwnd != 0,
-                })
-                .collect();
-            if let Some(u) = uw.upgrade() {
-                u.set_lang_menu_open(false);
-                u.set_open_windows(ModelRc::new(VecModel::from(items)));
-                u.set_win_menu_open(!u.get_win_menu_open());
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
-        ui.on_select_target_window(move |idx| {
-            sounds::play(sounds::Sound::Tap);
-            let mut s = st.borrow_mut();
-            let msg = if idx < 0 {
-                let mut c = e.config.lock().unwrap();
-                c.safety.target_hwnd = 0;
-                c.safety.target_title.clear();
-                c.safety.background_window_mode = false;
-                storage::save_config(&c);
-                i18n::t("settings_toast_cleared_window").to_string()
-            } else if let Some(w) = s.windows.get(idx as usize).cloned() {
-                let mut c = e.config.lock().unwrap();
-                c.safety.target_hwnd = w.hwnd;
-                c.safety.target_title = w.title.clone();
-                storage::save_config(&c);
-                i18n::tf("settings_toast_target_set", &[&w.title])
-            } else {
-                return;
-            };
-            if let Some(u) = uw.upgrade() {
-                u.set_win_menu_open(false);
-                s.clear_window_cache(&u);
-                show_toast(&u, &mut s, msg);
-                sync_all(&u, &e, &s, false);
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
-        ui.on_clear_target_window(move || {
-            sounds::play(sounds::Sound::Tap);
-            {
-                let mut c = e.config.lock().unwrap();
-                c.safety.target_hwnd = 0;
-                c.safety.target_title.clear();
-                c.safety.background_window_mode = false;
-                storage::save_config(&c);
-            }
-            if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut st.borrow_mut(), i18n::t("settings_toast_cleared_window"));
-                sync_all(&u, &e, &st.borrow(), false);
-            }
-        });
-    }
-    {
-        let uw = ui.as_weak();
-        let e = eng.clone();
-        let st = state.clone();
-        ui.on_toggle_bg_mode(move || {
-            sounds::play(sounds::Sound::Tap);
-            let blocked = {
-                let mut c = e.config.lock().unwrap();
-                if !c.safety.background_window_mode && c.safety.target_hwnd == 0 {
-                    true
-                } else {
-                    c.safety.background_window_mode = !c.safety.background_window_mode;
-                    storage::save_config(&c);
-                    false
-                }
-            };
-            if let Some(u) = uw.upgrade() {
-                if blocked {
-                    show_toast(&u, &mut st.borrow_mut(), i18n::t("settings_toast_pick_window_first"));
-                }
                 sync_all(&u, &e, &st.borrow(), false);
             }
         });

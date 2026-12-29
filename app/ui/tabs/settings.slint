@@ -1,12 +1,11 @@
 import { ScrollView } from "std-widgets.slint";
-import { ChangelogItem, WindowItem, Mac, Fx } from "../common/theme.slint";
+import { ChangelogItem, Mac, Fx } from "../common/theme.slint";
 import { LanguageItem, Tr } from "../common/i18n.slint";
-import { SectionLabel, ChangelogRow, MacGroup, MacDivider, MacBtn, MacSwitch, MacSegmented, Press } from "../common/widgets.slint";
+import { SectionLabel, ChangelogRow, MacGroup, MacDivider, MacBtn, MacSwitch, MacSegmented, Press, PageTitle } from "../common/widgets.slint";
 import { SubTabPane, FloatingBarEditor } from "../common/nav.slint";
 
 export component SettingsTab inherits VerticalLayout {
     in property <string> app-version;
-    in property <bool> bg-mode;
     in property <string> changelog-heading;
     in property <[ChangelogItem]> changelog-items;
     in property <bool> corner-failsafe;
@@ -17,7 +16,6 @@ export component SettingsTab inherits VerticalLayout {
     in-out property <bool> lang-menu-open;
     in-out property <string> lang-search-text;
     property <bool> lang-dd-vis: root.lang-menu-open && root.settings-subtab == 0;
-    property <bool> win-dd-vis: root.win-menu-open && root.settings-subtab == 0;
     in property <string> hk-clicker;
     in property <string> hk-color;
     in property <string> hk-play;
@@ -33,12 +31,9 @@ export component SettingsTab inherits VerticalLayout {
     in property <bool> hud-show-open-btn;
     in property <bool> plugin-floating-bar-on: false;
     in property <bool> minimize-to-tray;
-    in property <[WindowItem]> open-windows;
     in property <int> rebinding-slot;
     in-out property <int> settings-subtab;
     in property <bool> sounds-on;
-    in property <bool> target-window-set;
-    in property <string> target-window-title;
     in property <bool> update-available;
     in property <string> update-btn-label;
     in property <bool> update-busy;
@@ -47,21 +42,15 @@ export component SettingsTab inherits VerticalLayout {
     in property <float> update-progress;
     in property <string> update-status-text;
     in property <bool> whats-new-after-update;
-    in-out property <bool> win-menu-open;
     in property <bool> windows-app-registered;
-    callback clear-target-window();
     callback open-github-repo();
     callback open-discord();
     callback open-language-picker();
     callback open-whats-new();
-    callback open-window-picker();
     callback rebind-hotkey(int);
-    callback refresh-windows();
     callback search-languages(string);
     callback select-first-language();
     callback select-language(string);
-    callback select-target-window(int);
-    callback toggle-bg-mode();
     callback toggle-corner();
     callback toggle-effects();
     callback toggle-hud();
@@ -86,7 +75,7 @@ export component SettingsTab inherits VerticalLayout {
 
     HorizontalLayout {
         alignment: space-between;
-        Text { text: Tr.nav-settings; font-size: Tr.fs-18; font-weight: Tr.weight-ui; color: Mac.label; }
+        PageTitle { text: Tr.nav-settings; }
     }
 
     // Sub-navigation: General | Updates (Hotkeys moved into Mouse, Macro, Trigger & Safety)
@@ -98,7 +87,6 @@ export component SettingsTab inherits VerticalLayout {
         select(i) => {
             if root.settings-subtab != i {
                 root.settings-subtab = i;
-                root.win-menu-open = false;
                 root.lang-menu-open = false;
                 root.tab-changed();
             }
@@ -263,33 +251,6 @@ export component SettingsTab inherits VerticalLayout {
                                 chip-active: root.rebinding-slot == 3;
                                 text: root.rebinding-slot == 3 ? Tr.press-key-dots : root.hk-stop;
                                 clicked => { root.rebind-hotkey(3); }
-                            }
-                        }
-                        MacDivider {}
-                        HorizontalLayout {
-                            height: 44px; padding-left: 14px; padding-right: 14px; spacing: 8px;
-                            Text { text: Tr.settings-target-window; font-size: Tr.fs-14; font-weight: 500; color: Mac.label; vertical-alignment: center; }
-                            twin := MacBtn { horizontal-stretch: 1; height: 28px; y: (parent.height - self.height) / 2; align-left: true; chevron: true; selected: root.win-menu-open; text: root.target-window-title; clicked => { root.open-window-picker(); } }
-                            if root.target-window-set : MacBtn { min-width: 52px; height: 28px; compact: true; ghost: true; y: (parent.height - self.height) / 2; text: Tr.clear; clicked => { root.clear-target-window(); } }
-                            MacBtn { min-width: 68px; height: 28px; compact: true; y: (parent.height - self.height) / 2; text: Tr.refresh; clicked => { root.refresh-windows(); } }
-                        }
-                        MacDivider {}
-                        Rectangle {
-                            height: 44px;
-                            HorizontalLayout {
-                                padding-left: 14px; padding-right: 14px; alignment: space-between;
-                                VerticalLayout {
-                                    alignment: center;
-                                    Text {
-                                        text: Tr.settings-run-background;
-                                        font-size: Tr.fs-14;
-                                        font-weight: 500;
-                                        color: Mac.label;
-                                        opacity: root.target-window-set ? 1.0 : 0.45;
-                                        animate opacity { duration: Fx.on ? 150ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                                    }
-                                }
-                                MacSwitch { label: Tr.settings-run-background; y: (parent.height - self.height) / 2; checked: root.bg-mode; enabled-switch: root.target-window-set; toggled => { root.toggle-bg-mode(); } }
                             }
                         }
                     }
@@ -800,125 +761,5 @@ export component SettingsTab inherits VerticalLayout {
             }
         }
 
-        // Conditionally mounted Target window dropdown overlay, anchored to the Target window button
-        if root.win-dd-vis : win-fs := FocusScope {
-            width: 100%;
-            height: 100%;
-            init => { self.focus(); }
-            key-pressed(ev) => {
-                if ev.text == Key.Escape {
-                    root.win-menu-open = false;
-                    return accept;
-                }
-                return reject;
-            }
-
-            TouchArea {
-                clicked => { root.win-menu-open = false; }
-            }
-
-            win-dd-rect := Rectangle {
-                x: twin.absolute-position.x - body.absolute-position.x;
-                y: twin.absolute-position.y - body.absolute-position.y + twin.height + 4px;
-                width: 320px;
-                max-height: min(228px, max(64px, body.height - (twin.absolute-position.y - body.absolute-position.y + twin.height + 12px)));
-                border-radius: 8px;
-                background: Mac.surface-overlay;
-                border-width: 1px;
-                border-color: #FFFFFF24;
-                drop-shadow-blur: 18px;
-                drop-shadow-color: #00000090;
-                clip: true;
-
-                ScrollView {
-                    max-height: parent.height;
-                    VerticalLayout {
-                        padding: 6px;
-                        spacing: 3px;
-                        alignment: start;
-
-                        Rectangle {
-                            height: 28px;
-                            border-radius: 6px;
-                            background: !root.target-window-set ? Mac.chip-active-bg : (wclear-ta.has-hover ? #FFFFFF10 : transparent);
-                            wclear-ta := Press { label: Tr.settings-any-window; checkable: true; checked: !root.target-window-set;
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    root.win-menu-open = false;
-                                    root.select-target-window(-1);
-                                }
-                            }
-                            HorizontalLayout {
-                                padding-left: 8px;
-                                padding-right: 8px;
-                                spacing: 8px;
-                                alignment: space-between;
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: Tr.settings-any-window;
-                                    font-size: Tr.fs-13;
-                                    font-weight: !root.target-window-set ? 600 : 500;
-                                    color: !root.target-window-set ? #FFFFFF : Mac.label-sec;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                                if !root.target-window-set : Path {
-                                    width: 12px;
-                                    height: 10px;
-                                    y: (parent.height - self.height) / 2;
-                                    viewbox-width: 12;
-                                    viewbox-height: 10;
-                                    stroke: #FFFFFF;
-                                    stroke-width: 1.5px;
-                                    MoveTo { x: 1.5; y: 5.2; }
-                                    LineTo { x: 4.5; y: 8.2; }
-                                    LineTo { x: 10.5; y: 1.8; }
-                                }
-                            }
-                        }
-
-                        for w[idx] in root.open-windows : Rectangle {
-                            height: 28px;
-                            border-radius: 6px;
-                            background: w.active ? Mac.chip-active-bg : (wta.has-hover ? #FFFFFF10 : transparent);
-                            wta := Press { label: w.title; checkable: true; checked: w.active;
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    root.win-menu-open = false;
-                                    root.select-target-window(idx);
-                                }
-                            }
-                            HorizontalLayout {
-                                padding-left: 8px;
-                                padding-right: 8px;
-                                spacing: 8px;
-                                alignment: space-between;
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: w.title;
-                                    font-size: Tr.fs-13;
-                                    font-weight: w.active ? 600 : 500;
-                                    color: w.active ? #FFFFFF : Mac.label;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                                if w.active : Path {
-                                    width: 12px;
-                                    height: 10px;
-                                    y: (parent.height - self.height) / 2;
-                                    viewbox-width: 12;
-                                    viewbox-height: 10;
-                                    stroke: #FFFFFF;
-                                    stroke-width: 1.5px;
-                                    MoveTo { x: 1.5; y: 5.2; }
-                                    LineTo { x: 4.5; y: 8.2; }
-                                    LineTo { x: 10.5; y: 1.8; }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
-    }
 }

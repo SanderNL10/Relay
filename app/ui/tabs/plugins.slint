@@ -1,717 +1,355 @@
 import { ScrollView } from "std-widgets.slint";
 import { PluginItem, Mac, Fx } from "../common/theme.slint";
 import { Tr } from "../common/i18n.slint";
-import { MacGroup, MacBtn, MacInput, MacSwitch, MacSegmented, SectionLabel, Press } from "../common/widgets.slint";
+import { MacGroup, MacBtn, MacInput, MacSegmented, SectionLabel, Press, PageTitle } from "../common/widgets.slint";
 import { NavIcon } from "../common/icons.slint";
 
-// Procedural vector previews: animated continuously in detail hero mode, on hover only in grid cards (0% idle CPU).
-component PluginShowcase inherits Rectangle {
+// The plugin's painting with a small demo of what it does on top. Moves only while `motion` is on.
+component PluginArt inherits Rectangle {
     in property <int> kind;
-    in property <bool> active;
-    in property <bool> hero: false;
-    in property <bool> animate-live: false;
+    in property <float> k: 1.0; // size of the demo parts
+    in property <bool> motion: false;
     in property <float> anim-t: 0.0;
 
-    property <bool> motion: root.hero || root.animate-live;
     property <float> t: root.motion ? root.anim-t : 0.0;
-    property <float> phase: Math.mod(root.t, 1.0);
-    property <float> slow: Math.mod(root.t * 0.35, 1.0);
-    property <float> wave: (Math.sin(root.t * 1rad * 3.14159 * 2.0) + 1.0) * 0.5;
-    property <float> wave2: (Math.sin((root.t * 3.14159 * 2.0 + 1.7) * 1rad) + 1.0) * 0.5;
+    property <float> slow: Math.mod(root.t * 0.3, 1.0);
 
-    height: root.hero ? 196px : 112px;
-    border-radius: root.hero ? 10px : 8px;
-    background: Mac.well;
-    border-width: 1px;
-    border-color: root.active ? Mac.accent.with-alpha(0.36) : Mac.group-border;
-    clip: true;
+    // All positions are fractions of the painting, so it keeps its shape and the parent crops it.
+    pic := Rectangle {
+        width: Math.max(root.width, root.height * 2.5);
+        height: self.width / 2.5;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
 
-    // 0: Auto-Trigger — target window + scan line + lock match indicator + click ripple
-    if root.kind == 0 : Rectangle {
-        width: 100%; height: 100%; background: transparent;
-        property <length> card-w: Math.min(220px, parent.width * 0.72);
-        property <length> card-h: root.hero ? 96px : 64px;
-        property <bool> matched: root.motion && root.slow > 0.48 && root.slow < 0.88;
-
-        Rectangle {
-            x: (parent.width - card-w) / 2;
-            y: (parent.height - card-h) / 2;
-            width: card-w;
-            height: card-h;
-            border-radius: 8px;
-            background: Mac.group;
-            border-width: 1px;
-            border-color: matched ? Mac.accent.with-alpha(0.6) : Mac.group-border;
-            animate border-color { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-
-            // Target button
-            Rectangle {
-                x: parent.width * 0.1;
-                y: (parent.height - 28px) / 2;
-                width: parent.width * 0.46;
-                height: 28px;
-                border-radius: 6px;
-                background: matched ? Mac.accent : Mac.chip-bg;
-                border-width: 1px;
-                border-color: matched ? Mac.accent : Mac.chip-border;
-
-                Text {
-                    width: 100%; height: 100%;
-                    text: Tr.plugins-mock-ready;
-                    font-size: 11px;
-                    font-weight: 500;
-                    color: matched ? Mac.on-accent : Mac.label;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
-
-            // OCR tag + match check
-            Rectangle {
-                x: parent.width * 0.62;
-                y: (parent.height - 24px) / 2;
-                width: parent.width * 0.28;
-                height: 24px;
-                border-radius: 4px;
-                background: matched ? #FFFFFF1F : Mac.chip-bg;
-                border-width: 1px;
-                border-color: matched ? #FFFFFF55 : Mac.chip-border;
-
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 4px;
-                    if matched : Path {
-                        width: 9px; height: 8px;
-                        y: (parent.height - self.height) / 2;
-                        viewbox-width: 10; viewbox-height: 8;
-                        stroke: Mac.label; stroke-width: 1.6px;
-                        MoveTo { x: 1; y: 4.5; } LineTo { x: 3.8; y: 7; } LineTo { x: 9; y: 1; }
-                    }
-                    Text {
-                        text: "OCR";
-                        font-family: "Cascadia Mono";
-                        font-size: 10px;
-                        font-weight: 600;
-                        color: matched ? Mac.label : Mac.label-sec;
-                        vertical-alignment: center;
-                    }
-                }
-            }
+        Image {
+            width: 100%;
+            height: 100%;
+            image-fit: fill;
+            source: root.kind == 0 ? @image-url("../../assets/plugins/trigger.jpg")
+                : root.kind == 1 ? @image-url("../../assets/plugins/mini_bar.jpg")
+                : root.kind == 2 ? @image-url("../../assets/plugins/multi_spot.jpg")
+                : root.kind == 3 ? @image-url("../../assets/plugins/natural.jpg")
+                : root.kind == 4 ? @image-url("../../assets/plugins/themes.jpg")
+                : @image-url("../../assets/plugins/timer.jpg");
         }
 
-        // Scan line
-        if root.motion : Rectangle {
-            x: (parent.width - card-w) / 2 + 4px;
-            y: (parent.height - card-h) / 2 + 6px + (card-h - 14px) * root.wave;
-            width: card-w - 8px;
-            height: 1px;
-            border-radius: 1px;
-            background: Mac.accent.with-alpha(0.45);
-        }
+        // Auto-Trigger: the frame searches, locks onto the lit window and clicks it.
+        if root.kind == 0 : trig := Rectangle {
+            property <float> go: root.motion ? Math.min(1.0, root.slow / 0.4) : 1.0;
+            property <float> ease: 1.0 - (1.0 - self.go) * (1.0 - self.go) * (1.0 - self.go);
+            property <bool> locked: self.go >= 1.0;
+            property <float> hit: root.motion && root.slow > 0.45 && root.slow < 0.75 ? (root.slow - 0.45) / 0.3 : 0.0;
+            property <length> cx: parent.width * (0.24 + 0.284 * self.ease);
+            property <length> cy: parent.height * (0.36 + 0.205 * self.ease);
+            property <length> fw: parent.width * 0.118;
+            property <length> fh: parent.height * 0.27;
 
-        // Expanding click ripple on lock
-        if root.motion && root.slow > 0.54 : Rectangle {
-            property <float> rp: (root.slow - 0.54) / 0.46;
-            property <length> r: 8px + (root.hero ? 36px : 24px) * rp;
-            x: (parent.width - card-w) / 2 + card-w * 0.33 - r / 2;
-            y: parent.height * 0.5 - r / 2;
-            width: r; height: r;
-            border-radius: r / 2;
-            background: transparent;
-            border-width: 1.5px;
-            border-color: Mac.accent.with-alpha(1.0 - rp);
-        }
-
-        // Corner reticle
-        Path {
-            x: (parent.width - (card-w + 16px)) / 2;
-            y: (parent.height - (card-h + 16px)) / 2;
-            width: card-w + 16px;
-            height: card-h + 16px;
-            viewbox-width: 156;
-            viewbox-height: 78;
-            stroke: matched || root.active ? Mac.accent : Mac.label-ter;
-            stroke-width: 1.5px;
-            commands: "M 0 14 V 0 H 14 M 142 0 H 156 V 14 M 156 64 V 78 H 142 M 14 78 H 0 V 64";
-        }
-
-        // Subtle pointer arrow hovering target button
-        if root.hero : Path {
-            x: (parent.width - card-w) / 2 + card-w * 0.34;
-            y: parent.height * 0.5 + (matched ? 3px : 8px);
-            width: 12px;
-            height: 14px;
-            viewbox-width: 12;
-            viewbox-height: 14;
-            fill: #FFFFFF;
-            stroke: #09090B;
-            stroke-width: 1px;
-            commands: "M 1 1 L 1 12 L 4 9.2 L 7.5 13 L 9.2 11.8 L 5.8 8 L 10.5 7.5 Z";
-        }
-    }
-
-    // 1: Mini Bar — faint background app window + shadow-elevated floating strip above it
-    if root.kind == 1 : Rectangle {
-        width: 100%; height: 100%; background: transparent;
-        property <length> app-w: Math.min(264px, parent.width * 0.88);
-        property <length> app-h: root.hero ? 132px : 80px;
-        property <length> hud-w: Math.min(236px, parent.width * 0.82);
-
-        // Background app window silhouette so "above any app" reads immediately
-        Rectangle {
-            x: (parent.width - app-w) / 2;
-            y: (parent.height - app-h) / 2 + 4px;
-            width: app-w;
-            height: app-h;
-            border-radius: 8px;
-            background: #1A1A1E;
-            border-width: 1px;
-            border-color: #FFFFFF12;
-
-            Rectangle {
-                x: 0; y: 0; width: 100%; height: 20px;
-                background: #FFFFFF08;
-                HorizontalLayout {
-                    padding-left: 8px; spacing: 4px; alignment: start;
-                    Rectangle { width: 5px; height: 5px; y: (parent.height - 5px) / 2; border-radius: 3px; background: #FFFFFF22; }
-                    Rectangle { width: 5px; height: 5px; y: (parent.height - 5px) / 2; border-radius: 3px; background: #FFFFFF22; }
-                    Rectangle { width: 5px; height: 5px; y: (parent.height - 5px) / 2; border-radius: 3px; background: #FFFFFF22; }
-                }
-            }
-            Rectangle { x: 12px; y: 32px; width: parent.width * 0.44; height: 6px; border-radius: 3px; background: #FFFFFF12; }
-            Rectangle { x: 12px; y: 44px; width: parent.width * 0.68; height: 6px; border-radius: 3px; background: #FFFFFF0C; }
-            if root.hero : Rectangle { x: 12px; y: 56px; width: parent.width * 0.56; height: 6px; border-radius: 3px; background: #FFFFFF0A; }
-            if root.hero : Rectangle { x: 12px; y: 92px; width: parent.width * 0.76; height: 20px; border-radius: 4px; background: #FFFFFF08; }
-        }
-
-        // Elevated mini bar
-        Rectangle {
-            x: (parent.width - hud-w) / 2;
-            y: (parent.height - 36px) / 2 + (root.motion ? (root.wave - 0.5) * (root.hero ? 14px : 6px) : 0px);
-            width: hud-w;
-            height: 36px;
-            border-radius: 8px;
-            background: #232328F4;
-            border-width: 1px;
-            border-color: root.active ? #FFFFFF44 : #FFFFFF28;
-            drop-shadow-blur: 14px;
-            drop-shadow-offset-y: 4px;
-            drop-shadow-color: #000000A0;
-
-            HorizontalLayout {
-                padding-left: 12px; padding-right: 8px; spacing: 8px; alignment: space-between;
-                HorizontalLayout {
-                    spacing: 8px;
-                    Rectangle {
-                        width: 6px; height: 6px;
-                        y: (parent.height - 6px) / 2;
-                        border-radius: 3px;
-                        background: root.active || root.motion ? Mac.accent : Mac.label-ter;
-                        opacity: root.motion ? (0.55 + root.wave * 0.45) : 1.0;
-                    }
-                    Text {
-                        text: root.motion ? (root.slow < 0.33 ? "142" : root.slow < 0.66 ? "143" : "144") : Tr.plugins-mock-clicks;
-                        font-family: "Cascadia Mono";
-                        font-size: 11px;
-                        font-weight: 500;
-                        color: Mac.label;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 4px;
-                    Rectangle {
-                        width: 30px; height: 20px; y: (parent.height - 20px) / 2;
-                        border-radius: 5px; background: Mac.accent;
-                        Text { width: 100%; height: 100%; text: "F6"; font-family: "Cascadia Mono"; font-size: 10px; font-weight: 600; color: Mac.on-accent; horizontal-alignment: center; vertical-alignment: center; }
-                    }
-                    Rectangle {
-                        width: 36px; height: 20px; y: (parent.height - 20px) / 2;
-                        border-radius: 5px; background: Mac.chip-bg; border-width: 1px; border-color: Mac.chip-border;
-                        Text { width: 100%; height: 100%; text: Tr.plugins-mock-rec; font-size: 10px; font-weight: 500; color: Mac.label-sec; horizontal-alignment: center; vertical-alignment: center; }
-                    }
-                }
-            }
-        }
-    }
-
-    // 2: Multi-Spot — locked 2:1 stage so Path lines and circle centers stay aligned at every height
-    if root.kind == 2 : Rectangle {
-        width: 100%; height: 100%; background: transparent;
-        property <length> stage-w: Math.min(parent.width - 16px, (parent.height - 8px) * 2.0);
-        property <length> stage-h: stage-w * 0.5;
-        property <float> seg: root.slow * 3.0;
-
-        Rectangle {
-            x: (parent.width - stage-w) / 2;
-            y: (parent.height - stage-h) / 2;
-            width: stage-w;
-            height: stage-h;
-            background: transparent;
-
-            property <length> p1x: stage-w * 0.20;
-            property <length> p1y: stage-h * 0.36;
-            property <length> p2x: stage-w * 0.50;
-            property <length> p2y: stage-h * 0.72;
-            property <length> p3x: stage-w * 0.80;
-            property <length> p3y: stage-h * 0.30;
-            property <length> cx: seg < 1.0 ? p1x + (p2x - p1x) * seg : seg < 2.0 ? p2x + (p3x - p2x) * (seg - 1.0) : p3x + (p1x - p3x) * (seg - 2.0);
-            property <length> cy: seg < 1.0 ? p1y + (p2y - p1y) * seg : seg < 2.0 ? p2y + (p3y - p2y) * (seg - 1.0) : p3y + (p1y - p3y) * (seg - 2.0);
-
-            // Exact 2:1 viewbox matches locked stage aspect ratio so lines hit node centers cleanly
             Path {
-                x: 0; y: 0; width: parent.width; height: parent.height;
-                viewbox-width: 200; viewbox-height: 100;
-                stroke: #FFFFFF30; stroke-width: 1.5px;
-                MoveTo { x: 40; y: 36; } LineTo { x: 100; y: 72; } LineTo { x: 160; y: 30; }
+                x: trig.cx - self.width / 2;
+                y: trig.cy - self.height / 2;
+                width: trig.fw;
+                height: trig.fh;
+                viewbox-width: 100;
+                viewbox-height: 100;
+                stroke: trig.locked ? #FFFFFF : #FFFFFFB0;
+                stroke-width: 2px * root.k;
+                commands: "M 2 26 V 2 H 26 M 74 2 H 98 V 26 M 98 74 V 98 H 74 M 26 98 H 2 V 74";
             }
-
-            // Active ripple around current node
-            if root.motion : Rectangle {
-                property <float> rp: Math.mod(seg, 1.0);
-                property <length> nx: seg < 1.0 ? p1x : seg < 2.0 ? p2x : p3x;
-                property <length> ny: seg < 1.0 ? p1y : seg < 2.0 ? p2y : p3y;
-                property <length> r: 24px + (root.hero ? 28px : 18px) * rp;
-                x: nx - r / 2; y: ny - r / 2; width: r; height: r;
-                border-radius: r / 2;
-                background: transparent;
-                border-width: 1.5px;
-                border-color: Mac.accent.with-alpha((1.0 - rp) * 0.7);
-            }
-
-            Rectangle {
-                x: p1x - 14px; y: p1y - 14px; width: 28px; height: 28px; border-radius: 14px;
-                background: Mac.group; border-width: 1.5px; border-color: (root.motion && seg < 0.9) || !root.motion ? Mac.accent : Mac.chip-border;
-                Text { width: 100%; height: 100%; text: "1"; font-family: "Cascadia Mono"; font-size: 12px; font-weight: 600; color: Mac.label; horizontal-alignment: center; vertical-alignment: center; }
-            }
-            Rectangle {
-                x: p2x - 14px; y: p2y - 14px; width: 28px; height: 28px; border-radius: 14px;
-                background: Mac.group; border-width: 1.5px; border-color: (root.motion && seg >= 0.9 && seg < 1.9) ? Mac.accent : Mac.chip-border;
-                Text { width: 100%; height: 100%; text: "2"; font-family: "Cascadia Mono"; font-size: 12px; font-weight: 600; color: Mac.label; horizontal-alignment: center; vertical-alignment: center; }
-            }
-            Rectangle {
-                x: p3x - 14px; y: p3y - 14px; width: 28px; height: 28px; border-radius: 14px;
-                background: Mac.group; border-width: 1.5px; border-color: (root.motion && seg >= 1.9) ? Mac.accent : Mac.chip-border;
-                Text { width: 100%; height: 100%; text: "3"; font-family: "Cascadia Mono"; font-size: 12px; font-weight: 600; color: Mac.label; horizontal-alignment: center; vertical-alignment: center; }
-            }
-
-            // Delay chip
-            if root.hero : Rectangle {
-                x: p2x + 18px; y: p2y - 10px;
-                width: 44px; height: 20px; border-radius: 5px;
-                background: #232328F0; border-width: 1px; border-color: #FFFFFF22;
-                Text { width: 100%; height: 100%; text: "120ms"; font-family: "Cascadia Mono"; font-size: 10px; color: Mac.label-sec; horizontal-alignment: center; vertical-alignment: center; }
-            }
-
-            if root.motion : Rectangle {
-                x: cx - 5px; y: cy - 5px; width: 10px; height: 10px; border-radius: 5px;
-                background: Mac.accent;
-                border-width: 1.5px;
-                border-color: Mac.on-accent;
-            }
-        }
-    }
-
-    // 3: Natural Timing — Fixed vs Natural split comparison (target scatter + timing ticks)
-    if root.kind == 3 : HorizontalLayout {
-        width: 100%; height: 100%;
-        padding: 12px;
-        spacing: 8px;
-
-        // Left: Fixed grid dot + even ticks
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 4px;
-            alignment: center;
-
-            Rectangle {
-                vertical-stretch: 1;
-                background: transparent;
-
-                Rectangle { x: parent.width / 2 - 1px; y: parent.height / 2 - 14px; width: 1px; height: 28px; background: #FFFFFF20; }
-                Rectangle { x: parent.width / 2 - 14px; y: parent.height / 2; width: 28px; height: 1px; background: #FFFFFF20; }
-                Rectangle {
-                    x: parent.width / 2 - 4px; y: parent.height / 2 - 4px;
-                    width: 8px; height: 8px; border-radius: 4px;
-                    background: #FFFFFFB8;
-                }
-            }
-
-            // Even timing ticks
-            HorizontalLayout {
-                height: 10px;
-                spacing: 0px;
-                alignment: space-between;
-                padding-left: 16px; padding-right: 16px;
-                for i in 5 : Rectangle { width: 2px; height: 10px; border-radius: 1px; background: Mac.label-ter; }
-            }
-
-            Text {
-                text: Tr.plugins-mock-fixed;
-                font-size: 10px;
-                font-weight: 500;
-                color: Mac.label-ter;
-                horizontal-alignment: center;
-                overflow: elide;
+            if trig.hit > 0.0 : Rectangle {
+                width: (10px + 34px * trig.hit) * root.k;
+                height: self.width;
+                x: trig.cx - self.width / 2;
+                y: trig.cy - self.height / 2;
+                border-radius: self.width / 2;
+                border-width: 2px;
+                border-color: #1A1210.with-alpha(1.0 - trig.hit);
             }
         }
 
-        Rectangle { width: 1px; background: Mac.divider; }
-
-        // Right: Natural drift dots + varied ticks
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 4px;
-            alignment: center;
-
-            Rectangle {
-                vertical-stretch: 1;
-                background: transparent;
-
-                Rectangle { x: parent.width / 2 - 1px; y: parent.height / 2 - 14px; width: 1px; height: 28px; background: #FFFFFF20; }
-                Rectangle { x: parent.width / 2 - 14px; y: parent.height / 2; width: 28px; height: 1px; background: #FFFFFF20; }
-
-                Rectangle { x: parent.width / 2 - 10px; y: parent.height / 2 - 7px; width: 5px; height: 5px; border-radius: 3px; background: #FFFFFF55; }
-                Rectangle { x: parent.width / 2 + 6px; y: parent.height / 2 - 9px; width: 5px; height: 5px; border-radius: 3px; background: #FFFFFF66; }
-                Rectangle { x: parent.width / 2 - 4px; y: parent.height / 2 + 7px; width: 5px; height: 5px; border-radius: 3px; background: #FFFFFF55; }
-                Rectangle { x: parent.width / 2 + 8px; y: parent.height / 2 + 4px; width: 5px; height: 5px; border-radius: 3px; background: #FFFFFF44; }
-                Rectangle {
-                    x: parent.width / 2 - 4px + (root.motion ? Math.sin(root.t * 4.2 * 1rad) * 8px : 2px);
-                    y: parent.height / 2 - 4px + (root.motion ? Math.cos(root.t * 3.1 * 1rad) * 6px : -2px);
-                    width: 8px; height: 8px; border-radius: 4px;
-                    background: Mac.accent;
-                }
-            }
-
-            // Varied timing ticks
-            Rectangle {
-                height: 10px;
-                Rectangle { x: parent.width * 0.14; width: 2px; height: 10px; border-radius: 1px; background: Mac.accent; }
-                Rectangle { x: parent.width * 0.28; width: 2px; height: 7px; y: 3px; border-radius: 1px; background: Mac.label-sec; }
-                Rectangle { x: parent.width * 0.54; width: 2px; height: 10px; border-radius: 1px; background: Mac.accent; }
-                Rectangle { x: parent.width * 0.67; width: 2px; height: 6px; y: 4px; border-radius: 1px; background: Mac.label-sec; }
-                Rectangle { x: parent.width * 0.85; width: 2px; height: 10px; border-radius: 1px; background: Mac.accent; }
-            }
-
-            Text {
-                text: Tr.plugins-mock-natural;
-                font-size: 10px;
-                font-weight: 500;
-                color: Mac.label;
-                horizontal-alignment: center;
-                overflow: elide;
-            }
-        }
-    }
-
-    // 4: Themes — 3 layered scenic silhouettes behind a frosted mini Relay shell
-    if root.kind == 4 : Rectangle {
-        width: 100%; height: 100%; background: transparent;
-        HorizontalLayout {
-            padding: 12px; spacing: 8px;
-
-            // Sunset scene
-            Rectangle {
-                horizontal-stretch: 1; border-radius: 6px; clip: true;
-                background: @linear-gradient(175deg, #1B1830 0%, #583150 56%, #B86545 100%);
-                border-width: 1px; border-color: #FFFFFF1C;
-                Rectangle {
-                    x: parent.width / 2 - 9px; y: parent.height * 0.42 + (root.motion ? (root.wave - 0.5) * 4px : 0px);
-                    width: 18px; height: 18px; border-radius: 9px; background: #FFCE9B66;
-                }
-                Rectangle { x: 0; y: parent.height * 0.64; width: 100%; height: 36%; background: #140E1ACC; }
-            }
-
-            // Rain scene
-            Rectangle {
-                horizontal-stretch: 1; border-radius: 6px; clip: true;
-                background: @linear-gradient(170deg, #0D1522 0%, #1F3248 60%, #324F6E 100%);
-                border-width: 1px; border-color: #FFFFFF1C;
-                for i in 4 : Rectangle {
-                    x: parent.width * (0.2 + i * 0.2);
-                    y: Math.mod((i * 17 + (root.motion ? root.t * 48.0 : 0.0)), 64.0) * 1px;
-                    width: 1px; height: 12px; background: #FFFFFF44;
-                }
-            }
-
-            // Aurora scene
-            Rectangle {
-                horizontal-stretch: 1; border-radius: 6px; clip: true;
-                background: @linear-gradient(155deg, #09131C 0%, #123E47 52%, #2B3668 100%);
-                border-width: 1px; border-color: #FFFFFF1C;
-                Rectangle {
-                    x: -6px; y: parent.height * (0.24 + (root.motion ? root.wave2 * 0.08 : 0.04));
-                    width: parent.width + 12px; height: 16px; border-radius: 8px;
-                    background: @linear-gradient(90deg, #2DD4BF00 0%, #5EEAD466 50%, #A78BFA00 100%);
-                }
-                Rectangle { x: 0; y: parent.height * 0.68; width: 100%; height: 32%; background: #070D14CC; }
-            }
-        }
-
-        // Frosted mini Relay chrome overlay
-        Rectangle {
-            x: parent.width * 0.14;
-            y: parent.height - (root.hero ? 64px : 34px);
-            width: parent.width * 0.72;
-            height: root.hero ? 48px : 22px;
-            border-radius: 8px;
-            background: #101014D8;
+        // Mini Bar: the bar itself, floating over the street.
+        if root.kind == 1 : Rectangle {
+            width: 176px * root.k;
+            height: 34px * root.k;
+            x: (parent.width - self.width) / 2;
+            y: parent.height * 0.52 + (root.motion ? Math.sin(root.t * 1.6rad) * 3px * root.k : 0px);
+            border-radius: 9px * root.k;
+            background: #17171AF2;
             border-width: 1px;
-            border-color: #FFFFFF2A;
+            border-color: #FFFFFF30;
 
-            if !root.hero : HorizontalLayout {
-                padding-left: 8px; padding-right: 8px; alignment: space-between;
-                Rectangle { width: 32px; height: 4px; y: (parent.height - 4px) / 2; border-radius: 2px; background: #FFFFFFAA; }
-                Rectangle { width: 18px; height: 8px; y: (parent.height - 8px) / 2; border-radius: 4px; background: Mac.accent; }
+            Text {
+                x: 12px * root.k;
+                height: 100%;
+                text: root.motion ? 142 + Math.floor(Math.mod(root.t * 5.0, 800.0)) : "142";
+                font-size: 14px * root.k;
+                font-weight: 600;
+                color: #FFFFFF;
+                vertical-alignment: center;
             }
+            Rectangle {
+                x: parent.width - 86px * root.k;
+                y: 6px * root.k;
+                width: 34px * root.k;
+                height: 22px * root.k;
+                border-radius: 5px * root.k;
+                background: #FFFFFF;
+                Text { width: 100%; height: 100%; text: "F6"; font-size: 11px * root.k; font-weight: 600; color: #17171A; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            Rectangle {
+                x: parent.width - 46px * root.k;
+                y: 6px * root.k;
+                width: 40px * root.k;
+                height: 22px * root.k;
+                border-radius: 5px * root.k;
+                background: #FFFFFF1F;
+                Text { width: 100%; height: 100%; text: Tr.plugins-mock-rec; font-size: 11px * root.k; color: #FFFFFF; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+            }
+        }
 
-            if root.hero : HorizontalLayout {
-                padding-left: 12px; padding-right: 12px; spacing: 12px; alignment: space-between;
-                HorizontalLayout {
-                    spacing: 8px;
-                    Rectangle { width: 16px; height: 16px; y: (parent.height - 16px) / 2; border-radius: 4px; background: #FFFFFF1C; }
-                    VerticalLayout {
-                        alignment: center; spacing: 4px;
-                        Rectangle { width: 72px; height: 6px; border-radius: 3px; background: #FFFFFFCC; }
-                        Rectangle { width: 48px; height: 4px; border-radius: 2px; background: #FFFFFF55; }
-                    }
-                }
-                Rectangle {
-                    width: 32px; height: 16px; y: (parent.height - 16px) / 2; border-radius: 8px; background: Mac.accent;
-                    Rectangle { x: 18px; y: 3px; width: 10px; height: 10px; border-radius: 5px; background: Mac.on-accent; }
+        // Multi-Spot: numbered spots, clicked in order.
+        if root.kind == 2 : spots := Rectangle {
+            property <int> now: root.motion ? Math.floor(root.slow * 3.0) : 0;
+            property <float> hit: root.motion ? Math.mod(root.slow * 3.0, 1.0) : 0.0;
+            property <[float]> xs: [0.276, 0.608, 0.851];
+            property <[float]> ys: [0.41, 0.42, 0.55];
+
+            Path {
+                width: 100%;
+                height: 100%;
+                viewbox-width: 250;
+                viewbox-height: 100;
+                stroke: #FFFFFF8C;
+                stroke-width: 1.5px * root.k;
+                commands: "M 69 41 L 152 42 L 212.75 55";
+            }
+            if root.motion : Rectangle {
+                width: (24px + 26px * spots.hit) * root.k;
+                height: self.width;
+                x: parent.width * spots.xs[spots.now] - self.width / 2;
+                y: parent.height * spots.ys[spots.now] - self.height / 2;
+                border-radius: self.width / 2;
+                border-width: 2px;
+                border-color: #FFFFFF.with-alpha(1.0 - spots.hit);
+            }
+            for px[i] in spots.xs : Rectangle {
+                width: 24px * root.k;
+                height: self.width;
+                x: parent.width * px - self.width / 2;
+                y: parent.height * spots.ys[i] - self.height / 2;
+                border-radius: self.width / 2;
+                background: i == spots.now ? #FFFFFF : #17171A;
+                border-width: 1px;
+                border-color: #FFFFFF66;
+                Text { width: 100%; height: 100%; text: i + 1; font-size: 12px * root.k; font-weight: 600; color: i == spots.now ? #17171A : #FFFFFF; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+
+        // Natural Timing: clicks land around the boat, at uneven moments.
+        if root.kind == 3 : nat := Rectangle {
+            property <int> now: root.motion ? Math.mod(Math.floor(root.t * 2.2), 6) : 2;
+            for p[i] in [{ x: 0.225, y: 0.76 }, { x: 0.275, y: 0.80 }, { x: 0.245, y: 0.86 }, { x: 0.31, y: 0.77 }, { x: 0.215, y: 0.83 }, { x: 0.295, y: 0.87 }] : Rectangle {
+                width: (i == nat.now ? 13px : 7px) * root.k;
+                height: self.width;
+                x: parent.width * p.x - self.width / 2;
+                y: parent.height * p.y - self.height / 2;
+                border-radius: self.width / 2;
+                background: i == nat.now ? #FFFFFF : #FFFFFFA6;
+            }
+            Rectangle {
+                x: parent.width * 0.12;
+                y: parent.height * 0.34;
+                width: 104px * root.k;
+                height: 30px * root.k;
+                border-radius: 9px * root.k;
+                background: #17171AE6;
+                border-width: 1px;
+                border-color: #FFFFFF30;
+                for gap[i] in [12, 24, 45, 56, 77, 91] : Rectangle {
+                    x: gap * 1px * root.k;
+                    y: 8px * root.k;
+                    width: 2px * root.k;
+                    height: 14px * root.k;
+                    border-radius: 1px;
+                    background: i == nat.now ? #FFFFFF : #FFFFFF73;
                 }
             }
         }
-    }
 
-    // 5: Timer — clock readout + progress bar + repeat badge + schedule row flipping ON
-    if root.kind == 5 : Rectangle {
-        width: 100%; height: 100%; background: transparent;
-        property <bool> triggered: root.motion && root.slow > 0.55;
-
-        VerticalLayout {
-            padding-left: 16px; padding-right: 16px; alignment: center; spacing: 8px;
-
-            HorizontalLayout {
-                alignment: center;
-                spacing: 8px;
-                Text {
-                    text: triggered ? "14:30" : "14:29";
-                    font-family: "Cascadia Mono";
-                    font-size: root.hero ? 32px : 24px;
-                    font-weight: 600;
-                    color: triggered ? Mac.accent : Mac.label;
-                    vertical-alignment: center;
-                }
-                Rectangle {
-                    width: 22px; height: 22px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 6px;
-                    background: Mac.chip-bg;
-                    border-width: 1px;
-                    border-color: Mac.chip-border;
-                    Text {
-                        width: 100%; height: 100%;
-                        text: "↻";
-                        font-size: 12px;
-                        color: Mac.label-sec;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                }
-            }
-
-            // Countdown bar
+        // Themes: a frame steps through the scenes.
+        if root.kind == 4 : scn := Rectangle {
+            property <int> now: root.motion ? Math.floor(root.slow * 4.0) : 1;
             Rectangle {
-                height: 3px;
-                border-radius: 2px;
-                background: #FFFFFF14;
-                clip: true;
-                Rectangle {
-                    x: 0; y: 0; height: 100%;
-                    width: parent.width * (root.motion ? Math.min(1.0, root.slow / 0.55) : 0.65);
-                    border-radius: 2px;
-                    background: Mac.accent;
-                }
+                x: scn.now * parent.width / 4 + (scn.now == 0 ? parent.width * 0.04 : 2px);
+                y: parent.height * 0.06;
+                width: parent.width / 4 - (scn.now == 0 || scn.now == 3 ? parent.width * 0.04 : 0px) - 4px;
+                height: parent.height * 0.88;
+                border-radius: 8px;
+                border-width: 2px;
+                border-color: #FFFFFF;
             }
+        }
 
+        // Timer: counts down to the set time.
+        if root.kind == 5 : tmr := Rectangle {
+            property <float> left: root.motion ? Math.min(1.0, root.slow / 0.7) : 0.6;
+            width: 112px * root.k;
+            height: 48px * root.k;
+            x: (parent.width - self.width) / 2;
+            y: parent.height * 0.30;
+            border-radius: 11px * root.k;
+            background: #17171AE6;
+            border-width: 1px;
+            border-color: #FFFFFF30;
+            Text {
+                y: 4px * root.k;
+                width: 100%;
+                height: 32px * root.k;
+                text: tmr.left >= 1.0 ? "14:30" : "14:29";
+                font-size: 23px * root.k;
+                font-weight: 600;
+                color: #FFFFFF;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
             Rectangle {
-                height: 30px; border-radius: 8px; background: Mac.group;
-                border-width: 1px; border-color: triggered ? Mac.accent.with-alpha(0.55) : Mac.group-border;
-                HorizontalLayout {
-                    padding-left: 12px; padding-right: 10px; alignment: space-between;
-                    Text { text: Tr.plugins-mock-start-mouse; font-size: 11px; color: Mac.label-sec; vertical-alignment: center; overflow: elide; }
-                    Rectangle {
-                        width: 26px; height: 14px; y: (parent.height - 14px) / 2; border-radius: 7px;
-                        background: (root.active || triggered) ? Mac.accent : Mac.chip-border;
-                        Rectangle {
-                            x: (root.active || triggered) ? 14px : 2px;
-                            y: 2px; width: 10px; height: 10px; border-radius: 5px;
-                            background: (root.active || triggered) ? Mac.on-accent : Mac.label-sec;
-                        }
-                    }
-                }
+                x: 14px * root.k;
+                y: parent.height - 10px * root.k;
+                width: parent.width - 28px * root.k;
+                height: 3px * root.k;
+                border-radius: 1.5px * root.k;
+                background: #FFFFFF33;
+                Rectangle { x: 0; width: parent.width * tmr.left; height: 100%; border-radius: 1.5px * root.k; background: #FFFFFF; }
             }
         }
     }
 }
 
-component PluginCard inherits MacGroup {
+component PluginCard inherits Rectangle {
     in property <PluginItem> item;
     callback install-clicked();
     callback enable-clicked();
-    callback remove-clicked();
     callback opened();
 
     property <float> hover-t: 0.0;
-
-    hover-timer := Timer {
-        interval: 16ms;
+    Timer {
+        interval: 33ms;
         running: card-ta.has-hover && Fx.on;
-        triggered => {
-            root.hover-t = Math.mod(root.hover-t + 0.016, 1000.0);
-        }
+        triggered => { root.hover-t = Math.mod(root.hover-t + 0.033, 1000.0); }
     }
 
     clip: true;
     border-radius: 12px;
-    border-width: root.item.enabled ? 1.5px : 1px;
-    border-color: card-ta.has-hover ? #FFFFFF55 : (root.item.enabled ? #FFFFFF38 : Mac.group-border);
-    animate border-color { duration: Fx.on ? 140ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    background: #17171A;
+
+    PluginArt {
+        x: 0; y: 0;
+        width: parent.width;
+        height: parent.height - 88px;
+        clip: true;
+        kind: root.item.icon-kind;
+        motion: card-ta.has-hover && Fx.on;
+        anim-t: root.hover-t;
+    }
 
     card-ta := Press { label: root.item.name + ". " + root.item.desc; ring-radius: 12px;
-        mouse-cursor: pointer;
         clicked => { root.opened(); }
     }
 
     VerticalLayout {
-        padding: 16px;
-        spacing: 12px;
-
-        Rectangle {
-            height: 112px;
-            border-radius: 8px;
-            clip: true;
-
-            PluginShowcase {
-                width: parent.width;
-                height: parent.height;
-                kind: root.item.icon-kind;
-                active: root.item.enabled;
-                hero: false;
-                animate-live: card-ta.has-hover && Fx.on;
-                anim-t: card-ta.has-hover ? root.hover-t : 0.0;
-            }
-
-            // Crisp monochrome status pill overlaid top-right
-            if root.item.installed : Rectangle {
-                x: parent.width - self.width - 8px;
-                y: 8px;
-                height: 20px;
-                width: pill-lbl.preferred-width + 16px;
-                border-radius: 6px;
-                background: root.item.enabled ? #FFFFFF : #121214CC;
-                border-width: 1px;
-                border-color: root.item.enabled ? #FFFFFF : #FFFFFF26;
-
-                pill-lbl := Text {
-                    width: parent.width;
-                    height: parent.height;
-                    text: root.item.enabled ? Tr.plugins-status-on : Tr.plugins-status-off;
-                    font-size: 10px;
-                    font-weight: 600;
-                    color: root.item.enabled ? #121214 : Mac.label-sec;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
-        }
+        y: parent.height - 88px;
+        height: 88px;
+        padding: 12px;
+        padding-top: 10px;
+        spacing: 4px;
 
         HorizontalLayout {
-            height: 24px;
+            height: 26px;
             spacing: 8px;
-            alignment: space-between;
-
             Text {
                 horizontal-stretch: 1;
                 text: root.item.name;
                 font-size: Tr.fs-14;
                 font-weight: 600;
-                color: Mac.label;
+                color: #FFFFFF;
                 vertical-alignment: center;
                 overflow: elide;
             }
-
             if !root.item.installed || root.item.has-update : MacBtn {
-                height: 24px;
-                y: (parent.height - self.height) / 2;
+                height: 26px;
                 primary: true;
                 compact: true;
                 disabled: root.item.downloading;
                 text: root.item.downloading ? Tr.plugins-installing : root.item.installed ? Tr.plugins-update : Tr.plugins-install;
                 clicked => { root.install-clicked(); }
             }
-
             if root.item.installed && !root.item.enabled && !root.item.has-update : MacBtn {
-                height: 24px;
-                y: (parent.height - self.height) / 2;
+                height: 26px;
                 compact: true;
                 text: Tr.plugins-enable-btn;
                 clicked => { root.enable-clicked(); }
             }
-
-            if root.item.installed && root.item.enabled && !root.item.has-update : MacBtn {
-                height: 24px;
-                y: (parent.height - self.height) / 2;
-                ghost: true;
-                danger: true;
-                compact: true;
-                text: Tr.plugins-remove;
-                clicked => { root.remove-clicked(); }
+            if root.item.enabled && !root.item.has-update : HorizontalLayout {
+                horizontal-stretch: 0;
+                alignment: end;
+                spacing: 6px;
+                Path {
+                    width: 10px;
+                    height: 8px;
+                    y: (parent.height - self.height) / 2;
+                    viewbox-width: 10;
+                    viewbox-height: 8;
+                    stroke: #FFFFFF;
+                    stroke-width: 1.6px;
+                    commands: "M 1 4.5 L 3.8 7 L 9 1";
+                }
+                Text { text: Tr.plugins-status-on; font-size: Tr.fs-12; font-weight: 500; color: #FFFFFF; vertical-alignment: center; }
             }
         }
-
         Text {
-            vertical-stretch: 1;
+            height: 34px;
             text: root.item.desc;
             font-size: Tr.fs-12;
-            font-weight: 400;
-            color: Mac.label-sec;
+            color: #FFFFFFC7;
             wrap: word-wrap;
             overflow: elide;
         }
+    }
 
-        Rectangle { height: 1px; background: Mac.divider; }
+    // On top, so the picture does not cover it.
+    Rectangle {
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: card-ta.has-hover ? #FFFFFF73 : #FFFFFF1F;
+        animate border-color { duration: Fx.on ? 140ms : 0ms; }
+    }
+}
 
-        HorizontalLayout {
-            height: 24px;
-            alignment: space-between;
-            spacing: 8px;
-
-            Text {
-                horizontal-stretch: 1;
-                text: root.item.tag-label;
-                font-size: Tr.fs-12;
-                color: Mac.label-ter;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-
-            Text {
-                text: Tr.plugins-card-details + " ›";
-                font-size: Tr.fs-12;
-                font-weight: 500;
-                color: card-ta.has-hover ? Mac.label : Mac.label-ter;
-                vertical-alignment: center;
-                animate color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-            }
+component HowStep inherits HorizontalLayout {
+    in property <string> number;
+    in property <string> text;
+    spacing: 12px;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            background: #FFFFFF;
+            Text { width: 100%; height: 100%; text: root.number; font-size: 12px; font-weight: 600; color: #17171A; horizontal-alignment: center; vertical-alignment: center; }
         }
+    }
+    Text {
+        horizontal-stretch: 1;
+        min-height: 22px;
+        text: root.text;
+        font-size: Tr.fs-13;
+        color: Mac.label;
+        wrap: word-wrap;
+        vertical-alignment: center;
     }
 }
 
 export component PluginsTab inherits VerticalLayout {
-    in property <string> plugins-status-text: "";
     in-out property <string> plugin-search-text: "";
     in-out property <int> plugin-filter: 0; // 0=All, 1=Active, 2=Off
     in property <[PluginItem]> plugins: [];
@@ -730,22 +368,18 @@ export component PluginsTab inherits VerticalLayout {
     callback open-page(string);
     callback request-remove-plugin(string, string);
 
-    padding-left: 24px;
-    padding-right: 24px;
-    padding-top: 16px;
-    padding-bottom: 16px;
-    spacing: 16px;
-
-    property <length> col-gap: 16px;
-    property <length> card-w: Math.max(220px, (root.width - 48px - 16px - col-gap) / 2);
-    property <length> card-h: 284px;
+    property <length> gap: 16px;
+    property <length> card-w: (root.width - 48px - root.gap) / 2;
+    // Six cards fill the page without scrolling.
+    property <length> card-h: Math.max(192px, (root.height - 80px - 2 * root.gap) / 3);
     property <PluginItem> cur: root.detail-open ? root.plugins[root.selected-plugin-idx] : {
         id: "",
         name: "",
         desc: "",
-        tag-label: "",
         detail-what: "",
-        detail-how: "",
+        how-1: "",
+        how-2: "",
+        how-3: "",
         tab-id: -1,
         icon-kind: 0,
         enabled: false,
@@ -762,158 +396,127 @@ export component PluginsTab inherits VerticalLayout {
 
         VerticalLayout {
             alignment: start;
-            padding-right: 8px;
-            spacing: 16px;
 
-            HorizontalLayout {
-                min-height: 36px;
-                spacing: 12px;
-                alignment: space-between;
+            Rectangle {
+                height: 336px;
+                clip: true;
+                PluginArt {
+                    width: parent.width;
+                    height: parent.height;
+                    kind: root.cur.icon-kind;
+                    k: 1.7;
+                    motion: Fx.on;
+                    anim-t: root.demo-anim-t;
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: #FFFFFF1F; }
 
-                HorizontalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 12px;
-                    alignment: start;
-
-                    MacBtn {
-                        height: 28px;
-                        y: (parent.height - self.height) / 2;
-                        compact: true;
-                        text: Tr.plugins-back;
+                // Same plate as the window buttons on the other side.
+                Rectangle {
+                    x: 20px;
+                    y: 14px;
+                    width: back-lbl.preferred-width + 40px;
+                    height: 32px;
+                    border-radius: 9px;
+                    background: back-ta.pressed ? #3A3A3E : back-ta.has-hover ? #2B2B2E : #141416D9;
+                    border-width: 1px;
+                    border-color: #FFFFFF1F;
+                    back-ta := Press { label: Tr.plugins-back; ring-radius: 9px;
                         clicked => { root.selected-plugin-idx = -1; }
                     }
-
-                    Text {
-                        horizontal-stretch: 1;
-                        text: root.cur.name;
-                        font-size: Tr.fs-18;
-                        font-weight: 600;
-                        color: Mac.label;
-                        vertical-alignment: center;
-                        overflow: elide;
+                    Path {
+                        x: 12px;
+                        y: 11px;
+                        width: 6px;
+                        height: 10px;
+                        viewbox-width: 6;
+                        viewbox-height: 10;
+                        stroke: #FFFFFF;
+                        stroke-width: 1.5px;
+                        commands: "M 5 1 L 1 5 L 5 9";
                     }
-                }
-
-                HorizontalLayout {
-                    spacing: 12px;
-                    if root.cur.installed : Rectangle {
-                        height: 24px;
-                        width: d-stat.preferred-width + 16px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 6px;
-                        background: root.cur.enabled ? #FFFFFF : Mac.chip-bg;
-                        border-width: 1px;
-                        border-color: root.cur.enabled ? #FFFFFF : Mac.chip-border;
-                        d-stat := Text {
-                            width: parent.width;
-                            height: parent.height;
-                            text: root.cur.enabled ? Tr.plugins-status-on : Tr.plugins-status-off;
-                            font-size: 11px;
-                            font-weight: 600;
-                            color: root.cur.enabled ? #121214 : Mac.label-sec;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
-                    if !root.cur.installed || root.cur.has-update : MacBtn {
-                height: 28px;
-                y: (parent.height - self.height) / 2;
-                primary: true;
-                compact: true;
-                disabled: root.cur.downloading;
-                text: root.cur.downloading ? Tr.plugins-installing : root.cur.installed ? Tr.plugins-update : Tr.plugins-install;
-                clicked => { root.install-plugin(root.cur.id); }
-            }
-
-            if root.cur.installed && !root.cur.enabled && !root.cur.has-update : MacBtn {
-                height: 28px;
-                y: (parent.height - self.height) / 2;
-                compact: true;
-                text: Tr.plugins-enable-btn;
-                clicked => { root.toggle-plugin(root.cur.id); }
-            }
-
-            if root.cur.installed : MacBtn {
-                height: 28px;
-                y: (parent.height - self.height) / 2;
-                ghost: true;
-                danger: true;
-                compact: true;
-                text: Tr.plugins-remove;
-                clicked => { root.request-remove-plugin(root.cur.id, root.cur.remove-title); }
-            }
-                }
-            }
-
-            MacGroup {
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 12px;
-
-                    PluginShowcase {
-                        kind: root.cur.icon-kind;
-                        active: root.cur.enabled;
-                        hero: true;
-                        animate-live: true;
-                        anim-t: root.demo-anim-t;
-                    }
-
-                    HorizontalLayout {
-                        alignment: space-between;
-                        spacing: 12px;
-
-                        Text {
-                            horizontal-stretch: 1;
-                            text: root.cur.info-label != "" ? root.cur.tag-label + " · " + root.cur.info-label : root.cur.tag-label;
-                            font-size: Tr.fs-12;
-                            color: Mac.label-ter;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-
-                        if root.cur.enabled && root.cur.tab-id >= 0 : MacBtn {
-                            height: 28px;
-                            primary: true;
-                            text: Tr.plugins-open-tab;
-                            clicked => { root.open-tab(root.cur.tab-id); }
-                        }
-
-                        MacBtn {
-                            height: 28px;
-                            text: Tr.plugins-view-github;
-                            clicked => { root.open-page(root.cur.id); }
-                        }
-                    }
+                    back-lbl := Text { x: 26px; height: 100%; text: Tr.plugins-back; font-size: Tr.fs-13; font-weight: 500; color: #FFFFFF; vertical-alignment: center; }
                 }
             }
 
             VerticalLayout {
-                spacing: 8px;
-                SectionLabel { text: Tr.plugins-detail-what-title; }
+                padding: 24px;
+                padding-top: 20px;
+                spacing: 16px;
+
                 MacGroup {
                     VerticalLayout {
-                        padding: 16px;
+                        padding: 20px;
+                        spacing: 16px;
+
+                        HorizontalLayout {
+                            height: 32px;
+                            spacing: 8px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.cur.name;
+                                font-size: 24px;
+                                font-weight: 600;
+                                color: Mac.label;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if root.cur.installed : MacBtn {
+                                height: 32px;
+                                ghost: true;
+                                danger: true;
+                                text: Tr.plugins-remove;
+                                clicked => { root.request-remove-plugin(root.cur.id, root.cur.remove-title); }
+                            }
+                            if !root.cur.installed || root.cur.has-update : MacBtn {
+                                height: 32px;
+                                primary: true;
+                                disabled: root.cur.downloading;
+                                text: root.cur.downloading ? Tr.plugins-installing : root.cur.installed ? Tr.plugins-update : Tr.plugins-install;
+                                clicked => { root.install-plugin(root.cur.id); }
+                            }
+                            if root.cur.installed && !root.cur.enabled && !root.cur.has-update : MacBtn {
+                                height: 32px;
+                                primary: true;
+                                text: Tr.plugins-enable-btn;
+                                clicked => { root.toggle-plugin(root.cur.id); }
+                            }
+                            if root.cur.enabled && !root.cur.has-update && root.cur.tab-id >= 0 : MacBtn {
+                                height: 32px;
+                                primary: true;
+                                text: Tr.plugins-open-tab;
+                                clicked => { root.open-tab(root.cur.tab-id); }
+                            }
+                        }
                         Text {
-                            text: root.cur.detail-what != "" ? root.cur.detail-what : root.cur.desc;
-                            font-size: Tr.fs-13;
+                            text: root.cur.detail-what;
+                            font-size: Tr.fs-14;
                             color: Mac.label;
                             wrap: word-wrap;
                         }
-                    }
-                }
-            }
-
-            VerticalLayout {
-                spacing: 8px;
-                SectionLabel { text: Tr.plugins-detail-how-title; }
-                MacGroup {
-                    VerticalLayout {
-                        padding: 16px;
-                        Text {
-                            text: root.cur.detail-how;
-                            font-size: Tr.fs-13;
-                            color: Mac.label-sec;
-                            wrap: word-wrap;
+                        Rectangle { height: 1px; background: Mac.divider; }
+                        VerticalLayout {
+                            spacing: 12px;
+                            SectionLabel { text: Tr.plugins-detail-how-title; bare: true; }
+                            if root.cur.how-1 != "" : HowStep { number: "1"; text: root.cur.how-1; }
+                            if root.cur.how-2 != "" : HowStep { number: "2"; text: root.cur.how-2; }
+                            if root.cur.how-3 != "" : HowStep { number: "3"; text: root.cur.how-3; }
+                        }
+                        Rectangle { height: 1px; background: Mac.divider; }
+                        HorizontalLayout {
+                            height: 28px;
+                            spacing: 12px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.cur.info-label;
+                                font-size: Tr.fs-12;
+                                color: Mac.label-sec;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            MacBtn {
+                                text: Tr.plugins-view-github;
+                                clicked => { root.open-page(root.cur.id); }
+                            }
                         }
                     }
                 }
@@ -924,59 +527,21 @@ export component PluginsTab inherits VerticalLayout {
     // ─── GRID VIEW ───
     if !root.detail-open : VerticalLayout {
         vertical-stretch: 1;
-        spacing: 12px;
+        padding-top: 14px;
+        spacing: 16px;
 
         HorizontalLayout {
-            height: 40px;
-            alignment: space-between;
+            height: 32px;
+            padding-left: 24px;
+            padding-right: 108px;
             spacing: 12px;
-
-            VerticalLayout {
+            PageTitle {
                 horizontal-stretch: 1;
-                alignment: center;
-                spacing: 2px;
-                Text {
-                    text: Tr.plugins-title;
-                    font-size: Tr.fs-18;
-                    font-weight: 600;
-                    color: Mac.label;
-                }
-                Text {
-                    text: Tr.plugins-subtitle;
-                    font-size: Tr.fs-12;
-                    font-weight: 400;
-                    color: Mac.label-ter;
-                    overflow: elide;
-                }
+                min-width: 104px;
+                text: Tr.plugins-title;
             }
-
-            Rectangle {
-                y: (parent.height - 24px) / 2;
-                height: 24px;
-                min-width: status-lbl.preferred-width + 16px;
-                border-radius: 12px;
-                background: Mac.chip-bg;
-                border-width: 1px;
-                border-color: Mac.chip-border;
-
-                status-lbl := Text {
-                    x: 8px;
-                    width: parent.width - 16px;
-                    height: parent.height;
-                    text: root.plugins-status-text;
-                    font-size: Tr.fs-12;
-                    font-weight: 500;
-                    color: Mac.label-sec;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
-        }
-
-        HorizontalLayout {
-            spacing: 12px;
             MacInput {
-                horizontal-stretch: 1;
+                width: 168px;
                 height: 32px;
                 mono: false;
                 text <=> root.plugin-search-text;
@@ -1009,8 +574,10 @@ export component PluginsTab inherits VerticalLayout {
             vertical-stretch: 1;
 
             VerticalLayout {
-                padding-right: 4px;
-                spacing: 16px;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-bottom: 16px;
+                spacing: root.gap;
                 alignment: start;
 
                 if root.offline : MacGroup {
@@ -1071,7 +638,7 @@ export component PluginsTab inherits VerticalLayout {
 
                 for row-idx in Math.ceil(root.plugins.length / 2.0) : HorizontalLayout {
                     alignment: start;
-                    spacing: root.col-gap;
+                    spacing: root.gap;
 
                     PluginCard {
                         width: root.card-w;
@@ -1079,7 +646,6 @@ export component PluginsTab inherits VerticalLayout {
                         item: root.plugins[row-idx * 2];
                         install-clicked => { root.install-plugin(root.plugins[row-idx * 2].id); }
                         enable-clicked => { root.toggle-plugin(root.plugins[row-idx * 2].id); }
-                        remove-clicked => { root.request-remove-plugin(root.plugins[row-idx * 2].id, root.plugins[row-idx * 2].remove-title); }
                         opened => { root.selected-plugin-idx = row-idx * 2; }
                     }
 
@@ -1089,7 +655,6 @@ export component PluginsTab inherits VerticalLayout {
                         item: root.plugins[row-idx * 2 + 1];
                         install-clicked => { root.install-plugin(root.plugins[row-idx * 2 + 1].id); }
                         enable-clicked => { root.toggle-plugin(root.plugins[row-idx * 2 + 1].id); }
-                        remove-clicked => { root.request-remove-plugin(root.plugins[row-idx * 2 + 1].id, root.plugins[row-idx * 2 + 1].remove-title); }
                         opened => { root.selected-plugin-idx = row-idx * 2 + 1; }
                     }
 

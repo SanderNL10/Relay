@@ -148,8 +148,6 @@ fn headless_render_slint_ui() {
     let clicker_toggles = Arc::new(AtomicUsize::new(0));
     let hud_toggles = Arc::new(AtomicUsize::new(0));
     let hud_widget_toggles = Arc::new(AtomicUsize::new(0));
-    let win_picker_opens = Arc::new(AtomicUsize::new(0));
-    let win_selected = Arc::new(std::sync::Mutex::new(None::<i32>));
     let lang_picker_opens = Arc::new(AtomicUsize::new(0));
     let lang_selected = Arc::new(std::sync::Mutex::new(None::<String>));
     let win_minimizes = Arc::new(AtomicUsize::new(0));
@@ -171,18 +169,6 @@ fn headless_render_slint_ui() {
         let hw = hud_widget_toggles.clone();
         ui.on_toggle_hud_widget(move |_| {
             hw.fetch_add(1, Ordering::Relaxed);
-        });
-    }
-    {
-        let wp = win_picker_opens.clone();
-        ui.on_open_window_picker(move || {
-            wp.fetch_add(1, Ordering::Relaxed);
-        });
-    }
-    {
-        let ws = win_selected.clone();
-        ui.on_select_target_window(move |idx| {
-            *ws.lock().unwrap() = Some(idx);
         });
     }
     {
@@ -272,14 +258,14 @@ fn headless_render_slint_ui() {
         );
     }
 
-    // Click custom topbar minimize (x=798, y=16) and close (x=856, y=16)
-    click_at(798.0, 16.0);
+    // Click custom topbar minimize (x=811, y=30) and close (x=845, y=30)
+    click_at(811.0, 30.0);
     assert_eq!(
         win_minimizes.load(Ordering::Relaxed),
         1,
         "Topbar minimize click did not fire"
     );
-    click_at(856.0, 16.0);
+    click_at(845.0, 30.0);
     assert_eq!(
         win_closes.load(Ordering::Relaxed),
         1,
@@ -294,7 +280,7 @@ fn headless_render_slint_ui() {
             *cm.lock().unwrap() = Some(m);
         });
     }
-    click_at(800.0, 114.0);
+    click_at(800.0, 74.0);
     assert_eq!(
         *click_mode_val.lock().unwrap(),
         Some(1),
@@ -303,7 +289,7 @@ fn headless_render_slint_ui() {
     draw_into(&mut buf, hw as usize);
     {
         let bx = (758 * hs) as usize;
-        let by = (100 * hs) as usize;
+        let by = (60 * hs) as usize;
         let p = buf[by * hw as usize + bx];
         assert!(
             p.r < 120 && p.g < 120 && p.b < 120,
@@ -372,21 +358,6 @@ fn headless_render_slint_ui() {
     ui.set_plugin_floating_bar_on(true);
     draw_into(&mut buf, hw as usize);
 
-    // Verify target window picker dropdown renders cleanly when opened.
-    assert_eq!(ui.get_settings_subtab(), 0);
-    ui.set_open_windows(ModelRc::new(VecModel::from(vec![
-        WindowItem {
-            title: "Roblox".into(),
-            active: false,
-        },
-        WindowItem {
-            title: "Minecraft".into(),
-            active: false,
-        },
-    ])));
-    ui.set_win_menu_open(true);
-    draw_into(&mut buf, hw as usize);
-    ui.set_win_menu_open(false);
     ui.set_plugin_floating_bar_on(false);
 
     // Verify 4-step Welcome overlay renders cleanly & topbar X close remains clickable while open
@@ -398,16 +369,17 @@ fn headless_render_slint_ui() {
     if let Some(ref p) = out_dir {
         let _ = std::fs::create_dir_all(p);
     }
-    let sunset_preview = {
-        let rgba = themes::render_static_scene(4, 390, 224).unwrap();
-        let pb = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, 390, 224);
+    let theme = |id: &str| themes::find_preset(id).effect_id;
+    let welcome_preview = {
+        let rgba = themes::render_static_scene(theme("boathouse"), 880, 740).unwrap();
+        let pb = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, 880, 740);
         slint::Image::from_rgba8(pb)
     };
     for step in 0..=3 {
         ui.set_welcome_step(step);
         if step == 2 {
-            ui.set_welcome_theme(4);
-            ui.set_welcome_bg_preview(sunset_preview.clone());
+            ui.set_welcome_theme(theme("boathouse") as i32);
+            ui.set_welcome_bg_preview(welcome_preview.clone());
         }
         draw_into(&mut buf, hw as usize);
         if let Some(ref p) = out_dir {
@@ -415,7 +387,7 @@ fn headless_render_slint_ui() {
         }
     }
     let closes_before = win_closes.load(Ordering::Relaxed);
-    click_at(856.0, 20.0);
+    click_at(845.0, 30.0);
     assert_eq!(
         win_closes.load(Ordering::Relaxed),
         closes_before + 1,
@@ -501,7 +473,7 @@ fn headless_render_slint_ui() {
     ui.set_plugin_floating_bar_on(false);
 
     // Real pointer click on Language combobox (shifted +8px by 40px topbar)
-    click_at(560.0, 178.0);
+    click_at(560.0, 138.0);
     if lang_picker_opens.load(Ordering::Relaxed) == 0 {
         ui.invoke_open_language_picker();
     }
@@ -573,6 +545,8 @@ fn headless_render_slint_ui() {
     // Verify live switching across all script families (Settings + Clicker)
     for (code, file) in [
         ("de", "lang_de.bmp"),
+        ("el", "lang_el.bmp"),
+        ("fr", "lang_fr.bmp"),
         ("zh-CN", "lang_zh_cn.bmp"),
         ("zh-TW", "lang_zh_tw.bmp"),
         ("ja", "lang_ja.bmp"),
@@ -594,6 +568,14 @@ fn headless_render_slint_ui() {
             let p = std::path::PathBuf::from(&dir);
             let _ = std::fs::create_dir_all(&p);
             save_rgb_bmp(&p.join(file), hw, hh, &buf);
+            ui.set_welcome_open(true);
+            for step in 0..=3 {
+                ui.set_welcome_step(step);
+                draw_into(&mut buf, hw as usize);
+                save_rgb_bmp(&p.join(format!("welcome_{code}_{step}.bmp")), hw, hh, &buf);
+            }
+            ui.set_welcome_step(0);
+            ui.set_welcome_open(false);
         }
     }
     ui.set_active_tab(0);
@@ -610,6 +592,11 @@ fn headless_render_slint_ui() {
             let p = std::path::PathBuf::from(&dir);
             let _ = std::fs::create_dir_all(&p);
             save_rgb_bmp(&p.join(file), hw, hh, &buf);
+            ui.set_active_tab(plugins::TAB_PLUGINS);
+            callbacks::plugins::refresh_plugins_ui(&ui, &eng, &UiState::new());
+            draw_into(&mut buf, hw as usize);
+            save_rgb_bmp(&p.join(format!("plugins_{code}.bmp")), hw, hh, &buf);
+            ui.set_active_tab(0);
         }
     }
     ui.set_active_tab(4);
@@ -667,66 +654,94 @@ fn headless_render_slint_ui() {
         draw_into(&mut buf, hw as usize);
         save_rgb_bmp(&p.join("mac_02c_plugins.bmp"), hw, hh, &buf);
         // Click first plugin card to open detail view, then click Back to restore
-        click_at(280.0, 210.0);
+        click_at(280.0, 170.0);
         draw_into(&mut buf, hw as usize);
         assert!(ui.get_plugins_detail_open(), "Clicking first plugin card should open detail view");
         save_rgb_bmp(&p.join("plugins_detail.bmp"), hw, hh, &buf);
-        click_at(242.0, 74.0);
+        ui.set_demo_anim_t(1.8);
+        for i in 1..6 {
+            click_at(250.0, 30.0);
+            click_at(if i % 2 == 0 { 300.0 } else { 700.0 }, 130.0 + (i / 2) as f32 * 220.0);
+            draw_into(&mut buf, hw as usize);
+            assert!(ui.get_plugins_detail_open(), "Plugin card {i} did not open");
+            save_rgb_bmp(&p.join(format!("plugins_detail_{i}.bmp")), hw, hh, &buf);
+        }
+        click_at(250.0, 30.0);
+        assert!(!ui.get_plugins_detail_open(), "Back did not return to the plugin list");
         draw_into(&mut buf, hw as usize);
 
-        // 4. Themes Stock + Aurora frosted neutral glass + Pixel City
+        // 4. Themes: Stock, then every painted scene behind the Themes and Mouse tabs.
         callbacks::themes::ensure_theme_thumbs_loaded(&ui);
         set_tab(&ui, plugins::TAB_THEMES);
-        ui.set_theme_category(0);
         ui.set_theme_selected_preset(0);
-        ui.set_theme_status_text("Pure graphite, 0 extra CPU".into());
+        ui.set_theme_status_text("Stock".into());
         draw_into(&mut buf, hw as usize);
         save_rgb_bmp(&p.join("themes_stock.bmp"), hw, hh, &buf);
 
-        ui.set_theme_selected_preset(5);
         ui.set_theme_bg_dim(10.0);
-        ui.set_theme_status_text("Aurora".into());
-        themes::show_background(&ui, themes::still_image(5, 10, PhysicalSize::new(hw, hh)).unwrap());
-        themes::apply_chrome_for_background(&ui, true, "aurora");
-        draw_into(&mut buf, hw as usize);
-        save_rgb_bmp(&p.join("themes_aurora_glass.bmp"), hw, hh, &buf);
-
-        // What one live background frame costs to paint, per tab.
-        for (name, tab) in [("mouse", plugins::TAB_MOUSE), ("themes", plugins::TAB_THEMES)] {
-            set_tab(&ui, tab);
-            let mut live = themes::LiveBgRenderer::for_effect(5).unwrap();
-            draw_into(&mut buf, hw as usize);
-            let (mut step, mut paint) = (Duration::ZERO, Duration::ZERO);
-            for _ in 0..30 {
-                let t0 = std::time::Instant::now();
-                themes::show_background(&ui, live.draw(5, 0.055, 10, PhysicalSize::new(hw, hh), true).unwrap());
-                let t1 = std::time::Instant::now();
+        for preset in &themes::PRESETS[1..] {
+            let (id, effect) = (preset.id, preset.effect_id);
+            ui.set_theme_selected_preset(effect as i32);
+            ui.set_theme_status_text(preset.name.into());
+            themes::apply_chrome_for_background(&ui, true, id);
+            let mut live = themes::LiveBgRenderer::for_effect(effect).unwrap();
+            // What one live background frame costs to make and to paint, per tab.
+            if id == "snow_cabin" {
+                // Every state a plugin card can be in, over a theme, and what the moving demo costs.
+                set_tab(&ui, plugins::TAB_PLUGINS);
+                themes::show_background(&ui, live.draw(effect, 0.042, 10, PhysicalSize::new(hw, hh), true).unwrap());
+                let list = ui.get_plugins();
+                let rows: Vec<_> = list.iter().enumerate().map(|(i, mut it)| {
+                    it.installed = (1..5).contains(&i);
+                    it.enabled = i == 2 || i == 4;
+                    it.has_update = i == 3;
+                    it.downloading = i == 5;
+                    it.info_label = i18n::tf("plugins_version_info", &["3.0.0", "1.9 MB"]).into();
+                    it
+                }).collect();
+                ui.set_plugins(slint::ModelRc::new(slint::VecModel::from(rows)));
                 draw_into(&mut buf, hw as usize);
-                step += t1 - t0;
-                paint += t1.elapsed();
+                save_rgb_bmp(&p.join("plugins_states.bmp"), hw, hh, &buf);
+                click_at(300.0, 570.0);
+                draw_into(&mut buf, hw as usize);
+                let t0 = std::time::Instant::now();
+                for i in 0..40 {
+                    ui.set_demo_anim_t(i as f32 * 0.033);
+                    draw_into(&mut buf, hw as usize);
+                }
+                println!("plugin demo frame: {:?}", t0.elapsed() / 40);
+                save_rgb_bmp(&p.join("plugins_detail_on.bmp"), hw, hh, &buf);
+                click_at(250.0, 30.0);
+                ui.set_plugins(list);
+                for tab in [plugins::TAB_MACRO, plugins::TAB_TRIGGER, plugins::TAB_SCHEDULER, plugins::TAB_SETTINGS] {
+                    set_tab(&ui, tab);
+                    draw_into(&mut buf, hw as usize);
+                    save_rgb_bmp(&p.join(format!("snow_tab{tab}.bmp")), hw, hh, &buf);
+                }
             }
-            println!("live frame on {name}: scene {:?}, paint {:?}", step / 30, paint / 30);
+            for (name, tab) in [("themes", plugins::TAB_THEMES), ("mouse", plugins::TAB_MOUSE)] {
+                set_tab(&ui, tab);
+                let (mut step, mut paint) = (Duration::ZERO, Duration::ZERO);
+                for i in 0..48 {
+                    let t0 = std::time::Instant::now();
+                    themes::show_background(&ui, live.draw(effect, 0.042, 10, PhysicalSize::new(hw, hh), true).unwrap());
+                    let t1 = std::time::Instant::now();
+                    draw_into(&mut buf, hw as usize);
+                    // The first frames decode and scale the picture.
+                    if i >= 8 {
+                        step += t1 - t0;
+                        paint += t1.elapsed();
+                    }
+                }
+                println!("live frame on {name} with {id}: scene {:?}, paint {:?}", step / 40, paint / 40);
+                save_rgb_bmp(&p.join(format!("{name}_{id}.bmp")), hw, hh, &buf);
+            }
         }
-
-        // Verify translucent theme + accent on Clicker tab too
-        set_tab(&ui, plugins::TAB_MOUSE);
-        draw_into(&mut buf, hw as usize);
-        save_rgb_bmp(&p.join("clicker_aurora_glass.bmp"), hw, hh, &buf);
-
-        // Pixel Art category + Pixel City backdrop
         set_tab(&ui, plugins::TAB_THEMES);
-        ui.set_theme_category(3);
-        callbacks::themes::ensure_theme_thumbs_loaded(&ui);
-        ui.set_theme_selected_preset(13);
-        ui.set_theme_bg_dim(10.0);
-        ui.set_theme_status_text("Pixel City".into());
-        themes::show_background(&ui, themes::still_image(13, 10, PhysicalSize::new(hw, hh)).unwrap());
-        themes::apply_chrome_for_background(&ui, true, "px_night_city");
-        draw_into(&mut buf, hw as usize);
-        save_rgb_bmp(&p.join("themes_pixel_city.bmp"), hw, hh, &buf);
 
         // Dialogs and menus over each scene.
-        for (id, effect) in [("stock", 0u8), ("aurora", 5), ("sunset", 4), ("px_night_city", 13)] {
+        for id in ["stock", "snow_cabin", "boathouse", "corner_cafe"] {
+            let effect = theme(id);
             match themes::still_image(effect, 10, PhysicalSize::new(hw, hh)) {
                 Some(shown) if effect != 0 => themes::show_background(&ui, shown),
                 _ => themes::clear_background(&ui),
@@ -749,7 +764,7 @@ fn headless_render_slint_ui() {
         assert_eq!(ui.get_theme_cards().row_count(), 0);
         assert_eq!(ui.get_welcome_theme_cards().row_count(), 0);
         callbacks::themes::ensure_theme_thumbs_loaded_async(&ui, true);
-        assert_eq!(ui.get_welcome_theme_cards().row_count(), 6);
+        assert_eq!(ui.get_welcome_theme_cards().row_count(), 9);
         assert!(
             !ui.get_welcome_theme_cards().row_data(1).unwrap().has_preview,
             "Async Welcome preload should return uncached swatch cards before background render finishes"
@@ -758,7 +773,6 @@ fn headless_render_slint_ui() {
 
         // Reset back to opaque Stock Graphite
         themes::clear_background(&ui);
-        ui.set_theme_category(0);
         themes::apply_chrome_for_background(&ui, false, "stock");
         ui.set_theme_selected_preset(0);
         ui.set_theme_status_text("".into());
@@ -825,8 +839,7 @@ fn headless_render_slint_ui() {
         set_tab(&ui, plugins::TAB_MOUSE);
         ui.set_clicker_running(true);
         ui.set_clicker_cta_label("Stop".into());
-        ui.set_clicker_footer_top("142 clicks, 49.8/s".into());
-        ui.set_clicker_footer_sub("Clicking · Left click · 10.0/s · 2 spots".into());
+        ui.set_clicker_footer_top("142 clicks".into());
         ui.set_click_humanize(true);
         ui.set_hud_enabled(true);
         ui.set_toast_text("Applied 65 clicks/s".into());
@@ -873,7 +886,7 @@ fn headless_render_slint_ui() {
         let mut gear_buf = vec![Rgb8Pixel::default(); (sgw * sgh) as usize];
         draw_into(&mut gear_buf, sgw as usize);
         save_rgb_bmp(&p.join("spot_gear.bmp"), sgw, sgh, &gear_buf);
-        for id in ["aurora", "sunset", "px_night_city", "stock"] {
+        for id in ["snow_cabin", "boathouse", "corner_cafe", "stock"] {
             themes::apply_palette(gear.global::<Mac>(), &themes::opaque_palette(id));
             draw_into(&mut gear_buf, sgw as usize);
             save_rgb_bmp(&p.join(format!("spot_gear_{id}.bmp")), sgw, sgh, &gear_buf);
@@ -1009,7 +1022,7 @@ fn headless_render_slint_ui() {
     assert_eq!(kinds(), [2, 1, 0]);
     let at = |y: f32| LogicalPosition::new(400.0, y);
     let left = PointerEventButton::Left;
-    let (first_row_y, pitch) = (211.0, 36.0);
+    let (first_row_y, pitch) = (171.0, 36.0);
     win.dispatch_event(WindowEvent::PointerMoved { position: at(first_row_y) });
     win.dispatch_event(WindowEvent::PointerPressed { position: at(first_row_y), button: left });
     for y in [first_row_y + 10.0, first_row_y + pitch, first_row_y + pitch * 2.0 + 4.0] {

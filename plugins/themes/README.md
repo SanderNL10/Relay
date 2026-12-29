@@ -1,16 +1,16 @@
 # Themes
 
-Changes how Relay looks. Pick a scene, weather, pixel art or your own picture, GIF or video.
+Changes how Relay looks. Pick one of eight cozy scenes (Rainy Window, Snow Cabin, Fireside, Campfire, Night Train, Greenhouse, Corner Cafe, Boathouse) or your own picture, GIF or video.
 
 ## How to use
 
 1. Install **Themes** in Relay under **Plugins**.
 2. Open the **Themes** tab that appears and pick a background.
-3. Themes move by themselves. To keep them still, turn animations off in **Settings**.
+3. Scenes move gently. Turn off **Moving themes** to keep them still.
 
 ## Good to know
 
-- Moving backgrounds use more CPU than still ones.
+- Moving scenes use a little CPU. They slow down, then stop, on a PC where frames cost too much, and stay still on battery saver or with Windows animation effects off.
 - Installing needs internet. After that the plugin works offline.
 - Removing it in Relay lets you keep or delete its settings.
 

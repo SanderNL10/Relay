@@ -48,7 +48,6 @@ Join the **[Kite Software Discord](https://discord.gg/AxVB3JEEbJ)** for updates,
 
 **Control and safety**
 - Emergency stop hotkey and corner emergency stop
-- Target one window, or run in the background (not every app accepts background input)
 - System tray, optional sounds, 29 languages
 
 **Optional plugins** (downloaded inside Relay; installing needs internet)
@@ -59,7 +58,7 @@ Join the **[Kite Software Discord](https://discord.gg/AxVB3JEEbJ)** for updates,
 | [Mini Bar](plugins/floating_bar/README.md) | Click counter and quick buttons that stay on top of other apps |
 | [Multi-Spot](plugins/multi_spot/README.md) | Click or press keys at several numbered spots in order |
 | [Natural Timing](plugins/humanize/README.md) | Small random changes to click timing and position |
-| [Themes](plugins/themes/README.md) | Live scenes, weather, pixel art, or your own picture, GIF or video |
+| [Themes](plugins/themes/README.md) | Eight cozy scenes with gentle motion, or your own picture, GIF or video |
 | [Timer](plugins/scheduler/README.md) | Start or stop actions after a countdown or at a set time |
 
 The source code of every plugin is in [`plugins`](plugins/README.md), and the files Relay downloads are in [`plugins/dist`](plugins/dist).
@@ -68,11 +67,12 @@ The source code of every plugin is in [`plugins`](plugins/README.md), and the fi
 
 ## What's new in v3.0.2
 
-- **You see and hear every click you add:** a sound, a number and a short ring where you clicked.
-- **Clear way out:** the banner says **Right-click to finish** and counts your clicks.
-- **Normal cursor** while dragging macro steps, instead of the four-way arrow icon.
-- **One simple changelog:** the Advanced list is gone.
-- **Tidier source code:** folders and files are named after what they do. See [How it is built](#how-it-is-built).
+- **Eight cozy moving themes** drawn in clean layers and light on slow PCs.
+- **New Plugins page:** every plugin has its own picture and a small demo.
+- **New welcome screen**, and more room because the strip across the top is gone.
+- **You see and hear every click you add** to a macro, and the banner says **Right-click to finish**.
+- **Safer:** unsaved macros come back, and a failed update goes back to the version you had.
+- **Removed:** Run in background and the Target window setting.
 
 Full list: [release notes](docs/release-notes.md).
 
@@ -105,8 +105,8 @@ One portable Rust program with a [Slint](https://slint.dev) window. Plugins are 
       <td align="center"><img src="app/assets/plugins.png" width="420" alt="Relay Plugins tab" /><br /><sub>Plugins</sub></td>
     </tr>
     <tr>
-      <td align="center"><img src="app/assets/themes.png" width="420" alt="Relay Themes tab with the Aurora scene" /><br /><sub>Themes</sub></td>
-      <td align="center"><img src="app/assets/scheduler.png" width="420" alt="Relay Scheduler tab" /><br /><sub>Scheduler</sub></td>
+      <td align="center"><img src="app/assets/themes.png" width="420" alt="Relay Themes tab" /><br /><sub>Themes</sub></td>
+      <td align="center"><img src="app/assets/scheduler.png" width="420" alt="Relay Timer tab" /><br /><sub>Timer</sub></td>
     </tr>
   </table>
 </div>

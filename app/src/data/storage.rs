@@ -4,11 +4,21 @@ use crate::data::types::{AppConfig, MacroDoc, MacroStep};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 pub const MACRO_SCHEMA_VERSION: u32 = 1;
 const MAX_IMPORT_BYTES: u64 = 2 * 1024 * 1024;
 pub(crate) const MAX_IMPORT_STEPS: usize = 5_000;
 const MAX_TEXT_CHARS: usize = 4_096;
+
+/// True while the latest settings save failed; the window polls it.
+pub(crate) static SAVE_FAILED: AtomicBool = AtomicBool::new(false);
+/// Set when settings were reset or restored from the backup; the window takes it once.
+pub(crate) static CONFIG_RECOVERED: AtomicBool = AtomicBool::new(false);
+/// A settings file that could be neither read nor copied aside; it must be preserved before saving over it.
+static UNPRESERVED: Mutex<Option<PathBuf>> = Mutex::new(None);
+const DRAFT_FILE: &str = "macro_draft.json";
 
 #[derive(serde::Serialize)]
 struct ExportedMacro<'a> {
@@ -112,9 +122,11 @@ pub fn wipe_selected_in_dir(
     if wipe_settings {
         rm_file(dir.join("config_rs.json"))?;
         rm_file(dir.join("config_rs.json.bak"))?;
+        rm_file(dir.join("config_rs.json.corrupt"))?;
     }
     if wipe_macros {
         rm_dir(dir.join("macros"))?;
+        rm_file(dir.join(DRAFT_FILE))?;
     }
     if wipe_mouse {
         rm_dir(dir.join("mouse"))?;
@@ -329,31 +341,105 @@ pub fn load_config() -> AppConfig {
     load_config_from_dir(&data_dir())
 }
 
-fn load_config_from_dir(dir: &Path) -> AppConfig {
-    for name in ["config_rs.json", "config_rs.json.bak"] {
-        let path = dir.join(name);
-        if let Some(mut cfg) = fs::read_to_string(path)
-            .ok()
-            .and_then(|s| serde_json::from_str::<AppConfig>(&s).ok())
-        {
-            cfg.plugins
-                .enabled_ids
-                .retain(|id| crate::plugins::REGISTRY.iter().any(|m| m.id == id));
-            return cfg;
+fn read_retrying(path: &Path) -> std::io::Result<String> {
+    let mut result = fs::read_to_string(path);
+    // Antivirus or sync tools can hold the file for a moment.
+    for _ in 0..3 {
+        match &result {
+            Err(e) if !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidData) => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                result = fs::read_to_string(path);
+            }
+            _ => break,
         }
     }
-    AppConfig::default()
+    result
+}
+
+/// `Ok(None)` means the file does not exist, `Err` that it cannot be read or parsed.
+fn read_config(path: &Path) -> Result<Option<AppConfig>, ()> {
+    match read_retrying(path) {
+        Ok(s) => serde_json::from_str(&s).map(Some).map_err(|_| ()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(()),
+    }
+}
+
+fn load_config_from_dir(dir: &Path) -> AppConfig {
+    let path = dir.join("config_rs.json");
+    let primary = read_config(&path);
+    let mut cfg = match primary {
+        Ok(Some(cfg)) => cfg,
+        _ => {
+            let primary_broken = primary.is_err();
+            if primary_broken && fs::copy(&path, dir.join("config_rs.json.corrupt")).is_err() {
+                *UNPRESERVED.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.clone());
+            }
+            let backup = read_config(&dir.join("config_rs.json.bak"));
+            // Both files absent is a first run, not a recovery.
+            if primary_broken || !matches!(backup, Ok(None)) {
+                CONFIG_RECOVERED.store(true, Ordering::Relaxed);
+            }
+            backup.ok().flatten().unwrap_or_default()
+        }
+    };
+    cfg.plugins
+        .enabled_ids
+        .retain(|id| crate::plugins::REGISTRY.iter().any(|m| m.id == id));
+    cfg
 }
 
 pub fn save_config(cfg: &AppConfig) {
-    let dir = data_dir();
-    if let Ok(json) = serde_json::to_string_pretty(cfg) {
-        let bytes = json.as_bytes();
-        if write_atomic(&dir.join("config_rs.json"), bytes).is_ok() {
-            // Keep a last-known-good copy in case the main file is later damaged.
-            let _ = write_atomic(&dir.join("config_rs.json.bak"), bytes);
+    save_config_to_dir(&data_dir(), cfg);
+}
+
+fn save_config_to_dir(dir: &Path, cfg: &AppConfig) {
+    let path = dir.join("config_rs.json");
+    {
+        let mut unread = UNPRESERVED.lock().unwrap_or_else(|e| e.into_inner());
+        if unread.as_deref() == Some(path.as_path()) {
+            // Never overwrite settings that were not read and have no copy yet.
+            if path.exists() && fs::copy(&path, dir.join("config_rs.json.corrupt")).is_err() {
+                SAVE_FAILED.store(true, Ordering::Relaxed);
+                return;
+            }
+            *unread = None;
         }
     }
+    let saved = serde_json::to_string_pretty(cfg).is_ok_and(|json| {
+        let ok = write_atomic(&path, json.as_bytes()).is_ok();
+        if ok {
+            // Keep a last-known-good copy in case the main file is later damaged.
+            let _ = write_atomic(&dir.join("config_rs.json.bak"), json.as_bytes());
+        }
+        ok
+    });
+    SAVE_FAILED.store(!saved, Ordering::Relaxed);
+}
+
+/// Keeps the unsaved macro for the next start, or removes the draft when there is nothing unsaved.
+pub(crate) fn save_draft(doc: Option<&MacroDoc>) {
+    let path = data_dir().join(DRAFT_FILE);
+    match doc {
+        Some(doc) => {
+            if let Ok(json) = serde_json::to_string_pretty(doc) {
+                let _ = write_atomic(&path, json.as_bytes());
+            }
+        }
+        None => {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// The macro left unsaved at the last quit; a damaged draft is ignored.
+pub(crate) fn load_draft() -> Option<MacroDoc> {
+    let raw = read_retrying(&data_dir().join(DRAFT_FILE)).ok()?;
+    let mut doc = parse_macro_json(&raw)?;
+    doc.hotkeys = None;
+    doc.hud = None;
+    sanitize_macro_doc(&mut doc);
+    Some(doc)
 }
 
 /// Parses both current snake_case MacroDoc JSON and legacy v1 camelCase macro files
@@ -648,6 +734,33 @@ mod tests {
         let loaded = load_config_from_dir(&dir);
         assert_eq!(loaded.clicker.cps, 42.0);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_config_keeps_a_copy_of_a_broken_file_and_save_reports_failure() {
+        let guard = TestDataDirGuard::new("cfg_broken");
+        fs::write(guard.dir.join("config_rs.json"), "{broken").unwrap();
+        load_config_from_dir(&guard.dir);
+        let copy = fs::read_to_string(guard.dir.join("config_rs.json.corrupt")).unwrap();
+        assert_eq!(copy, "{broken");
+
+        // A folder that does not exist cannot be written.
+        save_config_to_dir(&guard.dir.join("missing"), &AppConfig::default());
+        assert!(SAVE_FAILED.load(Ordering::Relaxed));
+        save_config_to_dir(&guard.dir, &AppConfig::default());
+    }
+
+    #[test]
+    fn draft_round_trips_and_a_damaged_one_is_ignored() {
+        let guard = TestDataDirGuard::new("draft");
+        let mut doc = MacroDoc::default();
+        doc.steps.push(MacroStep { step_type: 1, enabled: true, x: 7, ..Default::default() });
+        save_draft(Some(&doc));
+        assert_eq!(load_draft().unwrap().steps[0].x, 7);
+        fs::write(guard.dir.join(DRAFT_FILE), "{broken").unwrap();
+        assert!(load_draft().is_none());
+        save_draft(None);
+        assert!(!guard.dir.join(DRAFT_FILE).exists());
     }
 
     #[test]

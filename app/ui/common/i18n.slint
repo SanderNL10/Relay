@@ -33,7 +33,6 @@ export global Tr {
     in-out property <string> open: "Open";
     in-out property <string> export: "Export";
     in-out property <string> import: "Import";
-    in-out property <string> refresh: "Refresh";
     in-out property <string> copy: "Copy";
     in-out property <string> done: "Done";
     in-out property <string> more: "More";
@@ -66,8 +65,7 @@ export global Tr {
     in-out property <string> clicker-cps-unit: "clicks/s";
     in-out property <string> clicker-ms-apart: "ms apart";
     in-out property <string> clicker-quick-speeds: "Quick speeds";
-    in-out property <string> clicker-bench-title: "Smooth Speed Test";
-    in-out property <string> clicker-bench-desc: "Smooth Speed Test checks your CPU, Windows timer, and current load. It finds the fastest click speed your PC can hold without stutter.";
+    in-out property <string> clicker-bench-title: "Speed test";
     in-out property <string> clicker-mouse-section: "Mouse & where to click";
     in-out property <string> clicker-mouse-button: "Mouse button";
     in-out property <string> clicker-click-type: "Click type";
@@ -138,10 +136,10 @@ export global Tr {
     in-out property <string> macro-save-as-new: "Save as new";
     in-out property <string> macro-saved-macros: "Saved macros";
     in-out property <string> macro-new-macro: "New macro";
-    in-out property <string> macro-no-saved: "No saved macros yet — name your macro above and click Save";
+    in-out property <string> macro-no-saved: "No saved macros yet";
 
     // Trigger Tab
-    in-out property <string> trigger-desc: "Freezes screen on capture — click an object to auto-select or drag a box.";
+    in-out property <string> trigger-desc: "Press Capture, then click a button or drag a box";
     in-out property <string> trigger-capture: "Capture";
     in-out property <string> trigger-recapture: "Recapture";
     in-out property <string> trigger-match: "Match";
@@ -175,9 +173,6 @@ export global Tr {
     in-out property <string> settings-show-floating-bar: "Show floating bar";
     in-out property <string> settings-safety: "Safety";
     in-out property <string> settings-corner-stop: "Corner emergency stop";
-    in-out property <string> settings-target-window: "Target window";
-    in-out property <string> settings-any-window: "Any window (wherever I click)";
-    in-out property <string> settings-run-background: "Run in background";
     in-out property <string> settings-window: "Window";
     in-out property <string> settings-keep-running: "Keep running when closed";
     in-out property <string> settings-start-menu: "Show in Start Menu & Search";
@@ -194,7 +189,6 @@ export global Tr {
     // Plugins
     in-out property <string> nav-plugins: "Plugins";
     in-out property <string> plugins-title: "Plugins";
-    in-out property <string> plugins-subtitle: "Optional built-in modules. All disabled by default.";
     in-out property <string> plugins-search: "Search";
     in-out property <string> plugins-empty: "No matching plugins";
 
@@ -204,30 +198,18 @@ export global Tr {
     in-out property <string> hud-preview-clicks: "142 clicks";
 
     // Welcome Screen
-    in-out property <string> welcome-title: "Welcome to Relay v3";
-    in-out property <string> welcome-subtitle: "Auto-clicker, macros, and optional plugins for Windows";
+    in-out property <string> welcome-title: "Lean back, Relay clicks for you";
+    in-out property <string> welcome-subtitle: "Set it up once. It clicks, types and repeats while you do something else";
     in-out property <string> welcome-lang-change: "Change";
-    in-out property <string> welcome-get-started: "Get Started";
+    in-out property <string> welcome-get-started: "Get started";
     in-out property <string> welcome-skip: "Skip";
     in-out property <string> welcome-mouse-label: "Mouse";
-    in-out property <string> welcome-interval-fixed: "50.0 ms interval · fixed";
-    in-out property <string> welcome-steps-count: "3 steps";
-    in-out property <string> welcome-step-click: "Click";
-    in-out property <string> welcome-step-wait: "Wait";
-    in-out property <string> welcome-step-key: "Key";
     in-out property <string> welcome-guide-title: "How Relay works";
-    in-out property <string> welcome-guide-subtitle: "Three shortcuts cover every action";
     in-out property <string> welcome-guide-mouse-desc: "Auto-click or auto-scroll at your exact pace";
     in-out property <string> welcome-guide-macro-desc: "Record and replay clicks, keys, waits, and text";
     in-out property <string> welcome-guide-stop-title: "Emergency Stop";
     in-out property <string> welcome-guide-stop-desc: "Stop everything now, or flick cursor to a screen corner";
-    in-out property <string> welcome-status-mouse: "Mouse active · clicking every 50 ms";
-    in-out property <string> welcome-status-macro: "Macro running · 3 steps";
-    in-out property <string> welcome-status-stopped: "Stopped · corner failsafe ready";
-    in-out property <string> welcome-bg-title: "Choose a background";
-    in-out property <string> welcome-bg-subtitle: "Themes are backgrounds behind frosted glass";
-    in-out property <string> welcome-theme-stock: "Stock";
-    in-out property <string> welcome-preview-rate: "Click rate";
+    in-out property <string> welcome-bg-title: "Pick a theme";
     in-out property <string> welcome-plugins-title: "Add only what you need";
     in-out property <string> welcome-plugins-subtitle: "All 6 plugins start disabled";
     in-out property <string> welcome-back: "Back";
@@ -267,15 +249,12 @@ export global Tr {
 
     in-out property <string> plugins-back: "Back";
     in-out property <string> plugins-open-tab: "Open tab";
-    in-out property <string> plugins-mock-ready: "Ready";
-    in-out property <string> plugins-mock-clicks: "142 clicks";
     in-out property <string> plugins-mock-rec: "Rec";
-    in-out property <string> plugins-mock-start-mouse: "Start Mouse";
 
 
-    in-out property <string> themes-title: "Backgrounds";
-    in-out property <string> themes-section-builtin: "Built-in Backdrops";
-    in-out property <string> themes-section-custom: "Custom Background";
+    in-out property <string> themes-title: "Themes";
+    in-out property <string> themes-section-builtin: "Built in";
+    in-out property <string> themes-section-custom: "Custom theme";
     in-out property <string> themes-custom-none: "No file selected";
     in-out property <string> themes-custom-formats: "PNG, JPG, WebP, GIF, or MP4";
     in-out property <string> themes-choose-file: "Choose File";
@@ -283,14 +262,15 @@ export global Tr {
     in-out property <string> themes-fit-fill: "Fill";
     in-out property <string> themes-fit-original: "Original";
     in-out property <string> themes-dim: "Dim";
+    in-out property <string> themes-moving: "Moving themes";
     in-out property <string> themes-zoom: "Zoom";
     in-out property <string> themes-pan-x: "Pan X";
     in-out property <string> themes-pan-y: "Pan Y";
-    in-out property <string> themes-share-setup: "Share background setup";
+    in-out property <string> themes-share-setup: "Share theme";
     in-out property <string> themes-export: "Export";
     in-out property <string> themes-import: "Import";
 
-    in-out property <string> scheduler-title: "Scheduler";
+    in-out property <string> scheduler-title: "Timer";
     in-out property <string> scheduler-add-section: "Add Schedule";
     in-out property <string> scheduler-action: "Action";
     in-out property <string> scheduler-start-mouse: "Start Mouse";
@@ -350,25 +330,16 @@ export global Tr {
     in-out property <string> themes-share-section: "Share";
     in-out property <string> themes-reset-sliders: "Reset";
     in-out property <string> scheduler-countdown: "Countdown";
-    in-out property <string> scheduler-clock-time: "HH:MM";
-    in-out property <string> scheduler-label-placeholder: "Optional label / slot";
+    in-out property <string> scheduler-seconds: "seconds";
+    in-out property <string> scheduler-clock-time: "Clock time";
+    in-out property <string> scheduler-label-placeholder: "Name (optional)";
     in-out property <string> plugins-filter-all: "All";
     in-out property <string> plugins-filter-active: "Active";
     in-out property <string> plugins-filter-off: "Off";
-    in-out property <string> plugins-card-details: "Details";
     in-out property <string> plugins-status-on: "Active";
-    in-out property <string> plugins-status-off: "Off";
-    in-out property <string> plugins-detail-what-title: "What it does";
     in-out property <string> plugins-detail-how-title: "How to use";
     in-out property <string> plugins-enable-btn: "Enable plugin";
-    in-out property <string> plugins-mock-fixed: "Fixed";
-    in-out property <string> plugins-mock-natural: "Natural";
 
-    in-out property <string> themes-cat-all: "All";
-    in-out property <string> themes-cat-classic: "Classic";
-    in-out property <string> themes-cat-weather: "Weather";
-    in-out property <string> themes-cat-pixel: "Pixel art";
-    in-out property <string> themes-cat-ambient: "Ambient";
     in-out property <string> themes-preview-stock: "Stock";
     in-out property <string> plugins-install: "Install";
     in-out property <string> plugins-installing: "Installing...";
@@ -388,5 +359,5 @@ export global Tr {
     in-out property <string> a11y-minimize: "Minimize";
     in-out property <string> a11y-use-step: "Use this step";
     in-out property <string> nav-themes: "Themes";
-    in-out property <string> nav-scheduler: "Scheduler";
+    in-out property <string> nav-scheduler: "Timer";
 }

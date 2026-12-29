@@ -1,6 +1,6 @@
 import { Mac, Fx } from "../common/theme.slint";
 import { Tr } from "../common/i18n.slint";
-import { GlassFill, KbdCap, MacBtn, MacDivider, MacGroup, MacInput, MacSegmented } from "../common/widgets.slint";
+import { GlassFill, KbdCap, MacBtn, MacDivider, MacGroup, MacInput, MacSegmented, PageTitle, PageNote } from "../common/widgets.slint";
 
 export component TriggerTab inherits VerticalLayout {
     in property <string> color-area-text;
@@ -49,21 +49,12 @@ export component TriggerTab inherits VerticalLayout {
         HorizontalLayout {
             min-height: 32px;
             alignment: space-between;
-            Text {
+            PageTitle {
                 text: Tr.nav-trigger;
-                font-size: Tr.fs-18;
-                font-weight: 600;
-                color: Mac.label;
-                vertical-alignment: center;
             }
         }
 
-        Text {
-            text: Tr.trigger-desc;
-            font-size: Tr.fs-12;
-            color: Mac.label-sec;
-            wrap: word-wrap;
-        }
+        PageNote { text: Tr.trigger-desc; }
 
         // Group 1: Image Pattern & Search Scope
         MacGroup {
@@ -340,35 +331,7 @@ export component TriggerTab inherits VerticalLayout {
             }
         }
 
-        // Anti-cheat risk notice (quiet unboxed note)
-        HorizontalLayout {
-            padding-left: 2px;
-            padding-right: 2px;
-            padding-top: 2px;
-            spacing: 8px;
-            alignment: start;
-
-            Path {
-                width: 14px;
-                height: 14px;
-                y: 2px;
-                viewbox-width: 14;
-                viewbox-height: 14;
-                stroke: #D4D4D4;
-                stroke-width: 1.4px;
-                fill: transparent;
-                commands: "M 7 1.5 L 11.5 3.3 L 11.5 6.8 C 11.5 9.6 9.5 11.6 7 12.6 C 4.5 11.6 2.5 9.6 2.5 6.8 L 2.5 3.3 Z M 7 5.2 L 7 7.8 M 7 9.6 L 7 9.8";
-            }
-
-            Text {
-                horizontal-stretch: 1;
-                text: Tr.trigger-notice;
-                font-size: Tr.fs-12;
-                font-weight: 400;
-                color: #D4D4D4;
-                wrap: word-wrap;
-            }
-        }
+        PageNote { text: Tr.trigger-notice; icon: true; }
 
         Rectangle { vertical-stretch: 1; }
     }
@@ -376,10 +339,10 @@ export component TriggerTab inherits VerticalLayout {
     // Pinned footer
     Rectangle {
         height: 56px;
-        background: Mac.footer;
-        GlassFill { }
-        Rectangle { y: 0; width: parent.width; height: 1px; background: Mac.seam; }
-
+        // Nothing to say, nothing to show: the page runs on behind the button.
+        background: root.color-footer-sub == "" ? transparent : Mac.footer;
+        if root.color-footer-sub != "" : GlassFill { }
+        if root.color-footer-sub != "" : Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Mac.seam; }
         HorizontalLayout {
             padding-left: 20px;
             padding-right: 20px;
@@ -390,7 +353,7 @@ export component TriggerTab inherits VerticalLayout {
                 horizontal-stretch: 1;
                 text: root.color-footer-sub;
                 font-size: Tr.fs-13;
-                color: Mac.label-sec;
+                color: Mac.label;
                 vertical-alignment: center;
                 overflow: elide;
             }

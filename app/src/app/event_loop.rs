@@ -20,8 +20,12 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
     let mut last_live_bg_step: Option<Instant> = None;
     let mut cached_hz: u32 = detect_monitor_hz();
     let mut last_hz_check = Instant::now();
+    let mut last_motion_check: Option<Instant> = None;
     let mut last_admin_check = Instant::now();
     let mut admin_warned = false;
+    let mut save_warned = false;
+    // 1 ms Windows timer, held only while something on screen can animate.
+    let mut hi_res: Option<input::HighResTimerGuard> = Some(input::HighResTimerGuard::new());
     {
         let uw = ui.as_weak();
         let e = eng.clone();
@@ -49,6 +53,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                         } else {
                             u.set_win_reveal(1.0);
                         }
+                        callbacks::themes::restore_background();
                         let _ = u.show();
                         let hud_on = {
                             let c = lock_or_recover(&e.config);
@@ -226,6 +231,13 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                 if let Some(message) = e.take_notice() {
                     show_toast(&u, &mut s, message);
                 }
+                // One toast per failure streak.
+                if !storage::SAVE_FAILED.load(Ordering::Relaxed) {
+                    save_warned = false;
+                } else if !save_warned {
+                    save_warned = true;
+                    show_toast(&u, &mut s, i18n::t("toast_save_failed"));
+                }
             }
             if !matches!(
                 e.state.load(Ordering::Relaxed),
@@ -234,12 +246,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                 admin_warned = false;
             } else if !admin_warned && last_admin_check.elapsed() >= Duration::from_secs(1) {
                 last_admin_check = Instant::now();
-                let target = {
-                    let c = lock_or_recover(&e.config);
-                    let bg = c.safety.background_window_mode && c.safety.target_hwnd != 0;
-                    bg.then_some(c.safety.target_hwnd)
-                };
-                if input::is_input_blocked_by_admin(target) {
+                if input::is_input_blocked_by_admin() {
                     admin_warned = true;
                     e.notify(i18n::t("admin_app_blocked").to_string());
                 }
@@ -273,6 +280,12 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
             let win_visible = u.window().is_visible() && !u.window().is_minimized();
             let welcome_open = u.get_welcome_open();
             let fx_on = u.global::<Fx>().get_on();
+            if win_visible && last_motion_check.is_none_or(|t| t.elapsed() >= Duration::from_secs(3)) {
+                themes::refresh_system_motion();
+                last_motion_check = Some(Instant::now());
+            }
+            // Backgrounds move only if Relay, the Themes switch and Windows all say so.
+            let bg_moving = fx_on && s.theme_moving && themes::system_motion();
             let plugins_demo_open = u.get_active_tab() == plugins::TAB_PLUGINS && u.get_plugins_detail_open();
             if win_visible
                 && fx_on
@@ -299,8 +312,18 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                 s.live_bg = None;
                 input::trim_working_set();
             }
+            // In the tray (not merely minimized) the pictures on screen can go too.
+            let in_tray = !u.window().is_visible() && s.pick_mode == PickMode::None && !s.pick_hid_main;
+            if in_tray && !welcome_open && (!s.bg_released || !s.media_frames.is_empty()) {
+                callbacks::themes::release_background(&u, &mut s);
+            } else if win_visible && s.bg_released && u.window().size().width > 0 {
+                // Shown by a path that did not restore first, or for the first time.
+                drop(s);
+                callbacks::themes::restore_background();
+                s = st.borrow_mut();
+            }
             // Re-create live_bg lazily when window becomes visible again on a live scenic/pixel theme or Welcome Step 2.
-            if win_visible && fx_on && s.live_bg.is_none() {
+            if win_visible && bg_moving && s.live_bg.is_none() {
                 if welcome_open {
                     if u.get_welcome_step() == 2 {
                         let fx = u.get_welcome_theme() as u8;
@@ -324,17 +347,16 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                     }
                 }
             }
-            // Live backdrop stepping capped to 55ms (~18 FPS) and paused when Relay is not foreground.
-            let has_live_bg = s.live_bg.is_some();
+            // Moving themes run at up to 24 FPS, slower if frames are costly, and pause when Relay is not foreground.
             let win_focused = win_visible && input::is_own_window_foreground();
             let live_interval_ms = (1000u64 / cached_hz.max(30) as u64).max(4);
-            let live_bg_interval_ms: u64 = 55;
-            if win_focused && fx_on {
+            if win_focused && bg_moving {
                 let now = Instant::now();
                 let due = s.live_bg_next_at.is_none_or(|t| now >= t);
                 let mut stepped_live = false;
                 if s.media_frames.is_empty() && s.live_bg.is_some() {
-                    if let (true, Some(live)) = (due, s.live_bg.as_mut()) {
+                    let still = s.frame_governor.interval().is_none() && !welcome_open;
+                    if let (true, false, Some(live)) = (due, still, s.live_bg.as_mut()) {
                         let live_dt_s = last_live_bg_step
                             .map_or(dt_s, |t| now.duration_since(t).as_secs_f32().clamp(0.001, 0.1));
                         if welcome_open && u.get_welcome_step() == 2 {
@@ -368,14 +390,42 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                 }
                 if stepped_live {
                     last_live_bg_step = Some(now);
-                    s.live_bg_next_at = Some(now + Duration::from_millis(live_bg_interval_ms));
+                    // Welcome and demo animations share the thread, so only the main window is measured.
+                    if !welcome_open && !plugins_demo_open {
+                        s.frame_governor.frame_done();
+                    }
+                    let interval = s.frame_governor.interval().unwrap_or(Duration::from_millis(42));
+                    // A little early, or the timer's own jitter skips every other frame.
+                    s.live_bg_next_at = Some(now + interval.saturating_sub(Duration::from_millis(3)));
                 }
             }
-            let has_media_anim = s.media_frames.len() > 1;
+            // How often the background needs the timer; `None` when nothing of it moves.
+            let bg_interval_ms = if !bg_moving {
+                None
+            } else if s.media_frames.len() > 1 {
+                Some(55)
+            } else if s.live_bg.is_some() && s.media_frames.is_empty() {
+                s.frame_governor.interval().map(|d| d.as_millis() as u64)
+            } else {
+                None
+            };
             let anim_active = win_visible && fx_on && (welcome_open || plugins_demo_open);
-            // Monitor-Hz interval for Welcome/plugin demos, 33ms active, 55ms focused live backdrop, 250ms idle, 400ms hidden.
+            let cursor = input::get_cursor_pos();
+            // shortcut: hover animations of an unfocused window are noticed on the next tick (up to 250 ms).
+            let need_hi_res = s.pick_mode != PickMode::None
+                || input::is_point_in_own_window(cursor.0, cursor.1)
+                || (fx_on && s.hud.as_ref().is_some_and(|h| h.is_visible()))
+                || (win_visible && (win_focused || anim_active || u.window().has_active_animations()));
+            if need_hi_res != hi_res.is_some() {
+                hi_res = need_hi_res.then(input::HighResTimerGuard::new);
+            }
+            // Nothing on screen to update, so engine progress needs no fast refresh.
+            let off_screen = !win_visible && s.pick_mode == PickMode::None && s.hud.is_none();
+            // Monitor-Hz interval for Welcome/plugin demos, 33ms active, the background's own rate when focused, 250ms idle, 400ms hidden (200ms while busy).
             let want = if anim_active {
                 live_interval_ms
+            } else if off_screen && (active || s.update_downloading || s.cloud_downloading_id.is_some()) {
+                200
             } else if active
                 || bench_running
                 || s.pick_mode != PickMode::None
@@ -387,8 +437,8 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                 || s.cloud_downloading_id.is_some()
             {
                 33
-            } else if win_focused && fx_on && (has_live_bg || has_media_anim) {
-                live_bg_interval_ms
+            } else if let (true, Some(ms)) = (win_focused, bg_interval_ms) {
+                ms
             } else if win_visible {
                 250
             } else {

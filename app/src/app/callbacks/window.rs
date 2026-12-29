@@ -102,14 +102,12 @@ pub(crate) fn wire_window(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
                     u.set_active_nav_index(idx as i32);
                 }
                 u.set_clear_macro_armed(false);
-                u.set_win_menu_open(false);
                 u.set_lang_menu_open(false);
                 u.set_preset_menu_open(false);
                 u.set_color_macro_menu_open(false);
                 if cur_tab != plugins::TAB_PLUGINS {
                     u.set_plugins_detail_open(false);
                 }
-                s.clear_window_cache(u);
                 i18n::flags::clear_cache();
             }
             drop(s);

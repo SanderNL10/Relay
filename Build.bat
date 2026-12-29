@@ -2,6 +2,8 @@
 setlocal EnableDelayedExpansion
 chcp 65001 >nul
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
+rem Started from PowerShell 7, its module path would hide Get-FileHash from the older powershell used below.
+set "PSModulePath="
 
 set "HOST_ARCH=%PROCESSOR_ARCHITECTURE%"
 if defined PROCESSOR_ARCHITEW6432 set "HOST_ARCH=%PROCESSOR_ARCHITEW6432%"
@@ -117,6 +119,11 @@ if not "%RELAY_SKIP_TESTS%"=="1" (
 ) else (
     echo %DIM%[SKIP]%RESET% Skipping tests ^(RELAY_SKIP_TESTS=1^)
 )
+
+rem Keep private build paths out of the released exes. Cargo adds these to the flags in app\.cargo\config.toml.
+rem shortcut: Cargo splits on spaces, so a user folder with a space needs another way.
+set "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=--remap-path-prefix=%USERPROFILE%=~"
+set "CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS=--remap-path-prefix=%USERPROFILE%=~"
 
 if /I "%MODE%"=="x64" goto :build_x64
 if /I "%MODE%"=="arm64" goto :build_arm64

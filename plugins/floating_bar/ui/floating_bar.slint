@@ -1,13 +1,14 @@
-import { Mac, Fx } from "../../../app/ui/theme.slint";
-import { Tr } from "../../../app/ui/i18n.slint";
-import { MacBtn } from "../../../app/ui/widgets.slint";
-import { DragGrip, IconClose } from "../../../app/ui/icons.slint";
+import { Mac, Fx } from "../../../app/ui/common/theme.slint";
+import { Tr } from "../../../app/ui/common/i18n.slint";
+import { MacBtn } from "../../../app/ui/common/widgets.slint";
+import { DragGrip, IconClose } from "../../../app/ui/common/icons.slint";
 
 export { Fx, Mac, Tr }
 
 export component FloatingBarWindow inherits Window {
     default-font-family: Tr.font-family;
-    title: Tr.hud-bar-title;
+    in property <string> bar-title: "Relay Bar";
+    title: root.bar-title;
     in-out property <length> bar-width: 432px;
     width: root.bar-width;
     height: 44px;

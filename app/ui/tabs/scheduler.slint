@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Mac, ScheduleRowItem } from "../common/theme.slint";
 import { Tr } from "../common/i18n.slint";
-import { MacBtn, MacDivider, MacGroup, MacInput, MacSegmented, MacSwitch, SectionLabel } from "../common/widgets.slint";
+import { MacBtn, MacDivider, MacGroup, MacInput, MacSegmented, MacSwitch, SectionLabel, PageTitle, PageText } from "../common/widgets.slint";
 
 export component SchedulerTab inherits VerticalLayout {
     in property <[ScheduleRowItem]> rows;
@@ -24,23 +24,12 @@ export component SchedulerTab inherits VerticalLayout {
     spacing: 12px;
 
     HorizontalLayout {
+        padding-right: 72px;
         min-height: 32px;
         alignment: space-between;
         spacing: 12px;
-        Text {
-            text: Tr.scheduler-title;
-            font-size: Tr.fs-18;
-            font-weight: 600;
-            color: Mac.label;
-            vertical-alignment: center;
-        }
-        if root.status-text != "" : Text {
-            text: root.status-text;
-            font-size: Tr.fs-12;
-            color: Mac.label-sec;
-            vertical-alignment: center;
-            overflow: elide;
-        }
+        PageTitle { text: Tr.scheduler-title; }
+        if root.status-text != "" : PageText { text: root.status-text; font-size: Tr.fs-12; }
     }
 
     SectionLabel { text: Tr.scheduler-add-section; }
@@ -74,6 +63,13 @@ export component SchedulerTab inherits VerticalLayout {
                     y: (parent.height - self.height) / 2;
                     text <=> root.time-text;
                     placeholder: root.mode == 0 ? "60" : "14:30";
+                }
+
+                if root.mode == 0 : Text {
+                    text: Tr.scheduler-seconds;
+                    font-size: Tr.fs-12;
+                    color: Mac.label-sec;
+                    vertical-alignment: center;
                 }
             }
 

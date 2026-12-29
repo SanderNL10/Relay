@@ -1,7 +1,7 @@
 //! Themes & Backgrounds plugin backend.
 //!
-//! Provides 22 procedural backdrops across 4 categories (Classic, Weather, Pixel Art,
-//! Ambient) plus custom Image/GIF/Video media under neutral frosted dark graphite glass.
+//! Eight painted scenes with gentle motion, plus custom Image/GIF/Video media, under frosted dark
+//! glass.
 //!
 //! Scenes and media are drawn by the `themes` plugin; Relay keeps the preset list and chrome colors.
 
@@ -10,310 +10,122 @@ use crate::plugins::host::{Handle, Service};
 use slint::{Color, ComponentHandle};
 use std::ffi::c_void;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const MAX_THEME_JSON_BYTES: u64 = 64 * 1024;
 // Half the window at 100% scaling: sharp enough for soft scenery.
-const LIVE_W: u32 = 440;
-const LIVE_H: u32 = 370;
-pub const PIXEL_LIVE_W: u32 = 160;
-pub const PIXEL_LIVE_H: u32 = 135;
+const LIVE_W: u32 = 880;
+const LIVE_H: u32 = 740;
 pub const THUMB_W: u32 = 320;
 pub const THUMB_H: u32 = 270;
-pub const PIXEL_THUMB_W: u32 = 80;
-pub const PIXEL_THUMB_H: u32 = 68;
 
 /// Scene time shown in stills.
 const STILL_AT_SEC: f32 = 1.45;
-
-pub const CAT_CLASSIC: i32 = 0;
-pub const CAT_WEATHER: i32 = 1;
-pub const CAT_PIXEL: i32 = 2;
-pub const CAT_AMBIENT: i32 = 3;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ThemePreset {
     pub id: &'static str,
     pub name: &'static str,
     pub name_key: &'static str,
-    /// 0 = Stock (none), 1..=5 = Classic, 6..=12 = Weather, 13..=18 = Pixel Art, 19..=21 = Ambient
+    /// 0 = Stock (none), 32..=39 = the painted scenes.
     pub effect_id: u8,
-    /// 0 = Classic, 1 = Weather, 2 = Pixel Art, 3 = Ambient
-    pub category: i32,
-    pub is_pixel: bool,
-    pub accent_hex: &'static str,
+    /// The closest scene of a Themes plugin older than 3.0, which does not know `effect_id`.
+    old_effect_id: u8,
     pub swatch_top: &'static str,
     pub swatch_mid: &'static str,
     pub swatch_bot: &'static str,
 }
 
 pub static PRESETS: &[ThemePreset] = &[
-    // Classic (6) — IDs/effect_ids 0..=5 kept intact for config & .relay backup compatibility.
     ThemePreset {
         id: "stock",
         name: "Stock",
         name_key: "welcome_theme_stock",
         effect_id: 0,
-        category: CAT_CLASSIC,
-        is_pixel: false,
-        accent_hex: "#FFFFFF",
+        old_effect_id: 0,
         swatch_top: "#222222",
         swatch_mid: "#1A1A1A",
         swatch_bot: "#121212",
     },
     ThemePreset {
-        id: "sunset",
-        name: "Sunset",
-        name_key: "welcome_theme_sunset",
-        effect_id: 4,
-        category: CAT_CLASSIC,
-        is_pixel: false,
-        accent_hex: "#FFAE73",
-        swatch_top: "#18173A",
-        swatch_mid: "#6B3166",
-        swatch_bot: "#E57A44",
+        id: "rainy_window",
+        name: "Rainy Window",
+        name_key: "theme_name_rainy_window",
+        effect_id: 32,
+        old_effect_id: 1,
+        swatch_top: "#43343C",
+        swatch_mid: "#4A3A42",
+        swatch_bot: "#46261C",
     },
     ThemePreset {
-        id: "rain",
-        name: "Rain",
-        name_key: "welcome_theme_rain",
-        effect_id: 1,
-        category: CAT_CLASSIC,
-        is_pixel: false,
-        accent_hex: "#8AB8FF",
-        swatch_top: "#0E1A30",
-        swatch_mid: "#1C3252",
-        swatch_bot: "#243E62",
+        id: "snow_cabin",
+        name: "Snow Cabin",
+        name_key: "theme_name_snow_cabin",
+        effect_id: 33,
+        old_effect_id: 2,
+        swatch_top: "#6C749C",
+        swatch_mid: "#3B3542",
+        swatch_bot: "#7A6D82",
     },
     ThemePreset {
-        id: "snow",
-        name: "Snow",
-        name_key: "welcome_theme_snow",
-        effect_id: 2,
-        category: CAT_CLASSIC,
-        is_pixel: false,
-        accent_hex: "#C8E1FF",
-        swatch_top: "#0E1A38",
-        swatch_mid: "#223A66",
-        swatch_bot: "#3C5C8C",
+        id: "fireside",
+        name: "Fireside",
+        name_key: "theme_name_fireside",
+        effect_id: 34,
+        old_effect_id: 20,
+        swatch_top: "#422925",
+        swatch_mid: "#55362E",
+        swatch_bot: "#723923",
     },
     ThemePreset {
-        id: "thunder",
-        name: "Thunder",
-        name_key: "welcome_theme_thunder",
-        effect_id: 3,
-        category: CAT_CLASSIC,
-        is_pixel: false,
-        accent_hex: "#A8C4FF",
-        swatch_top: "#0E1224",
-        swatch_mid: "#222A4A",
-        swatch_bot: "#121830",
+        id: "campfire",
+        name: "Campfire",
+        name_key: "theme_name_campfire",
+        effect_id: 35,
+        old_effect_id: 14,
+        swatch_top: "#666A92",
+        swatch_mid: "#4E3F4C",
+        swatch_bot: "#4E362E",
     },
     ThemePreset {
-        id: "aurora",
-        name: "Aurora",
-        name_key: "welcome_theme_aurora",
-        effect_id: 5,
-        category: CAT_CLASSIC,
-        is_pixel: false,
-        accent_hex: "#5EEAD4",
-        swatch_top: "#08142A",
-        swatch_mid: "#0E4C4E",
-        swatch_bot: "#16385C",
-    },
-    // Weather (7) — effect_id 6..=12
-    ThemePreset {
-        id: "monsoon",
-        name: "Monsoon",
-        name_key: "theme_name_monsoon",
-        effect_id: 6,
-        category: CAT_WEATHER,
-        is_pixel: false,
-        accent_hex: "#67E8F9",
-        swatch_top: "#0A1C26",
-        swatch_mid: "#163844",
-        swatch_bot: "#0E242E",
+        id: "night_train",
+        name: "Night Train",
+        name_key: "theme_name_night_train",
+        effect_id: 36,
+        old_effect_id: 2,
+        swatch_top: "#572A1D",
+        swatch_mid: "#6F5660",
+        swatch_bot: "#321B1F",
     },
     ThemePreset {
-        id: "golden_fog",
-        name: "Golden Mist",
-        name_key: "theme_name_golden_fog",
-        effect_id: 7,
-        category: CAT_WEATHER,
-        is_pixel: false,
-        accent_hex: "#FCD34D",
-        swatch_top: "#1C1A20",
-        swatch_mid: "#9C723E",
-        swatch_bot: "#3E2E22",
+        id: "greenhouse",
+        name: "Greenhouse",
+        name_key: "theme_name_greenhouse",
+        effect_id: 37,
+        old_effect_id: 5,
+        swatch_top: "#516468",
+        swatch_mid: "#565048",
+        swatch_bot: "#452F1F",
     },
     ThemePreset {
-        id: "sakura_breeze",
-        name: "Sakura Breeze",
-        name_key: "theme_name_sakura_breeze",
-        effect_id: 8,
-        category: CAT_WEATHER,
-        is_pixel: false,
-        accent_hex: "#F9A8D4",
-        swatch_top: "#141634",
-        swatch_mid: "#844A6C",
-        swatch_bot: "#2E1E3A",
+        id: "corner_cafe",
+        name: "Corner Cafe",
+        name_key: "theme_name_corner_cafe",
+        effect_id: 38,
+        old_effect_id: 13,
+        swatch_top: "#4F4C62",
+        swatch_mid: "#7E5651",
+        swatch_bot: "#6E5248",
     },
     ThemePreset {
-        id: "autumn_wind",
-        name: "Autumn Wind",
-        name_key: "theme_name_autumn_wind",
-        effect_id: 9,
-        category: CAT_WEATHER,
-        is_pixel: false,
-        accent_hex: "#FB923C",
-        swatch_top: "#1C2036",
-        swatch_mid: "#B26038",
-        swatch_bot: "#3A221C",
-    },
-    ThemePreset {
-        id: "blizzard",
-        name: "Blizzard",
-        name_key: "theme_name_blizzard",
-        effect_id: 10,
-        category: CAT_WEATHER,
-        is_pixel: false,
-        accent_hex: "#E0F2FE",
-        swatch_top: "#182638",
-        swatch_mid: "#364E66",
-        swatch_bot: "#54708A",
-    },
-    ThemePreset {
-        id: "starfield",
-        name: "Clear Night",
-        name_key: "theme_name_starfield",
-        effect_id: 11,
-        category: CAT_WEATHER,
-        is_pixel: false,
-        accent_hex: "#C4B5FD",
-        swatch_top: "#060A1C",
-        swatch_mid: "#0E1638",
-        swatch_bot: "#18224A",
-    },
-    ThemePreset {
-        id: "desert_dusk",
-        name: "Desert Dusk",
-        name_key: "theme_name_desert_dusk",
-        effect_id: 12,
-        category: CAT_WEATHER,
-        is_pixel: false,
-        accent_hex: "#FDBA74",
-        swatch_top: "#1C1636",
-        swatch_mid: "#DA6C3E",
-        swatch_bot: "#4C221C",
-    },
-    // Pixel Art (6) — effect_id 13..=18
-    ThemePreset {
-        id: "px_night_city",
-        name: "Pixel City",
-        name_key: "theme_name_px_night_city",
-        effect_id: 13,
-        category: CAT_PIXEL,
-        is_pixel: true,
-        accent_hex: "#F472B6",
-        swatch_top: "#0A0A1A",
-        swatch_mid: "#2E1848",
-        swatch_bot: "#0A0A16",
-    },
-    ThemePreset {
-        id: "px_campfire",
-        name: "Pixel Campfire",
-        name_key: "theme_name_px_campfire",
-        effect_id: 14,
-        category: CAT_PIXEL,
-        is_pixel: true,
-        accent_hex: "#FB923C",
-        swatch_top: "#0A0C1E",
-        swatch_mid: "#1E2642",
-        swatch_bot: "#58301C",
-    },
-    ThemePreset {
-        id: "px_rainy_window",
-        name: "Pixel Window",
-        name_key: "theme_name_px_rainy_window",
-        effect_id: 15,
-        category: CAT_PIXEL,
-        is_pixel: true,
-        accent_hex: "#93C5FD",
-        swatch_top: "#0A1226",
-        swatch_mid: "#1C2A4A",
-        swatch_bot: "#1A1416",
-    },
-    ThemePreset {
-        id: "px_ocean_sunset",
-        name: "Pixel Ocean",
-        name_key: "theme_name_px_ocean_sunset",
-        effect_id: 16,
-        category: CAT_PIXEL,
-        is_pixel: true,
-        accent_hex: "#F43F5E",
-        swatch_top: "#160E30",
-        swatch_mid: "#EC724A",
-        swatch_bot: "#100E26",
-    },
-    ThemePreset {
-        id: "px_space_station",
-        name: "Pixel Orbit",
-        name_key: "theme_name_px_space_station",
-        effect_id: 17,
-        category: CAT_PIXEL,
-        is_pixel: true,
-        accent_hex: "#60A5FA",
-        swatch_top: "#050710",
-        swatch_mid: "#1C56B2",
-        swatch_bot: "#161A26",
-    },
-    ThemePreset {
-        id: "px_arcade",
-        name: "Pixel Arcade",
-        name_key: "theme_name_px_arcade",
-        effect_id: 18,
-        category: CAT_PIXEL,
-        is_pixel: true,
-        accent_hex: "#E879F9",
-        swatch_top: "#0E0622",
-        swatch_mid: "#AC3086",
-        swatch_bot: "#0E061E",
-    },
-    // Ambient (3) — effect_id 19..=21
-    ThemePreset {
-        id: "cyber_neon",
-        name: "Cyber Neon",
-        name_key: "theme_name_cyber_neon",
-        effect_id: 19,
-        category: CAT_AMBIENT,
-        is_pixel: false,
-        accent_hex: "#22D3EE",
-        swatch_top: "#0A0C1A",
-        swatch_mid: "#5E1E5C",
-        swatch_bot: "#105064",
-    },
-    ThemePreset {
-        id: "lofi_hearth",
-        name: "Warm Hearth",
-        name_key: "theme_name_lofi_hearth",
-        effect_id: 20,
-        category: CAT_AMBIENT,
-        is_pixel: false,
-        accent_hex: "#F59E0B",
-        swatch_top: "#120C0A",
-        swatch_mid: "#6E3418",
-        swatch_bot: "#A85622",
-    },
-    ThemePreset {
-        id: "abyssal",
-        name: "Abyssal Deep",
-        name_key: "theme_name_abyssal",
-        effect_id: 21,
-        category: CAT_AMBIENT,
-        is_pixel: false,
-        accent_hex: "#2DD4BF",
-        swatch_top: "#0A344A",
-        swatch_mid: "#081C32",
-        swatch_bot: "#040C1C",
+        id: "boathouse",
+        name: "Boathouse",
+        name_key: "theme_name_boathouse",
+        effect_id: 39,
+        old_effect_id: 4,
+        swatch_top: "#64616D",
+        swatch_mid: "#5B3D41",
+        swatch_bot: "#453436",
     },
 ];
 
@@ -334,14 +146,18 @@ pub fn parse_hex_color(s: &str) -> Option<(u8, u8, u8, u8)> {
     Some((r, g, b, a))
 }
 
-/// Finds a built-in background preset by ID, mapping legacy palette IDs cleanly.
+/// Finds a painted scene by ID. Themes from older versions become the closest scene.
 pub fn find_preset(id: &str) -> &'static ThemePreset {
     let mapped = match id {
         "graphite" | "snow_light" => "stock",
-        "midnight_blue" => "rain",
-        "emerald_glass" => "aurora",
-        "sunset_amber" => "sunset",
-        "rose_velvet" => "aurora",
+        "rain" | "thunder" | "monsoon" | "midnight_blue" | "px_rainy_window" => "rainy_window",
+        "snow" | "aurora" | "blizzard" | "emerald_glass" | "rose_velvet" => "snow_cabin",
+        "sunset" | "sunset_amber" | "golden_fog" | "autumn_wind" | "px_ocean_sunset" => "boathouse",
+        "starfield" | "desert_dusk" | "px_campfire" => "campfire",
+        "px_night_city" | "cyber_neon" | "px_arcade" => "corner_cafe",
+        "px_space_station" | "abyssal" => "night_train",
+        "sakura_breeze" => "greenhouse",
+        "lofi_hearth" => "fireside",
         other => other,
     };
     PRESETS
@@ -357,16 +173,8 @@ pub fn find_preset_by_effect(effect_id: u8) -> &'static ThemePreset {
         .unwrap_or(&PRESETS[0])
 }
 
-pub fn preset_is_pixel(effect_id: u8) -> bool {
-    find_preset_by_effect(effect_id).is_pixel
-}
-
-pub fn live_dimensions_for_effect(effect_id: u8) -> (u32, u32) {
-    if preset_is_pixel(effect_id) {
-        (PIXEL_LIVE_W, PIXEL_LIVE_H)
-    } else {
-        (LIVE_W, LIVE_H)
-    }
+pub fn live_dimensions_for_effect(_effect_id: u8) -> (u32, u32) {
+    (LIVE_W, LIVE_H)
 }
 
 /// Exports background settings (`ThemeConfig`) to a portable `.json` file.
@@ -415,15 +223,6 @@ fn theme_shadow_rgb(preset: &ThemePreset) -> (u8, u8, u8) {
     (ch(t.0, m.0, b.0), ch(t.1, m.1, b.1), ch(t.2, m.2, b.2))
 }
 
-/// Theme accent blended with 30% white for calm chrome, plus whether dark text reads on it.
-fn accent_rgb(preset: &ThemePreset) -> (u8, u8, u8, bool) {
-    let (r0, g0, b0, _) = parse_hex_color(preset.accent_hex).unwrap_or((0xFF, 0xFF, 0xFF, 0xFF));
-    let mix = |c: u8| (c as f32 * 0.70 + 255.0 * 0.30).round().clamp(0.0, 255.0) as u8;
-    let (r, g, b) = (mix(r0), mix(g0), mix(b0));
-    let lum = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32) / 255.0;
-    (r, g, b, lum > 0.52)
-}
-
 /// Solid `0xRRGGBB` colors for windows with no scene behind them (spot editor, Floating Mini Bar).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
@@ -466,7 +265,6 @@ pub fn opaque_palette(preset_id: &str) -> Palette {
     let rgb = |r: u8, g: u8, b: u8| u32::from_be_bytes([0, r, g, b]);
     let (sr, sg, sb) = theme_shadow_rgb(preset);
     let lift = |n: u8| rgb(sr + n, sg + n, sb + n + n / 4);
-    let (r, g, b, dark_text) = accent_rgb(preset);
     Palette {
         window: lift(8),
         surface: lift(14),
@@ -475,9 +273,10 @@ pub fn opaque_palette(preset_id: &str) -> Palette {
         btn: lift(24),
         btn_hover: lift(34),
         btn_press: lift(16),
-        accent: rgb(r, g, b),
-        accent_hover: rgb(r.saturating_add(14), g.saturating_add(14), b.saturating_add(14)),
-        on_accent: if dark_text { 0x09090B } else { 0xFFFFFF },
+        // Selection stays calm white on a painting; a tint would fight with it.
+        accent: STOCK_PALETTE.accent,
+        accent_hover: STOCK_PALETTE.accent_hover,
+        on_accent: STOCK_PALETTE.on_accent,
     }
 }
 
@@ -492,8 +291,7 @@ pub fn active_palette(cfg: &crate::data::types::AppConfig) -> Palette {
 
 pub fn apply_palette(mac: crate::Mac<'_>, p: &Palette) {
     let c = |v: u32| Color::from_argb_encoded(0xFF00_0000 | v);
-    let soft_alpha = if *p == STOCK_PALETTE { 0x1A00_0000 } else { 0x2600_0000 };
-    let soft = Color::from_argb_encoded(soft_alpha | p.accent);
+    let soft = Color::from_argb_encoded(0x1A00_0000 | p.accent);
     mac.set_window(c(p.window));
     mac.set_surface_overlay(c(p.surface));
     mac.set_group(c(p.group));
@@ -533,6 +331,7 @@ mod palette_tests {
         assert_eq!(opaque_palette("stock"), STOCK_PALETTE);
         for preset in PRESETS {
             let p = opaque_palette(preset.id);
+            assert_eq!(p.accent, STOCK_PALETTE.accent);
             assert!(contrast(p.accent, p.on_accent) >= 4.5, "{}: accent text", preset.id);
             assert!(contrast(p.window, 0xFFFFFF) >= 7.0, "{}: window text", preset.id);
             if preset.effect_id != 0 {
@@ -543,8 +342,7 @@ mod palette_tests {
 }
 
 /// Switches Relay's UI surfaces between opaque neutral graphite (`bg_active = false`)
-/// and hue-tinted translucent frosted glass (`bg_active = true`) with a restrained
-/// per-theme accent (pure monochrome white when `stock` or inactive).
+/// and hue-tinted translucent frosted glass (`bg_active = true`). The accent is always white.
 pub fn apply_chrome_for_background(
     ui: &crate::MainWindow,
     bg_active: bool,
@@ -552,29 +350,10 @@ pub fn apply_chrome_for_background(
 ) {
     let mac = ui.global::<crate::Mac>();
     let preset = find_preset(preset_id);
-    let themed = bg_active && preset.effect_id != 0;
-
-    let (accent, accent_hover, accent_soft, on_accent) = if themed {
-        let (r, g, b, dark_text) = accent_rgb(preset);
-        let on = if dark_text {
-            Color::from_rgb_u8(0x09, 0x09, 0x0B)
-        } else {
-            Color::from_rgb_u8(0xFF, 0xFF, 0xFF)
-        };
-        (
-            Color::from_rgb_u8(r, g, b),
-            Color::from_rgb_u8(r.saturating_add(14), g.saturating_add(14), b.saturating_add(14)),
-            Color::from_argb_u8(0x26, r, g, b),
-            on,
-        )
-    } else {
-        (
-            Color::from_rgb_u8(0xFF, 0xFF, 0xFF),
-            Color::from_rgb_u8(0xF0, 0xF0, 0xF0),
-            Color::from_argb_u8(0x1A, 0xFF, 0xFF, 0xFF),
-            Color::from_rgb_u8(0x09, 0x09, 0x0B),
-        )
-    };
+    let accent = Color::from_rgb_u8(0xFF, 0xFF, 0xFF);
+    let accent_hover = Color::from_rgb_u8(0xF0, 0xF0, 0xF0);
+    let accent_soft = Color::from_argb_u8(0x1A, 0xFF, 0xFF, 0xFF);
+    let on_accent = Color::from_rgb_u8(0x09, 0x09, 0x0B);
 
     mac.set_accent(accent);
     mac.set_accent_hover(accent_hover);
@@ -590,14 +369,14 @@ pub fn apply_chrome_for_background(
         } else {
             (0x0C, 0x0C, 0x10)
         };
-        let (chip_a, chip_act_a) = if preset.is_pixel { (0x52, 0x6E) } else { (0x36, 0x54) };
+        let (chip_a, chip_act_a) = (0xA0, 0xB0);
         // The frosted glass picture already holds the panel color, so panels add nothing on top.
         let clear = Color::from_argb_u8(0, 0, 0, 0);
         mac.set_window(clear);
         mac.set_sidebar(clear);
         mac.set_footer(clear);
         mac.set_group(clear);
-        mac.set_well(Color::from_argb_u8(0x48, 0x00, 0x00, 0x00));
+        mac.set_well(Color::from_argb_u8(0xA0, 0x00, 0x00, 0x00));
         mac.set_surface_overlay(Color::from_argb_u8(
             0xEE,
             sr.saturating_add(8),
@@ -671,15 +450,106 @@ pub fn clear_background(ui: &crate::MainWindow) {
     show_background(ui, Shown { sharp: Default::default(), glass: Default::default() });
 }
 
-/// Color of the frosted glass, `0xAARRGGBB`. Pixel art has hard, bright details, so it gets more.
+/// Color of the frosted glass, `0xAARRGGBB`.
 fn glass_tint(effect: u8) -> u32 {
     let preset = find_preset_by_effect(effect);
-    let ((r, g, b), a) = match (preset.effect_id, preset.is_pixel) {
-        (0, _) => ((0x0C, 0x0C, 0x10), 0x8Cu32),
-        (_, true) => (theme_shadow_rgb(preset), 0x9C),
-        (_, false) => (theme_shadow_rgb(preset), 0x84),
+    let ((r, g, b), a) = match preset.effect_id {
+        0 => ((0x0C, 0x0C, 0x10), 0xA4u32),
+        _ => (theme_shadow_rgb(preset), 0xA4),
     };
     a << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32
+}
+
+/// Frame time and the UI thread time one frame may cost, for 24, 15 and 10 frames a second.
+const FRAME_MS: [u64; 3] = [42, 66, 100];
+const BUDGET_MS: [f32; 3] = [8.0, 16.0, 30.0];
+const FRAMES_PER_SAMPLE: u32 = 24;
+
+/// Slows moving themes down, and finally stops them, on a PC where a frame costs too much.
+/// Decides by measured cost, never by guessing the hardware.
+#[derive(Default)]
+pub struct FrameGovernor {
+    level: usize,
+    slow: u8,
+    fast: u8,
+    frames: u32,
+    /// Thread time when the sample started, and the time of the last frame.
+    since: Option<(std::time::Duration, std::time::Instant)>,
+}
+
+impl FrameGovernor {
+    /// Time between frames; `None` once the picture should stay still.
+    pub fn interval(&self) -> Option<std::time::Duration> {
+        FRAME_MS.get(self.level).map(|ms| std::time::Duration::from_millis(*ms))
+    }
+
+    /// Call after each frame. The thread time between frames includes painting it.
+    pub fn frame_done(&mut self) {
+        let (cpu, now) = (thread_cpu_time(), std::time::Instant::now());
+        match self.since {
+            // A pause, so the time in between says nothing about frames.
+            Some((start, last)) if now.duration_since(last).as_millis() < 500 => {
+                self.frames += 1;
+                if self.frames >= FRAMES_PER_SAMPLE {
+                    self.record(cpu.saturating_sub(start).as_secs_f32() * 1000.0 / self.frames as f32);
+                    (self.frames, self.since) = (0, Some((cpu, now)));
+                } else {
+                    self.since = Some((start, now));
+                }
+            }
+            _ => (self.frames, self.since) = (0, Some((cpu, now))),
+        }
+    }
+
+    /// Three slow samples in a row step down; ten clearly fast ones step back up. A still picture
+    /// stays still until the theme is applied again.
+    fn record(&mut self, ms_per_frame: f32) {
+        if self.level >= FRAME_MS.len() {
+            return;
+        }
+        let slow = ms_per_frame > BUDGET_MS[self.level];
+        let fast = self.level > 0 && ms_per_frame < BUDGET_MS[self.level - 1] * 0.6;
+        self.slow = if slow { self.slow + 1 } else { 0 };
+        self.fast = if fast { self.fast + 1 } else { 0 };
+        if self.slow >= 3 {
+            (self.level, self.slow) = (self.level + 1, 0);
+        } else if self.fast >= 10 {
+            (self.level, self.fast) = (self.level - 1, 0);
+        }
+    }
+}
+
+fn thread_cpu_time() -> std::time::Duration {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
+    let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+    // SAFETY: the pseudo handle of this thread and four writable FILETIMEs.
+    if unsafe { GetThreadTimes(GetCurrentThread(), &mut created, &mut exited, &mut kernel, &mut user) } == 0 {
+        return std::time::Duration::ZERO;
+    }
+    let ticks = |t: FILETIME| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64;
+    std::time::Duration::from_nanos((ticks(kernel) + ticks(user)) * 100)
+}
+
+static SYSTEM_MOTION: AtomicBool = AtomicBool::new(true);
+
+/// Re-reads whether Windows wants things to move: animation effects on and battery saver off.
+pub fn refresh_system_motion() {
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION};
+    let mut animations: i32 = 1;
+    // SAFETY: both calls only write the value passed in; a failed call leaves the default.
+    let saver = unsafe {
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&mut animations as *mut i32).cast(), 0);
+        let mut power: SYSTEM_POWER_STATUS = std::mem::zeroed();
+        GetSystemPowerStatus(&mut power) != 0 && power.SystemStatusFlag == 1
+    };
+    SYSTEM_MOTION.store(animations != 0 && !saver, Ordering::Relaxed);
+}
+
+pub fn system_motion() -> bool {
+    SYSTEM_MOTION.load(Ordering::Relaxed)
 }
 
 type Pixels = slint::SharedPixelBuffer<slint::Rgb8Pixel>;
@@ -691,6 +561,8 @@ pub struct LiveBgRenderer {
     handle: Handle<ThemesService>,
     w: u32,
     h: u32,
+    /// The installed plugin predates the painted scenes and gets `old_effect_id` instead.
+    old_plugin: bool,
     /// Sharp and glass, used in turns: one pair is on screen while the other is drawn.
     frames: [[Pixels; 2]; 2],
     effect: u8,
@@ -703,7 +575,9 @@ impl LiveBgRenderer {
         let (w, h) = (w.max(16), h.max(16));
         let handle = Self::open(w, h)?;
         let frames = std::array::from_fn(|_| std::array::from_fn(|_| Pixels::new(0, 0)));
-        Some(Self { handle, w, h, frames, effect: 0, fade: None })
+        // Effect 0 is no scene: old plugins answer with flat graphite, new ones with white.
+        let old_plugin = handle.call(|s, p| unsafe { (s.renderer_step)(p, 0, 0.0, 0).as_bytes().first() == Some(&0x17) })?;
+        Some(Self { handle, w, h, old_plugin, frames, effect: 0, fade: None })
     }
 
     fn open(w: u32, h: u32) -> Option<Handle<ThemesService>> {
@@ -718,19 +592,14 @@ impl LiveBgRenderer {
         Self::with_size(w, h)
     }
 
-    /// Pixel art and scenery are drawn at different sizes.
-    fn fit(&mut self, effect: u8) -> Option<()> {
-        let size = live_dimensions_for_effect(effect);
-        if size != (self.w, self.h) {
-            self.handle = Self::open(size.0, size.1)?;
-            (self.w, self.h) = size;
-        }
-        Some(())
+    /// The number the installed plugin knows this scene by.
+    fn plugin_effect(&self, effect: u8) -> u8 {
+        if self.old_plugin { find_preset_by_effect(effect).old_effect_id } else { effect }
     }
 
     /// Advances the scene by `dt_sec` and returns it as an image.
     pub fn step(&mut self, effect: u8, dt_sec: f32, dim_pct: u32) -> Option<slint::Image> {
-        self.fit(effect)?;
+        let effect = self.plugin_effect(effect);
         self.handle
             .call(|s, p| unsafe {
                 let frame = (s.renderer_step)(p, effect, dt_sec, dim_pct);
@@ -742,16 +611,15 @@ impl LiveBgRenderer {
     /// Advances the scene by `dt_sec` and draws it as large as `size`, so showing it is a plain
     /// copy. With `fade` on, a different scene than last time fades in over the next frames.
     pub fn draw(&mut self, effect: u8, dt_sec: f32, dim_pct: u32, size: slint::PhysicalSize, fade: bool) -> Option<Shown> {
-        self.fit(effect)?;
         let on_screen = &self.frames[0];
         if effect != self.effect {
             let can_fade = fade && self.effect != 0 && on_screen[0].width() == size.width && on_screen[0].height() == size.height;
             self.fade = can_fade.then(|| (on_screen.clone(), 0));
             self.effect = effect;
         }
-        // Headings sit right on the picture, and pixel art is full of small bright blocks.
-        let dim_pct = if preset_is_pixel(effect) { 100 - (100 - dim_pct.min(100)) * 66 / 100 } else { dim_pct };
-        self.present(size, glass_tint(effect), |s, p, out| unsafe {
+        let tint = glass_tint(effect);
+        let effect = self.plugin_effect(effect);
+        self.present(size, tint, |s, p, out| unsafe {
             (s.renderer_draw)(p, effect, dt_sec, dim_pct, out)
         })
     }
@@ -808,6 +676,7 @@ impl LiveBgRenderer {
     }
 
     fn rgba(&mut self, effect: u8, dt_sec: f32) -> Option<Vec<u8>> {
+        let effect = self.plugin_effect(effect);
         self.handle
             .call(|s, p| unsafe { (s.renderer_step)(p, effect, dt_sec, 0).as_bytes().to_vec() })
     }
@@ -832,12 +701,7 @@ pub fn render_static_scene(effect: u8, w: u32, h: u32) -> Option<Vec<u8>> {
 }
 
 pub fn render_theme_thumb(effect: u8) -> Option<(Vec<u8>, u32, u32)> {
-    let (w, h) = if preset_is_pixel(effect) {
-        (PIXEL_THUMB_W, PIXEL_THUMB_H)
-    } else {
-        (THUMB_W, THUMB_H)
-    };
-    render_static_scene(effect, w, h).map(|rgba| (rgba, w, h))
+    render_static_scene(effect, THUMB_W, THUMB_H).map(|rgba| (rgba, THUMB_W, THUMB_H))
 }
 
 /// `(RGBA pixels, width, height, delay in ms)`
@@ -891,13 +755,14 @@ mod tests {
         let _dev = crate::plugins::host::DevPlugins::all();
         let size = slint::PhysicalSize::new(60, 50);
         let mean = |live: &LiveBgRenderer| live.frames[0][0].as_bytes().iter().map(|b| *b as u32).sum::<u32>() / 9000;
-        let mut live = LiveBgRenderer::for_effect(4).unwrap();
-        live.draw(4, 0.05, 0, size, true).unwrap();
+        let (snow, rain) = (find_preset("snow_cabin").effect_id, find_preset("rainy_window").effect_id);
+        let mut live = LiveBgRenderer::for_effect(snow).unwrap();
+        live.draw(snow, 0.05, 0, size, true).unwrap();
         let bright = mean(&live);
-        live.draw(11, 0.05, 0, size, true).unwrap();
+        live.draw(rain, 0.05, 0, size, true).unwrap();
         let first = mean(&live);
         for _ in 0..FADE_FRAMES {
-            live.draw(11, 0.05, 0, size, true).unwrap();
+            live.draw(rain, 0.05, 0, size, true).unwrap();
         }
         let dark = mean(&live);
         assert!(live.fade.is_none());
@@ -918,36 +783,57 @@ mod tests {
 
     #[test]
     fn find_preset_lookup_and_legacy_mapping() {
-        assert_eq!(PRESETS.len(), 22);
-        // Unique IDs and effect_ids.
-        let mut seen_ids = std::collections::HashSet::new();
-        let mut seen_fx = std::collections::HashSet::new();
+        assert_eq!(PRESETS.len(), 9);
+        let mut seen = std::collections::HashSet::new();
         for p in PRESETS {
-            assert!(seen_ids.insert(p.id), "duplicate preset id: {}", p.id);
-            assert!(
-                seen_fx.insert(p.effect_id),
-                "duplicate effect_id: {}",
-                p.effect_id
-            );
-            assert!(parse_hex_color(p.accent_hex).is_some());
-            assert!(parse_hex_color(p.swatch_top).is_some());
-            assert!(parse_hex_color(p.swatch_mid).is_some());
-            assert!(parse_hex_color(p.swatch_bot).is_some());
-            assert!((0..=3).contains(&p.category));
-            assert_eq!(p.is_pixel, p.category == CAT_PIXEL);
+            assert!(seen.insert(p.id), "duplicate preset id: {}", p.id);
+            assert_eq!(find_preset(p.id).effect_id, p.effect_id);
+            assert_eq!(find_preset_by_effect(p.effect_id).id, p.id);
+            assert!([p.swatch_top, p.swatch_mid, p.swatch_bot].iter().all(|c| parse_hex_color(c).is_some()));
         }
-        assert_eq!(find_preset("stock").id, "stock");
-        assert_eq!(find_preset("sunset").id, "sunset");
-        assert_eq!(find_preset("rain").id, "rain");
-        assert_eq!(find_preset("snow").id, "snow");
-        assert_eq!(find_preset("thunder").id, "thunder");
-        assert_eq!(find_preset("aurora").id, "aurora");
-        assert_eq!(find_preset("px_night_city").id, "px_night_city");
-        assert_eq!(find_preset("sakura_breeze").id, "sakura_breeze");
+        // Every theme of an older version still lands on a painting, never silently on Stock.
+        let old = [
+            "sunset", "rain", "snow", "thunder", "aurora", "monsoon", "golden_fog", "sakura_breeze", "autumn_wind",
+            "blizzard", "starfield", "desert_dusk", "px_night_city", "px_campfire", "px_rainy_window",
+            "px_ocean_sunset", "px_space_station", "px_arcade", "cyber_neon", "lofi_hearth", "abyssal",
+            "midnight_blue", "emerald_glass", "sunset_amber", "rose_velvet",
+        ];
+        for id in old {
+            assert_ne!(find_preset(id).effect_id, 0, "{id}");
+        }
+        assert_eq!(find_preset("sunset").id, "boathouse");
+        assert_eq!(find_preset("monsoon").id, "rainy_window");
+        assert_eq!(find_preset("aurora").id, "snow_cabin");
+        assert_eq!(find_preset("px_night_city").id, "corner_cafe");
+        assert_eq!(find_preset("px_campfire").id, "campfire");
         assert_eq!(find_preset("graphite").id, "stock");
-        assert_eq!(find_preset("midnight_blue").id, "rain");
         assert_eq!(find_preset("nonexistent_theme").id, "stock");
         assert_eq!(crate::data::types::ThemeConfig::default().active_id, "stock");
+        assert!(crate::data::types::ThemeConfig::default().moving);
+    }
+
+    #[test]
+    fn slow_frames_step_down_to_still_without_flipping_back() {
+        let mut g = FrameGovernor::default();
+        let ms = |g: &FrameGovernor| g.interval().map(|d| d.as_millis());
+        let feed = |g: &mut FrameGovernor, cost: f32, n: u32| (0..n).for_each(|_| g.record(cost));
+        feed(&mut g, 4.0, 50);
+        assert_eq!(ms(&g), Some(42));
+        // One hiccup does nothing.
+        feed(&mut g, 40.0, 2);
+        feed(&mut g, 4.0, 1);
+        assert_eq!(ms(&g), Some(42));
+        feed(&mut g, 12.0, 3);
+        assert_eq!(ms(&g), Some(66));
+        // Just under the faster budget is not enough to go back.
+        feed(&mut g, 7.0, 50);
+        assert_eq!(ms(&g), Some(66));
+        feed(&mut g, 3.0, 10);
+        assert_eq!(ms(&g), Some(42));
+        feed(&mut g, 80.0, 9);
+        assert_eq!(ms(&g), None);
+        feed(&mut g, 1.0, 50);
+        assert_eq!(ms(&g), None);
     }
 
     #[test]
@@ -960,14 +846,16 @@ mod tests {
         let cfg = crate::data::types::ThemeConfig {
             active_id: "px_campfire".to_string(),
             live_effect: 14,
+            moving: false,
             bg_dim: 35,
             bg_zoom: 120,
             ..Default::default()
         };
         export_theme_json(&ok_path, &cfg).expect("export valid background");
         let loaded = import_theme_json(&ok_path).expect("import valid background");
-        assert_eq!(loaded.active_id, "px_campfire");
-        assert_eq!(loaded.live_effect, 14);
+        assert_eq!(loaded.active_id, "campfire");
+        assert_eq!(loaded.live_effect, find_preset("campfire").effect_id);
+        assert!(!loaded.moving);
         assert_eq!(loaded.bg_dim, 35);
         assert_eq!(loaded.bg_zoom, 120);
 
@@ -981,18 +869,37 @@ mod tests {
     #[test]
     fn every_scene_renders_through_the_plugin() {
         let _dev = crate::plugins::host::DevPlugins::all();
-        for effect in 1u8..=21 {
+        for preset in &PRESETS[1..] {
+            let effect = preset.effect_id;
             let (rgba, w, h) = render_theme_thumb(effect).unwrap();
-            assert_eq!((w, h) == (PIXEL_THUMB_W, PIXEL_THUMB_H), preset_is_pixel(effect));
-            assert_eq!(rgba.len(), (w * h * 4) as usize, "effect {effect}");
+            assert_eq!((w, h), (THUMB_W, THUMB_H));
+            assert_eq!(rgba.len(), (w * h * 4) as usize, "{}", preset.id);
+            // A painting, not the flat answer to an unknown effect.
+            assert!(rgba.chunks_exact(4).any(|p| p[..3] != rgba[..3]), "{}", preset.id);
             let mut live = LiveBgRenderer::for_effect(effect).unwrap();
-            assert!(live.step(effect, 0.055, 10).is_some(), "effect {effect}");
+            assert!(!live.old_plugin);
+            assert!(live.step(effect, 0.042, 10).is_some(), "{}", preset.id);
             for size in [(330, 210), (330, 210), (500, 420)] {
                 let size = slint::PhysicalSize::new(size.0, size.1);
-                let shown = live.draw(effect, 0.055, 10, size, true).unwrap();
-                assert_eq!((shown.sharp.size().width, shown.glass.size().height), (size.width, size.height), "effect {effect}");
+                let shown = live.draw(effect, 0.042, 10, size, true).unwrap();
+                assert_eq!((shown.sharp.size().width, shown.glass.size().height), (size.width, size.height), "{}", preset.id);
             }
         }
+    }
+
+    /// The downloaded plugin can be older than Relay until the user updates it.
+    #[test]
+    fn a_plugin_from_before_the_paintings_still_draws() {
+        let mut dev = crate::plugins::host::DevPlugins::none();
+        let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+        let dll = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../plugins/dist/relay_themes-{arch}.dll"));
+        let manifest = dev.host.load_and_enable("themes", &dll).unwrap();
+        let effect = find_preset("fireside").effect_id;
+        let mut live = LiveBgRenderer::for_effect(effect).unwrap();
+        assert_eq!(live.old_plugin, manifest.version.starts_with("2."));
+        let (rgba, ..) = render_theme_thumb(effect).unwrap();
+        assert!(rgba.chunks_exact(4).any(|p| p[..3] != rgba[..3]));
+        assert!(live.draw(effect, 0.042, 10, slint::PhysicalSize::new(330, 210), true).is_some());
     }
 
     #[test]

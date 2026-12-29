@@ -390,7 +390,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
         ui.on_toggle_clicker(move || {
             let idle = e.state.load(Ordering::Relaxed) == STATE_IDLE;
             if idle {
-                let (trig, target_mode, mp_empty, bg_no_win, needs_grace, hk_str) = {
+                let (trig, target_mode, mp_empty, needs_grace, hk_str) = {
                     let c = e.config.lock().unwrap_or_else(|e| e.into_inner());
                     let multi_on = c.plugins.is_enabled(crate::plugins::PLUGIN_MULTI_SPOT);
                     let eff_target = if c.clicker.target_mode == 2 && !multi_on {
@@ -402,10 +402,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                         c.clicker.trigger_mode,
                         eff_target,
                         c.clicker.multi_points.is_empty(),
-                        c.safety.background_window_mode && c.safety.target_hwnd == 0,
-                        eff_target == 0
-                            && c.clicker.start_delay_sec == 0
-                            && !c.safety.background_window_mode,
+                        eff_target == 0 && c.clicker.start_delay_sec == 0,
                         format_hotkey(
                             c.hotkeys.clicker_toggle.vk,
                             c.hotkeys.clicker_toggle.modifiers,
@@ -425,16 +422,6 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                 if target_mode == 2 && mp_empty {
                     if let Some(u) = uw.upgrade() {
                         show_toast(&u, &mut st.borrow_mut(), i18n::t("clicker_toast_multi"));
-                    }
-                    return;
-                }
-                if bg_no_win {
-                    if let Some(u) = uw.upgrade() {
-                        show_toast(
-                            &u,
-                            &mut st.borrow_mut(),
-                            i18n::t("clicker_toast_bg_window"),
-                        );
                     }
                     return;
                 }

@@ -33,7 +33,6 @@ pub(crate) fn find_text_logged(
 pub fn run_macro_loop(
     doc: &MacroDoc,
     corner_failsafe: bool,
-    bg_hwnd: Option<isize>,
     stop: &AtomicBool,
     current_step: &AtomicI32,
     emit_input: bool,
@@ -41,7 +40,6 @@ pub fn run_macro_loop(
     run_macro_loop_with_trigger(
         doc,
         corner_failsafe,
-        bg_hwnd,
         stop,
         current_step,
         emit_input,
@@ -52,7 +50,6 @@ pub fn run_macro_loop(
 pub fn run_macro_loop_with_trigger(
     doc: &MacroDoc,
     corner_failsafe: bool,
-    bg_hwnd: Option<isize>,
     stop: &AtomicBool,
     current_step: &AtomicI32,
     emit_input: bool,
@@ -207,52 +204,31 @@ pub fn run_macro_loop_with_trigger(
                     match s.step_type {
                         1 if s.drag_to.is_some() => {
                             let (from, to) = ((s.x, s.y), s.drag_to.unwrap_or((s.x, s.y)));
-                            if let Some(hwnd) = bg_hwnd {
-                                post_bg_drag(hwnd, s.button, from, to, hold_scaled, stop);
-                            } else {
-                                mouse_drag_checked(s.button, from, to, hold_scaled, stop, corner_failsafe);
-                            }
+                            mouse_drag_checked(s.button, from, to, hold_scaled, stop, corner_failsafe);
                         }
                         1 => {
-                            if let Some(hwnd) = bg_hwnd {
-                                post_bg_click(hwnd, s.button, s.x, s.y);
-                            } else {
-                                move_mouse_abs(s.x, s.y);
-                                mouse_click_checked(s.button, hold_scaled, stop, corner_failsafe);
-                            }
+                            move_mouse_abs(s.x, s.y);
+                            mouse_click_checked(s.button, hold_scaled, stop, corner_failsafe);
                         }
                         2 => {
-                            if let Some(hwnd) = bg_hwnd {
-                                post_bg_key_combo(hwnd, s.vk_code, s.modifiers);
-                            } else {
-                                press_key_combo_checked(
-                                    s.vk_code,
-                                    s.modifiers,
-                                    hold_scaled,
-                                    stop,
-                                    corner_failsafe,
-                                );
-                            }
+                            press_key_combo_checked(
+                                s.vk_code,
+                                s.modifiers,
+                                hold_scaled,
+                                stop,
+                                corner_failsafe,
+                            );
                         }
                         3 => {
-                            if let Some(hwnd) = bg_hwnd {
-                                post_bg_text(hwnd, &s.text, stop);
-                            } else {
-                                type_unicode_text(&s.text, stop);
-                            }
+                            type_unicode_text(&s.text, stop);
                         }
                         4 => {
                             // Recorded scrolls know where they happened; (0, 0) means "at the cursor".
                             let at = ((s.x, s.y) != (0, 0)).then_some((s.x, s.y));
-                            if let Some(hwnd) = bg_hwnd {
-                                let (sx, sy) = at.unwrap_or_else(get_cursor_pos);
-                                post_bg_scroll(hwnd, s.scroll_delta, sx, sy);
-                            } else {
-                                if let Some((x, y)) = at {
-                                    move_mouse_abs(x, y);
-                                }
-                                mouse_scroll(s.scroll_delta);
+                            if let Some((x, y)) = at {
+                                move_mouse_abs(x, y);
                             }
+                            mouse_scroll(s.scroll_delta);
                         }
                         _ => {}
                     }
@@ -328,7 +304,7 @@ mod tests {
         let stop = AtomicBool::new(false);
         let cur = AtomicI32::new(-1);
         let t0 = Instant::now();
-        let loops = run_macro_loop(&doc, false, None, &stop, &cur, false);
+        let loops = run_macro_loop(&doc, false, &stop, &cur, false);
         let elapsed = t0.elapsed().as_millis();
         assert_eq!(loops, 4);
         assert!(
@@ -355,7 +331,7 @@ mod tests {
         let stop = AtomicBool::new(false);
         let cur = AtomicI32::new(-1);
         let t0 = Instant::now();
-        let loops = run_macro_loop(&doc, false, None, &stop, &cur, false);
+        let loops = run_macro_loop(&doc, false, &stop, &cur, false);
         let elapsed = t0.elapsed();
         assert_eq!(loops, 1);
         assert!(

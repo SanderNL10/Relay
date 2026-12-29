@@ -68,9 +68,6 @@ pub(crate) fn clicker_start_block_reason(cfg: &crate::data::types::AppConfig) ->
     if target_mode == 2 && c.multi_points.is_empty() {
         return Some(i18n::t("clicker_block_multi").to_string());
     }
-    if cfg.safety.background_window_mode && cfg.safety.target_hwnd == 0 {
-        return Some(i18n::t("clicker_block_bg_window").to_string());
-    }
     None
 }
 
@@ -505,37 +502,15 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
 
     let enabled_any = doc.steps.iter().any(|s| s.enabled);
     ui.set_macro_can_play(enabled_any);
-    ui.set_macro_footer_top(
-        i18n::tf(
-            "macro_footer_top",
-            &[
-                &doc.steps.len().to_string(),
-                if doc.steps.len() == 1 {
-                    i18n::t("common_step_one")
-                } else {
-                    i18n::t("common_step_many")
-                },
-                &dur_str,
-            ],
-        )
-        .into(),
-    );
+    ui.set_macro_footer_top(SharedString::new());
+    // The reason Play is disabled; otherwise there is nothing to add.
     ui.set_macro_footer_sub(
-        if !enabled_any {
-            if doc.steps.is_empty() {
-                i18n::t("macro_footer_empty").to_string()
-            } else {
-                i18n::t("macro_footer_none_enabled").to_string()
-            }
+        if doc.steps.is_empty() {
+            i18n::t("macro_footer_empty")
+        } else if !enabled_any {
+            i18n::t("macro_footer_none_enabled")
         } else {
-            i18n::tf(
-                "macro_footer_timing",
-                &[
-                    &pb.default_step_delay_ms.to_string(),
-                    &pb.default_key_hold_ms.to_string(),
-                    &pb.loop_delay_ms.to_string(),
-                ],
-            )
+            ""
         }
         .into(),
     );
@@ -589,13 +564,6 @@ pub(crate) fn sync_all(ui: &MainWindow, eng: &Engine, st: &UiState, update_text_
     ui.global::<Fx>().set_on(cfg.safety.effects);
     ui.set_sounds_on(cfg.safety.sounds);
     sounds::set_enabled(cfg.safety.sounds);
-    ui.set_target_window_set(cfg.safety.target_hwnd != 0);
-    ui.set_target_window_title(if cfg.safety.target_title.is_empty() {
-        i18n::t("settings_any_window").into()
-    } else {
-        cfg.safety.target_title.clone().into()
-    });
-    ui.set_bg_mode(cfg.safety.background_window_mode);
     let mut sm_hasher = std::collections::hash_map::DefaultHasher::new();
     locale_code.hash(&mut sm_hasher);
     st.saved_macros.len().hash(&mut sm_hasher);
@@ -972,66 +940,26 @@ pub(crate) fn sync_live(
                 i18n::tf("trigger_footer_stopped", &[&color_hits.to_string(), unit]).into(),
             );
         } else {
-            ui.set_color_footer_sub(i18n::t("trigger_footer_ready").into());
+            ui.set_color_footer_sub(SharedString::new());
         }
     }
 
-    let top_stats = if click_countdown {
-        i18n::tf("clicker_footer_countdown", &[&live.countdown_sec.to_string()])
-    } else {
-        i18n::tf(
-            "clicker_footer_stats",
-            &[
-                &live.click_count.to_string(),
-                &format!("{:.1}", live.actual_cps),
-            ],
-        )
-    };
-    ui.set_clicker_footer_top(top_stats.into());
-
-    // Clicker footer: live status, or the exact reason Start is disabled.
-    let tgt_name = match clicker_target_mode {
-        2 => i18n::tf("clicker_tgt_multi", &[&multi_len.to_string()]),
-        1 => i18n::tf(
-            "clicker_tgt_one_spot",
-            &[&clicker_fixed_x.to_string(), &clicker_fixed_y.to_string()],
-        ),
-        _ => i18n::t("clicker_tgt_at_mouse").to_string(),
-    };
-    let btn_name = match clicker_button.min(2) {
-        1 => i18n::t("common_right"),
-        2 => i18n::t("common_middle"),
-        _ => i18n::t("common_left"),
-    };
-    let details = i18n::tf(
-        "clicker_footer_details",
-        &[btn_name, &format_cps_value(clicker_eff), &tgt_name],
-    );
-    let click_sub = if live.state == STATE_COUNTDOWN && live.countdown_is_macro {
-        i18n::tf(
-            "clicker_footer_macro_countdown",
-            &[&live.countdown_sec.to_string()],
-        )
-    } else {
-        match live.state {
-            STATE_COUNTDOWN => {
-                let hk_clicker = format_hotkey(hk_click_bind.vk, hk_click_bind.modifiers);
-                i18n::tf(
-                    "clicker_footer_countdown_sub",
-                    &[&live.countdown_sec.to_string(), &hk_clicker],
-                )
-            }
-            STATE_CLICKING | STATE_BURST => i18n::tf("clicker_footer_clicking", &[&details]),
-            STATE_PLAYING => i18n::t("clicker_status_macro_playing").to_string(),
-            STATE_RECORDING => i18n::t("clicker_status_macro_recording").to_string(),
-            STATE_WATCHING => i18n::t("clicker_status_trigger_watching").to_string(),
-            _ => match &click_block {
-                Some(reason) => reason.clone(),
-                None => i18n::tf("clicker_footer_ready", &[&details]),
-            },
+    // Only what the page does not show already: progress, or why Start is disabled.
+    let footer = match live.state {
+        STATE_COUNTDOWN if live.countdown_is_macro => {
+            i18n::tf("clicker_footer_macro_countdown", &[&live.countdown_sec.to_string()])
         }
+        STATE_COUNTDOWN => i18n::tf(
+            "clicker_footer_countdown_sub",
+            &[&live.countdown_sec.to_string(), &format_hotkey(hk_click_bind.vk, hk_click_bind.modifiers)],
+        ),
+        STATE_CLICKING | STATE_BURST => format!("{} {}", live.click_count, i18n::t("common_clicks")),
+        STATE_PLAYING => i18n::t("clicker_status_macro_playing").to_string(),
+        STATE_RECORDING => i18n::t("clicker_status_macro_recording").to_string(),
+        STATE_WATCHING => i18n::t("clicker_status_trigger_watching").to_string(),
+        _ => click_block.clone().unwrap_or_default(),
     };
-    ui.set_clicker_footer_sub(click_sub.into());
+    ui.set_clicker_footer_top(footer.into());
     ui.set_clicker_cta_disabled(click_block.is_some());
 
     let rec = live.state == STATE_RECORDING;
@@ -1190,6 +1118,7 @@ fn on_hud_event(ui: &slint::Weak<MainWindow>, eng: &Engine, ev: floating_bar::Hu
             } else {
                 m.set_win_reveal(1.0);
             }
+            callbacks::themes::restore_background();
             let _ = m.show();
         }
         _ => {}

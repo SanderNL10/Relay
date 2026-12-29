@@ -22,11 +22,11 @@ use state::*;
 use sync::*;
 
 use crate::data::types::{
-    compute_macro_cycle_ms, format_hotkey, HotkeyBind, MacroStep, WindowInfo, STATE_BURST,
+    compute_macro_cycle_ms, format_hotkey, HotkeyBind, MacroStep, STATE_BURST,
     STATE_CLICKING, STATE_COUNTDOWN, STATE_IDLE, STATE_PLAYING, STATE_RECORDING, STATE_WATCHING,
 };
 use crate::system::input::{
-    apply_rounded_corners_to_own_windows, current_modifiers, enumerate_windows, get_cursor_pos,
+    apply_rounded_corners_to_own_windows, current_modifiers, get_cursor_pos,
     is_point_in_own_window, is_vk_down,
 };
 use crate::system::tray::{TrayEvent, TrayHandle};
@@ -44,9 +44,6 @@ use std::time::{Duration, Instant};
 
 pub(crate) fn run() {
     shell::set_app_user_model_id();
-    // Unlock 1 ms Windows timer resolution so Slint's refresh-rate frame throttle hits full monitor Hz (120-240 Hz).
-    let _high_res_timer = input::HighResTimerGuard::new();
-
     let mut cfg = storage::load_config();
     if !cfg.safety.welcome_completed {
         let detected = i18n::detect_system_language();
@@ -84,6 +81,13 @@ pub(crate) fn run() {
     let state = Rc::new(RefCell::new(UiState::new()));
     let tray = Rc::new(TrayHandle::spawn());
 
+    let restored = storage::load_draft();
+    let draft_restored = restored.is_some();
+    if let Some(doc) = restored {
+        // No baseline, so it counts as unsaved.
+        *lock_or_recover(&eng.macro_doc) = doc;
+    }
+
     sync_all(&ui, &eng, &state.borrow(), true);
     callbacks::plugins::refresh_plugin_flags_and_nav(&ui, &eng);
     if show_welcome_now {
@@ -115,6 +119,16 @@ pub(crate) fn run() {
         storage::save_config(&eng.config.lock().unwrap());
         callbacks::plugins::start_cloud_catalog_fetch(&mut state.borrow_mut());
     }
+    let mut notices = Vec::new();
+    if storage::CONFIG_RECOVERED.swap(false, Ordering::Relaxed) {
+        notices.push(i18n::t("toast_settings_recovered"));
+    }
+    if draft_restored {
+        notices.push(i18n::t("toast_macro_restored"));
+    }
+    if !notices.is_empty() {
+        show_toast(&ui, &mut state.borrow_mut(), notices.join(" · "));
+    }
     let _periodic_timer = event_loop::start_periodic_timer(&ui, &eng, &state, &tray);
 
     // Apply rounded corners once the winit event loop has mapped the window
@@ -144,5 +158,7 @@ pub(crate) fn run() {
     let _ = slint::run_event_loop_until_quit();
     tray.shutdown();
     eng.shutdown();
+    // Every quit path ends here: window close, tray Exit and update relaunch.
+    callbacks::macro_library::persist_draft(&eng, &state.borrow());
     callbacks::plugins::shutdown_plugins(&state);
 }

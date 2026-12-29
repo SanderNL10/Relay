@@ -1,10 +1,10 @@
-//! Themes & Backgrounds: animated scenes and custom image, GIF and video backgrounds.
+//! Themes & Backgrounds: painted scenes with gentle motion, and custom image, GIF and video backgrounds.
 
 mod media;
-mod pixel;
 mod render;
-mod scenic;
-mod weather;
+mod scenes;
+#[cfg(test)]
+mod tests;
 
 use media::MediaBgLoader;
 use relay_plugin_sdk::{relay_plugin, Backdrop, MediaOptions, RelaySlice, TextSink, ThemesService};
@@ -23,14 +23,12 @@ unsafe extern "C" fn renderer_free(renderer: *mut c_void) {
 }
 
 unsafe extern "C" fn renderer_step(renderer: *mut c_void, effect: u8, dt_sec: f32, dim_pct: u32) -> RelaySlice {
-    let frame = (*(renderer as *mut LiveBgRenderer)).step_dimmed(effect, dt_sec, dim_pct);
+    let frame = (*(renderer as *mut LiveBgRenderer)).step(effect, dt_sec, dim_pct);
     RelaySlice { ptr: frame.as_ptr(), len: frame.len() }
 }
 
 unsafe extern "C" fn renderer_draw(renderer: *mut c_void, effect: u8, dt_sec: f32, dim_pct: u32, out: *const Backdrop) -> bool {
-    let renderer = &mut *(renderer as *mut LiveBgRenderer);
-    renderer.step_dimmed(effect, dt_sec, dim_pct);
-    renderer.show(effect, &*out)
+    (*(renderer as *mut LiveBgRenderer)).draw(effect, dt_sec, dim_pct, &*out)
 }
 
 unsafe extern "C" fn renderer_draw_picture(
@@ -41,8 +39,7 @@ unsafe extern "C" fn renderer_draw_picture(
     dim_pct: u32,
     out: *const Backdrop,
 ) -> bool {
-    let renderer = &mut *(renderer as *mut LiveBgRenderer);
-    renderer.set_picture(rgba.as_bytes(), w, h, dim_pct) && renderer.show(0, &*out)
+    (*(renderer as *mut LiveBgRenderer)).draw_picture(rgba.as_bytes(), w, h, dim_pct, &*out)
 }
 
 unsafe extern "C" fn load_media(
@@ -71,6 +68,6 @@ unsafe extern "C" fn load_media(
 relay_plugin! {
     id: "themes",
     name: "Themes & Backgrounds",
-    description: "Presets, live weather/pixel scenes, and custom media.",
+    description: "Cozy painted scenes with gentle motion, and custom media.",
     service: ThemesService = ThemesService { renderer_new, renderer_free, renderer_step, renderer_draw, renderer_draw_picture, load_media },
 }

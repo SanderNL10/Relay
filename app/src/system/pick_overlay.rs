@@ -1,27 +1,31 @@
 //! Full-screen pick overlay: dims the desktop and shows a banner plus numbered spot markers,
-//! so it is obvious you are picking. It swallows the clicks (they never reach the app below);
-//! the picker in `app/picker.rs` still reads clicks via `GetAsyncKeyState`.
+//! so it is obvious you are picking. It swallows the clicks (they never reach the app below) and
+//! queues them for the picker in `app/picker.rs`; Enter and Esc are caught the same way.
+use crate::system::input::{is_own_window_foreground, is_vk_down};
 use crate::system::wide;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, GdiFlush, GetDC,
-    GetTextExtentPoint32W, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TextOutW,
-    AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS,
-    HBITMAP, HDC, HFONT, HGDIOBJ, TRANSPARENT,
+    ClientToScreen, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject,
+    GdiFlush, GetDC, GetMonitorInfoW, GetTextExtentPoint32W, MonitorFromPoint, ReleaseDC,
+    SelectObject, SetBkMode, SetTextColor, TextOutW, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, HFONT, HGDIOBJ,
+    MONITORINFO, MONITOR_DEFAULTTONEAREST, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 #[cfg(test)]
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetSystemMetrics, LoadCursorW, RegisterClassW,
-    ShowWindow, UpdateLayeredWindow, IDC_CROSS, MA_NOACTIVATE, SM_CXSCREEN, SM_CXVIRTUALSCREEN,
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetSystemMetrics,
+    LoadCursorW, RegisterClassW, SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx,
+    UpdateLayeredWindow, HHOOK, IDC_CROSS, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_UP,
+    SM_SWAPBUTTON, WH_KEYBOARD_LL, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONUP, MA_NOACTIVATE, SM_CXSCREEN, SM_CXVIRTUALSCREEN,
     SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA,
     WM_MOUSEACTIVATE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_POPUP,
@@ -43,10 +47,134 @@ const INK_DARK: u32 = 0x09_09_0B;
 /// Splits the banner text into a status and an instruction shown with a right-click icon.
 pub const BANNER_SPLIT: char = '\t';
 
+/// What the user did on the overlay, in screen pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickEvent {
+    LeftDown(i32, i32),
+    LeftUp(i32, i32),
+    RightUp(i32, i32),
+    /// Enter or Esc was released.
+    Finish,
+}
+
+thread_local! {
+    // Queued so a tap shorter than one UI tick still counts; window and hook run on the UI thread.
+    static EVENTS: RefCell<VecDeque<PickEvent>> = const { RefCell::new(VecDeque::new()) };
+    static KEYS: Cell<KeyState> = const { Cell::new(KeyState { swallowed: 0, passed: 0 }) };
+    static TYPING_WINDOW: Cell<bool> = const { Cell::new(false) };
+}
+
+fn push_event(event: PickEvent) {
+    EVENTS.with_borrow_mut(|q| q.push_back(event));
+}
+
+pub fn take_events() -> VecDeque<PickEvent> {
+    EVENTS.take()
+}
+
+pub fn clear_events() {
+    EVENTS.with_borrow_mut(VecDeque::clear);
+}
+
+/// Set while the spot settings window is open, so Enter and Esc reach it when it has focus.
+pub fn set_typing_window(open: bool) {
+    TYPING_WINDOW.set(open);
+}
+
+/// Virtual key of the primary (or secondary) button; polled keys ignore the left-handed swap.
+pub fn button_vk(primary: bool) -> i32 {
+    let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+    if primary != swapped { 0x01 } else { 0x02 }
+}
+
+/// Signed 16-bit halves: monitors left of or above the primary one have negative positions.
+fn point_from_lparam(l: LPARAM) -> (i32, i32) {
+    (i32::from(l as u16 as i16), i32::from((l >> 16) as u16 as i16))
+}
+
+/// Which of Enter (bit 1) and Esc (bit 2) are held, and whether their press was ours.
+#[derive(Clone, Copy, Default)]
+struct KeyState {
+    swallowed: u8,
+    passed: u8,
+}
+
+impl KeyState {
+    /// Returns (swallow the key, finish the pick). A release always follows its press.
+    fn step(&mut self, bit: u8, up: bool, pass: bool) -> (bool, bool) {
+        if up {
+            let ours = self.swallowed & bit != 0;
+            self.swallowed &= !bit;
+            self.passed &= !bit;
+            (ours, ours)
+        } else if self.passed & bit != 0 || (pass && self.swallowed & bit == 0) {
+            self.passed |= bit;
+            (false, false)
+        } else {
+            self.swallowed |= bit;
+            (true, false)
+        }
+    }
+}
+
+const PICK_KEYS: [(u32, u8); 2] = [(0x0D, 1), (0x1B, 2)];
+
+/// Shift, Ctrl or Win. Shift matters: a swallowed Shift+Esc would hide the emergency stop from polling.
+fn modifier_held(down: impl Fn(i32) -> bool) -> bool {
+    [0x10, 0x11, 0x5B, 0x5C].into_iter().any(down)
+}
+
+unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if code >= 0 {
+        let key = &*(l as *const KBDLLHOOKSTRUCT);
+        if let Some(&(_, bit)) = PICK_KEYS.iter().find(|k| k.0 == key.vkCode) {
+            let up = key.flags & LLKHF_UP != 0;
+            // Shortcuts such as Ctrl+Shift+Esc or Alt+Enter belong to Windows and other apps.
+            let pass = key.flags & LLKHF_ALTDOWN != 0
+                || modifier_held(is_vk_down)
+                || (TYPING_WINDOW.get() && is_own_window_foreground());
+            let mut state = KEYS.get();
+            let (swallow, finish) = state.step(bit, up, pass);
+            KEYS.set(state);
+            if finish {
+                push_event(PickEvent::Finish);
+            }
+            if swallow {
+                return 1;
+            }
+        }
+    }
+    CallNextHookEx(null_mut(), code, w, l)
+}
+
 unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+        WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP => {
+            let (x, y) = point_from_lparam(l);
+            let mut p = POINT { x, y };
+            ClientToScreen(h, &mut p);
+            push_event(match m {
+                WM_LBUTTONDOWN => PickEvent::LeftDown(p.x, p.y),
+                WM_LBUTTONUP => PickEvent::LeftUp(p.x, p.y),
+                _ => PickEvent::RightUp(p.x, p.y),
+            });
+            0
+        }
         _ => DefWindowProcW(h, m, w, l),
+    }
+}
+
+/// Left, top and width of the monitor under the cursor.
+fn cursor_monitor() -> Option<(i32, i32, i32)> {
+    unsafe {
+        let mut pt = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut pt);
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        let found = GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut info) != 0;
+        let r = info.rcMonitor;
+        found.then_some((r.left, r.top, r.right - r.left))
     }
 }
 
@@ -72,6 +200,8 @@ struct Surface {
     /// Dirty rects painted in the previous frame, restored from bg before drawing the next frame.
     prev_dirty_rects: Vec<(i32, i32, i32, i32)>,
     texts: TextCache,
+    /// Monitor that shows the banner (left, top, width); `None` means the primary one.
+    banner_monitor: Option<(i32, i32, i32)>,
 }
 
 impl Surface {
@@ -123,6 +253,7 @@ impl Surface {
                 prev_was_frozen: None,
                 prev_dirty_rects: Vec::new(),
                 texts: TextCache::default(),
+                banner_monitor: None,
             })
         }
     }
@@ -254,6 +385,7 @@ pub struct PickOverlay {
     surface: RefCell<Option<Surface>>,
     fonts: Fonts,
     hidden_after_failure: Cell<bool>,
+    key_hook: HHOOK,
 }
 
 impl PickOverlay {
@@ -321,12 +453,13 @@ impl PickOverlay {
             if hwnd.is_null() {
                 return None;
             }
-            let Some(surface) = Surface::new(w, h) else {
+            let Some(mut surface) = Surface::new(w, h) else {
                 DestroyWindow(hwnd);
                 return None;
             };
+            surface.banner_monitor = cursor_monitor();
             let dpi = GetDpiForWindow(hwnd);
-            let o = Self {
+            let mut o = Self {
                 hwnd,
                 x,
                 y,
@@ -336,6 +469,7 @@ impl PickOverlay {
                 surface: RefCell::new(Some(surface)),
                 fonts: Fonts::for_dpi(dpi),
                 hidden_after_failure: Cell::new(false),
+                key_hook: null_mut(),
             };
             // First presentation must succeed before the window is shown; a layered window
             // without presented content is invisible yet still captures clicks.
@@ -343,8 +477,23 @@ impl PickOverlay {
                 return None;
             }
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            clear_events();
+            // A key already held (Enter may have started the pick) stays with the app that got it.
+            let held = PICK_KEYS.iter().filter(|k| is_vk_down(k.0 as i32)).fold(0, |bits, k| bits | k.1);
+            KEYS.set(KeyState { swallowed: 0, passed: held });
+            TYPING_WINDOW.set(false);
+            o.key_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_hook), hinst, 0);
             Some(o)
         }
+    }
+
+    /// False once the window is hidden after a drawing failure and so gets no clicks.
+    pub fn takes_clicks(&self) -> bool {
+        !self.hidden_after_failure.get()
+    }
+
+    pub fn takes_keys(&self) -> bool {
+        !self.key_hook.is_null()
     }
 
     pub fn bounds(&self) -> (i32, i32, i32, i32) {
@@ -529,7 +678,7 @@ fn render_core(
         surface.prev_was_frozen = Some(is_frozen);
         surface.prev_dirty_rects.clear();
 
-        // Banner, centered on the primary monitor.
+        // Banner, centered on the monitor the pick started on.
         let (status, action) = match title.split_once(BANNER_SPLIT) {
             Some((status, action)) => (surface.texts.get(status, fonts.regular), surface.texts.get(action, fonts.strong)),
             None => (None, surface.texts.get(title, fonts.strong)),
@@ -539,7 +688,9 @@ fn render_core(
         let status_w = status.as_ref().map_or(0, |m| m.w + gap * 2);
         let bw = pad * 2 + status_w + icon_w + icon_gap + action.as_ref().map_or(0, |m| m.w);
         let bh = sc(44);
-        let (bl, bt) = (-ox + (GetSystemMetrics(SM_CXSCREEN) - bw) / 2, -oy + sc(32));
+        let (mon_x, mon_y, mon_w) =
+            surface.banner_monitor.unwrap_or_else(|| (0, 0, GetSystemMetrics(SM_CXSCREEN)));
+        let (bl, bt) = (mon_x - ox + (mon_w - bw) / 2, mon_y - oy + sc(32));
         let rect = (bl as f32, bt as f32, (bl + bw) as f32, (bt + bh) as f32);
         let (blur, drop) = (scf(20.0), scf(6.0));
         let reach = (blur + drop) as i32 + 2;
@@ -602,12 +753,12 @@ fn render_core(
             }
         }
 
-        let ring_r = scf(9.0);
+        let dot_r = scf(11.0);
         // Ring that leaves a newly added click and fades.
         if let Some(((cx, cy), t)) = pulse {
             let (mx, my) = ((cx - ox) as f32 + 0.5, (cy - oy) as f32 + 0.5);
             let grow = 1.0 - (1.0 - t).powi(3);
-            let radius = ring_r + (scf(28.0) - ring_r) * grow;
+            let radius = dot_r + (scf(26.0) - dot_r) * grow;
             let fade = (1.0 - t).powi(2);
             let r = scf(28.0) as i32 + 4;
             let area = (mx as i32 - r, my as i32 - r, mx as i32 + r, my as i32 + r);
@@ -618,35 +769,23 @@ fn render_core(
             });
         }
 
-        // Spot markers: a thin ring on the exact point with its number in a tag next to it.
-        // The newest one is brighter. Dark outlines keep them visible on any background.
+        // Spot markers: one numbered dot, centered on the exact point. The newest one is white.
         for (i, &(sx, sy)) in spots.iter().enumerate() {
-            let (mx, my) = ((sx - ox) as f32 + 0.5, (sy - oy) as f32 + 0.5);
-            let newest = i + 1 == spots.len();
-            let half = if newest { scf(1.0) } else { scf(0.75) };
-            let r = scf(18.0) as i32 + 2;
-            let area = (mx as i32 - r, my as i32 - r, mx as i32 + r, my as i32 + r);
-            surface.prev_dirty_rects.push(area);
-            shade(px, w, h, area.0, area.1, area.2, area.3, |x, y| {
-                let d = ((x - mx).powi(2) + (y - my).powi(2)).sqrt();
-                let line = ((d - ring_r).abs() - half).min(d - scf(1.75));
-                [(0x000000, cover(line - scf(1.25)) * 0.55), (ACCENT, cover(line))]
-            });
-
             let Some(mask) = surface.texts.get(&(i + 1).to_string(), fonts.num) else { continue };
-            let (tag_w, tag_h) = ((mask.w + sc(10)).max(sc(20)), sc(20));
-            let offset = (ring_r + scf(6.0)) as i32;
-            let right_edge = mx as i32 + offset + tag_w;
-            let tl = if right_edge < w { mx as i32 + offset } else { mx as i32 - offset - tag_w };
-            let tt = my as i32 - tag_h / 2;
-            surface.prev_dirty_rects.push((tl - 2, tt - 2, tl + tag_w + 2, tt + tag_h + 2));
-            let tag = (tl as f32, tt as f32, (tl + tag_w) as f32, (tt + tag_h) as f32);
+            let (mx, my) = ((sx - ox) as f32 + 0.5, (sy - oy) as f32 + 0.5);
+            let half_w = dot_r.max(mask.w as f32 / 2.0 + scf(6.0)); // three digits need a wider dot
+            let dot = (mx - half_w, my - dot_r, mx + half_w, my + dot_r);
+            let area = (dot.0 as i32 - 2, dot.1 as i32 - 2, dot.2 as i32 + 3, dot.3 as i32 + 3);
+            surface.prev_dirty_rects.push(area);
+            let newest = i + 1 == spots.len();
             let (fill, edge, ink) = if newest { (ACCENT, 0x000000, INK_DARK) } else { (PANEL, 0xFFFFFF, INK) };
-            shade(px, w, h, tl - 1, tt - 1, tl + tag_w + 1, tt + tag_h + 1, |x, y| {
-                let d = sd_round_rect(x, y, tag, scf(6.0));
-                [(fill, cover(d)), (edge, cover((d + 0.5).abs() - 0.5) * 0.2)]
+            shade(px, w, h, area.0, area.1, area.2, area.3, |x, y| {
+                let d = sd_round_rect(x, y, dot, dot_r);
+                // The edge keeps a dark dot visible on dark apps and a white one on white pages.
+                [(edge, cover(d - scf(1.0)) * 0.35), (fill, cover(d))]
             });
-            draw_text(px, w, h, &mask, tl + (tag_w - mask.w) / 2, tt + (tag_h - mask.h) / 2, ink);
+            let (left, top) = (mx - mask.w as f32 / 2.0, my - mask.h as f32 / 2.0);
+            draw_text(px, w, h, &mask, left.round() as i32, top.round() as i32, ink);
         }
 
         // 5-icon floating action bar above the selected Multi-Spot
@@ -869,7 +1008,11 @@ fn draw_right_click(px: &mut [u32], w: i32, h: i32, cx: f32, cy: f32, u: f32) {
 
 impl Drop for PickOverlay {
     fn drop(&mut self) {
+        if !self.key_hook.is_null() {
+            unsafe { UnhookWindowsHookEx(self.key_hook) };
+        }
         unsafe { DestroyWindow(self.hwnd) };
+        clear_events();
         // Release GDI objects before the process tears down (surface DIB/DCs and cached fonts
         // also release themselves through their own Drop impls).
         self.surface.borrow_mut().take();
@@ -1048,14 +1191,15 @@ mod tests {
                     "only the corners darken"
                 );
                 if let Ok(dir) = std::env::var("RELAY_HEADLESS_OUT") {
-                    // Composite over mid grey so the preview shows the dim and the markers.
+                    // Composite over dark, grey and white bands, so the preview shows the markers on each.
                     let mut out = Vec::with_capacity((w * h * 3) as usize);
                     for y in (0..h).rev() {
                         for x in 0..w {
                             let p = px[(y * w + x) as usize];
                             let a = (p >> 24) as f32 / 255.0;
+                            let backdrop = [24.0, 110.0, 250.0][(x * 3 / w) as usize];
                             for sh in [0, 8, 16] {
-                                out.push((((p >> sh) & 0xFF) as f32 + 110.0 * (1.0 - a)) as u8);
+                                out.push((((p >> sh) & 0xFF) as f32 + backdrop * (1.0 - a)) as u8);
                             }
                         }
                     }
@@ -1080,6 +1224,38 @@ mod tests {
             alpha_mid > 0,
             "middle keeps non-zero alpha so clicks hit the overlay"
         );
+    }
+
+    #[test]
+    fn queued_events_keep_order_and_negative_positions() {
+        let lparam = ((-20i16 as u16 as u32) << 16 | (-1900i16 as u16 as u32)) as i32 as isize;
+        assert_eq!(super::point_from_lparam(lparam), (-1900, -20));
+        super::clear_events();
+        super::push_event(super::PickEvent::LeftDown(1, 2));
+        super::push_event(super::PickEvent::LeftUp(1, 2));
+        assert_eq!(
+            super::take_events(),
+            [super::PickEvent::LeftDown(1, 2), super::PickEvent::LeftUp(1, 2)]
+        );
+        assert!(super::take_events().is_empty());
+    }
+
+    #[test]
+    fn emergency_stop_chord_is_not_swallowed() {
+        assert!(super::modifier_held(|vk| vk == 0x10), "Shift+Esc");
+        assert!(!super::modifier_held(|_| false));
+    }
+
+    #[test]
+    fn pick_keys_are_swallowed_in_pairs() {
+        let mut keys = super::KeyState::default();
+        assert_eq!(keys.step(1, false, false), (true, false));
+        assert_eq!(keys.step(1, false, true), (true, false), "repeat stays ours");
+        assert_eq!(keys.step(1, true, false), (true, true));
+        assert_eq!(keys.step(2, false, true), (false, false));
+        assert_eq!(keys.step(2, false, false), (false, false), "repeat of a passed press");
+        assert_eq!(keys.step(2, true, false), (false, false));
+        assert_eq!(keys.step(2, true, false), (false, false), "release without a press");
     }
 
     #[test]
@@ -1195,8 +1371,8 @@ mod tests {
                 &mut surface, &fonts, 0, 0, "", &[], None, None, pulse, None, &mut |_, _| {},
             );
             let px = unsafe { std::slice::from_raw_parts(surface.bits, (w * h) as usize) };
-            // At progress 0 the ring sits 9 px from the click.
-            px[(140 * w + 169) as usize] >> 24
+            // At progress 0 the ring sits 11 px from the click.
+            px[(140 * w + 171) as usize] >> 24
         };
         let before = ring_alpha(None);
         assert!(ring_alpha(Some(((160, 140), 0.0))) > before + 100);

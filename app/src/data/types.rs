@@ -492,9 +492,6 @@ pub struct SafetyConfig {
     pub language: String,
     pub minimize_to_tray: bool,
     pub corner_flick_failsafe: bool,
-    pub background_window_mode: bool,
-    pub target_hwnd: isize,
-    pub target_title: String,
     pub hud_enabled: bool,
     pub update_notifications: bool,
     pub show_whats_new_after_update: bool,
@@ -514,9 +511,6 @@ impl Default for SafetyConfig {
             language: default_language(),
             minimize_to_tray: false,
             corner_flick_failsafe: true,
-            background_window_mode: false,
-            target_hwnd: 0,
-            target_title: String::new(),
             hud_enabled: false,
             update_notifications: true,
             show_whats_new_after_update: true,
@@ -674,7 +668,7 @@ impl Default for ThemeColors {
 pub struct ThemeConfig {
     pub active_id: String,
     pub custom_colors: ThemeColors,
-    /// 0 = None, 1 = Rain, 2 = Snow, 3 = Thunder, 4 = Sunset
+    /// Effect number of `active_id`, 0 = none.
     pub live_effect: u8,
     pub bg_media_path: String,
     /// 0 = Auto-fit to app resolution, 1 = Keep stock
@@ -687,6 +681,8 @@ pub struct ThemeConfig {
     pub bg_pan_y: i32,
     /// 0..=80 (%) background dim overlay for readability
     pub bg_dim: u32,
+    /// "Moving themes": off shows the still picture.
+    pub moving: bool,
 }
 
 impl Default for ThemeConfig {
@@ -701,6 +697,7 @@ impl Default for ThemeConfig {
             bg_pan_x: 0,
             bg_pan_y: 0,
             bg_dim: 10,
+            moving: true,
         }
     }
 }
@@ -760,11 +757,6 @@ pub struct AppConfig {
     pub scheduler: SchedulerConfig,
 }
 
-#[derive(Clone, Debug)]
-pub struct WindowInfo {
-    pub hwnd: isize,
-    pub title: String,
-}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LiveStats {

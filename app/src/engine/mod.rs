@@ -16,8 +16,8 @@ use crate::data::types::{
 };
 use crate::system::input::{
     current_modifiers, get_cursor_pos, in_failsafe_corner, is_point_in_own_window, is_vk_down,
-    mouse_click_checked, mouse_drag_checked, mouse_scroll, move_mouse_abs, post_bg_click,
-    post_bg_drag, post_bg_key_combo, post_bg_scroll, post_bg_text, press_key_combo_checked, sleep_interruptible,
+    mouse_click_checked, mouse_drag_checked, mouse_scroll, move_mouse_abs,
+    press_key_combo_checked, sleep_interruptible,
     sleep_interruptible_checked, system_cpu_times, type_unicode_text, HighResTimerGuard,
     VirtualScreen, WheelListener,
 };
@@ -302,7 +302,7 @@ impl Engine {
     fn start_clicker_worker(self: &Arc<Self>, mut clicker: ClickerConfig, min_delay_sec: u32) {
         crate::system::input::disable_power_throttling_once();
         let cfg = lock_or_recover(&self.config).clone();
-        if min_delay_sec > 0 && clicker.target_mode == 0 && !cfg.safety.background_window_mode {
+        if min_delay_sec > 0 && clicker.target_mode == 0 {
             clicker.start_delay_sec = clicker.start_delay_sec.max(min_delay_sec);
         }
         let safety = cfg.safety.clone();
@@ -407,15 +407,9 @@ impl Engine {
                     eng.state.store(STATE_PLAYING, Ordering::SeqCst);
                     eng.dirty_ui.store(true, Ordering::Relaxed);
                 }
-                let bg_hwnd = if safety.background_window_mode && safety.target_hwnd != 0 {
-                    Some(safety.target_hwnd)
-                } else {
-                    None
-                };
                 run_macro_loop_with_trigger(
                     &doc,
                     safety.corner_flick_failsafe,
-                    bg_hwnd,
                     &eng.stop_flag,
                     &eng.current_macro_step,
                     true,

@@ -39,20 +39,81 @@ export component Press inherits TouchArea {
     }
 }
 
-export component SectionLabel inherits HorizontalLayout {
+// Text that sits straight on the page. On a theme it gets a dark plate, so it reads on any picture:
+// white on this plate keeps at least 4.5:1 contrast even over pure white.
+export component PageText inherits HorizontalLayout {
     in property <string> text;
-    in property <TextVerticalAlignment> vertical-alignment: center;
-    spacing: 8px;
-    // Never take a layout's spare height (that left an empty band under section titles).
+    in property <length> font-size: Tr.fs-13;
+    in property <int> font-weight: 500;
+    in property <length> plate-height: 24px;
+    in property <bool> bare: false; // already on a panel
+    property <bool> plated: !root.bare && Mac.glass.width > 0;
+    alignment: start;
     vertical-stretch: 0;
-    min-height: 20px;
-    Text {
-        text: root.text;
-        font-size: Tr.fs-14;
-        font-weight: Tr.weight-ui;
-        color: Mac.label;
-        vertical-alignment: root.vertical-alignment;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            height: root.plated ? root.plate-height : self.preferred-height;
+            border-radius: 7px;
+            background: root.plated ? #0A0A0E94 : transparent;
+            HorizontalLayout {
+                padding-left: root.plated ? 9px : 0px;
+                padding-right: self.padding-left;
+                Text {
+                    text: root.text;
+                    font-size: root.font-size;
+                    font-weight: root.font-weight;
+                    color: Mac.label;
+                    vertical-alignment: center;
+                }
+            }
+        }
     }
+}
+
+// A longer note straight on the page, on the same kind of plate.
+export component PageNote inherits Rectangle {
+    in property <string> text;
+    in property <bool> icon: false;
+    property <length> pad: Mac.glass.width > 0 ? 9px : 0px;
+    vertical-stretch: 0;
+    border-radius: 7px;
+    background: Mac.glass.width > 0 ? #0A0A0E94 : transparent;
+    HorizontalLayout {
+        padding: root.pad;
+        padding-top: root.pad * 0.6;
+        padding-bottom: root.pad * 0.6;
+        spacing: 8px;
+        if root.icon : Path {
+            width: 14px;
+            height: 14px;
+            y: parent.padding-top + 2px;
+            viewbox-width: 14;
+            viewbox-height: 14;
+            stroke: Mac.label-sec;
+            stroke-width: 1.4px;
+            commands: "M 7 1.5 L 11.5 3.3 L 11.5 6.8 C 11.5 9.6 9.5 11.6 7 12.6 C 4.5 11.6 2.5 9.6 2.5 6.8 L 2.5 3.3 Z M 7 5.2 L 7 7.8 M 7 9.6 L 7 9.8";
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            font-size: Tr.fs-12;
+            color: Mac.label-sec;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component PageTitle inherits PageText {
+    font-size: Tr.fs-18;
+    font-weight: 600;
+    plate-height: 32px;
+}
+
+export component SectionLabel inherits PageText {
+    font-size: Tr.fs-14;
+    font-weight: Tr.weight-ui;
+    min-height: 20px;
 }
 
 // Grouped changelog row: kind 0 = section header with colored dot + rule, kind 1..3 = clean unboxed entry.

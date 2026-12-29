@@ -255,7 +255,7 @@ impl Bar {
             tr.set_play(s.tr_play.to_text().into());
             tr.set_rec(s.tr_rec.to_text().into());
             tr.set_open(s.tr_open.to_text().into());
-            tr.set_hud_bar_title(s.tr_title.to_text().into());
+            ui.set_bar_title(s.tr_title.to_text().into());
             ui.set_metrics_text(s.metrics.to_text().into());
             ui.set_hk_clicker(s.hk_clicker.to_text().into());
             ui.set_hk_play(s.hk_play.to_text().into());

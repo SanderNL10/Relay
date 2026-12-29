@@ -76,6 +76,8 @@ impl Engine {
         let eng = Arc::clone(self);
         let handle = std::thread::Builder::new()
             .spawn(move || {
+                // The wheel wait below is a message wait, which needs the 1 ms timer to stay 8 ms.
+                let _timer = HighResTimerGuard::new();
                 let (rec_hk, stop_hk) = {
                     let c = lock_or_recover(&eng.config);
                     (c.hotkeys.macro_record, c.hotkeys.emergency_stop)

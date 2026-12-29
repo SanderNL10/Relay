@@ -84,14 +84,6 @@ pub static REGISTRY: &[PluginMeta] = &[
     },
 ];
 
-pub fn plugin_status_text(count: usize) -> String {
-    if count == 0 {
-        i18n::t("plugins_status_none").to_string()
-    } else {
-        i18n::tf("plugins_status_active", &[&count.to_string()])
-    }
-}
-
 pub fn format_size(bytes: u64) -> String {
     if bytes < 1024 * 1024 {
         format!("{:.0} KB", bytes as f64 / 1024.0)
@@ -100,12 +92,14 @@ pub fn format_size(bytes: u64) -> String {
     }
 }
 
-fn plugin_tag_label(icon_kind: i32) -> &'static str {
-    match icon_kind {
-        1 => "plugins_tag_overlay",
-        2 | 3 => "plugins_tag_extends_mouse",
-        _ => "plugins_tag_adds_tab",
-    }
+/// Splits a "how to use" text into its sentences, at most three; the last keeps any rest.
+fn how_steps(text: &str) -> [String; 3] {
+    let marked = text.replace(". ", ".\n").replace('。', "。\n").replace("। ", "।\n");
+    let mut steps = marked
+        .trim_end()
+        .splitn(3, '\n')
+        .map(|s| s.trim_end_matches(['.', '。', '।']).replace('\n', " "));
+    std::array::from_fn(|_| steps.next().unwrap_or_default())
 }
 
 pub fn build_plugin_items(query: &str) -> Vec<PluginItem> {
@@ -123,14 +117,15 @@ pub fn build_plugin_items(query: &str) -> Vec<PluginItem> {
                 return None;
             }
             let what_key = format!("plugin_{}_detail_what", meta.id);
-            let how_key = format!("plugin_{}_detail_how", meta.id);
+            let [how_1, how_2, how_3] = how_steps(&i18n::t(&format!("plugin_{}_detail_how", meta.id)));
             Some(PluginItem {
                 id: meta.id.into(),
                 name: name.into(),
                 desc: desc.into(),
-                tag_label: i18n::t(plugin_tag_label(meta.icon_kind)).into(),
                 detail_what: i18n::t(&what_key).into(),
-                detail_how: i18n::t(&how_key).into(),
+                how_1: how_1.into(),
+                how_2: how_2.into(),
+                how_3: how_3.into(),
                 tab_id: meta.tab_id.unwrap_or(-1),
                 icon_kind: meta.icon_kind,
                 ..Default::default()
@@ -157,6 +152,14 @@ pub fn visible_tab_ids(cfg: &PluginConfig) -> Vec<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn how_to_use_splits_into_steps() {
+        assert_eq!(how_steps("Enable it. Pick a scene."), ["Enable it", "Pick a scene", ""]);
+        assert_eq!(how_steps("启用。选择场景。"), ["启用", "选择场景", ""]);
+        assert_eq!(how_steps("One. Two. Three. Four"), ["One", "Two", "Three. Four"]);
+        assert_eq!(how_steps("Pick PNG/v2.0"), ["Pick PNG/v2.0", "", ""]);
+    }
 
     #[test]
     fn default_plugins_all_listed_and_disabled() {

@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { StepRow, SavedMacroItem, TimelineSegItem, Mac, Fx } from "../common/theme.slint";
 import { Tr } from "../common/i18n.slint";
-import { GlassFill, SectionLabel, KbdCap, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented, Press } from "../common/widgets.slint";
+import { GlassFill, SectionLabel, KbdCap, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented, Press, PageTitle } from "../common/widgets.slint";
 import { SubTabPane } from "../common/nav.slint";
 import { IconChevronUp, IconChevronDown } from "../common/icons.slint";
 
@@ -417,11 +417,12 @@ export component MacroTab inherits VerticalLayout {
         spacing: 12px;
 
         HorizontalLayout {
+            padding-right: 72px;
             min-height: 32px;
             alignment: space-between;
             HorizontalLayout {
                 spacing: 8px;
-                Text { text: Tr.nav-macro; font-size: Tr.fs-18; font-weight: 600; color: Mac.label; vertical-alignment: center; }
+                PageTitle { text: Tr.nav-macro; }
                 if root.active-preset-label != "" : Rectangle {
                     height: 20px;
                     max-width: 240px;
@@ -669,8 +670,8 @@ export component MacroTab inherits VerticalLayout {
 
                             Rectangle { horizontal-stretch: 1; }
                             if root.insp-type != 0 && root.insp-type != 3 : MacBtn { width: 60px; height: 28px; compact: true; ghost: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: root.macro-advanced ? Tr.less : Tr.more; clicked => { root.macro-advanced = !root.macro-advanced; } }
-                            MacBtn { width: 58px; height: 28px; compact: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: Tr.copy; clicked => { root.duplicate-selected-step(); } }
-                            MacBtn { width: 58px; height: 28px; compact: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: Tr.done; clicked => { root.close-inspector(); } }
+                            MacBtn { min-width: 58px; horizontal-stretch: 0; height: 28px; compact: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: Tr.copy; clicked => { root.duplicate-selected-step(); } }
+                            MacBtn { min-width: 58px; horizontal-stretch: 0; height: 28px; compact: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: Tr.done; clicked => { root.close-inspector(); } }
                         }
 
                         if root.insp-type == 1 : HorizontalLayout {
@@ -698,7 +699,7 @@ export component MacroTab inherits VerticalLayout {
                             }
                             HorizontalLayout {
                                 spacing: 6px;
-                                Text { width: 76px; text: Tr.macro-insp-wait-after; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; overflow: elide; }
+                                Text { min-width: 76px; horizontal-stretch: 0; text: Tr.macro-insp-wait-after; font-size: Tr.fs-13; font-weight: 400; color: Mac.label-sec; vertical-alignment: center; overflow: elide; }
                                 MacInput { label: Tr.macro-insp-wait-after; width: 64px; text <=> root.insp-after-text; placeholder: root.insp-after-placeholder; edited => { root.apply-inspector(root.insp-delay-text, root.insp-x-text, root.insp-y-text, root.insp-text-val, root.insp-hold-text, root.insp-after-text, root.insp-repeat-text, root.insp-max-delay-text); } accepted => { root.normalize-inputs(); } }
                                 Text { text: Tr.ms; font-size: Tr.fs-13; color: Mac.label-sec; vertical-alignment: center; }
                                 MacBtn { width: 34px; height: 24px; compact: true; mono: true; font-sz: 12px; y: (parent.height - self.height) / 2; text: "0"; selected: root.insp-after-text == "0"; clicked => { root.set-step-after-preset(0); } }
@@ -833,7 +834,7 @@ export component MacroTab inherits VerticalLayout {
 
                     HorizontalLayout {
                         alignment: space-between;
-                        SectionLabel { text: Tr.macro-run-preview; vertical-alignment: center; }
+                        SectionLabel { text: Tr.macro-run-preview; bare: true; }
                         Text {
                             text: root.macro-header-meta;
                             font-family: "Cascadia Mono";
@@ -919,7 +920,7 @@ export component MacroTab inherits VerticalLayout {
                     spacing: 8px;
                     HorizontalLayout {
                         alignment: space-between;
-                        SectionLabel { text: root.macro-is-saved ? Tr.macro-current-macro : Tr.macro-save-this; vertical-alignment: center; }
+                        SectionLabel { text: root.macro-is-saved ? Tr.macro-current-macro : Tr.macro-save-this; bare: true; }
                         if root.macro-is-saved : Rectangle {
                             height: 20px;
                             y: (parent.height - self.height) / 2;
@@ -955,14 +956,14 @@ export component MacroTab inherits VerticalLayout {
                                 clicked => { root.update-saved-macro(); }
                             }
                             MacBtn { width: 112px; height: 28px; font-sz: 12px; text: Tr.macro-save-as-new; clicked => { root.save-macro-as-new(root.macro-save-name); } }
-                            MacBtn { width: 68px; height: 28px; font-sz: 12px; text: Tr.export; disabled: root.macro-steps.length == 0; clicked => { root.export-current-macro(); } }
+                            MacBtn { min-width: 68px; horizontal-stretch: 0; height: 28px; font-sz: 12px; text: Tr.export; disabled: root.macro-steps.length == 0; clicked => { root.export-current-macro(); } }
                         }
                     }
                     if !root.macro-is-saved : HorizontalLayout {
                         spacing: 8px;
                         MacInput { horizontal-stretch: 1; height: 28px; mono: false; text <=> root.macro-save-name; placeholder: Tr.macro-name-placeholder; accepted(v) => { root.save-macro(v); } }
                         MacBtn { width: 76px; height: 28px; primary: true; font-sz: 12px; text: Tr.save; disabled: root.macro-save-name == ""; clicked => { root.save-macro(root.macro-save-name); } }
-                        MacBtn { width: 72px; height: 28px; font-sz: 12px; text: Tr.export; disabled: root.macro-steps.length == 0; clicked => { root.export-current-macro(); } }
+                        MacBtn { min-width: 72px; horizontal-stretch: 0; height: 28px; font-sz: 12px; text: Tr.export; disabled: root.macro-steps.length == 0; clicked => { root.export-current-macro(); } }
                     }
                 }
             }
@@ -975,10 +976,10 @@ export component MacroTab inherits VerticalLayout {
 
                     HorizontalLayout {
                         alignment: space-between;
-                        SectionLabel { text: Tr.macro-saved-macros; vertical-alignment: center; }
+                        SectionLabel { text: Tr.macro-saved-macros; bare: true; }
                         HorizontalLayout {
                             spacing: 6px;
-                            MacBtn { width: 68px; height: 24px; compact: true; font-sz: 12px; text: Tr.import; clicked => { root.import-macro(); } }
+                            MacBtn { min-width: 68px; horizontal-stretch: 0; height: 24px; compact: true; font-sz: 12px; text: Tr.import; clicked => { root.import-macro(); } }
                             MacBtn { width: root.macro-pending-load == -1 ? 84px : 96px; height: 24px; compact: true; ghost: true; font-sz: 12px; text: root.macro-pending-load == -1 ? Tr.discard : Tr.macro-new-macro; clicked => { root.load-macro(-1); } }
                         }
                     }
@@ -1078,12 +1079,13 @@ export component MacroTab inherits VerticalLayout {
         }
     }
 
-    Rectangle {
+    bar := Rectangle {
         horizontal-stretch: 1;
         height: 56px;
-        background: Mac.footer;
-        GlassFill { }
-        Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Mac.seam; }
+        property <bool> quiet: root.macro-footer-top == "" && root.macro-footer-sub == "";
+        background: bar.quiet ? transparent : Mac.footer;
+        if !bar.quiet : GlassFill { }
+        if !bar.quiet : Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Mac.seam; }
         HorizontalLayout {
             width: parent.width;
             height: parent.height;
@@ -1091,10 +1093,10 @@ export component MacroTab inherits VerticalLayout {
             padding-right: 20px;
             alignment: space-between;
             VerticalLayout {
-                width: parent.width - 300px;
+                horizontal-stretch: 1;
                 alignment: center;
                 spacing: 2px;
-                Text {
+                if root.macro-footer-top != "" : Text {
                     text: root.macro-footer-top;
                     font-size: Tr.fs-13;
                     font-weight: Tr.weight-ui;
@@ -1103,7 +1105,7 @@ export component MacroTab inherits VerticalLayout {
                     overflow: elide;
                     horizontal-stretch: 1;
                 }
-                Text {
+                if root.macro-footer-sub != "" : Text {
                     text: root.macro-footer-sub;
                     font-size: Tr.fs-12;
                     font-weight: 500;
@@ -1115,7 +1117,14 @@ export component MacroTab inherits VerticalLayout {
             }
             HorizontalLayout {
                 spacing: 8px;
-                MacBtn { width: 116px; height: 32px; y: (parent.height - self.height) / 2; text: root.macro-rec-label; shortcut: root.hk-record; record-dot: true; running: root.macro-recording; disabled: root.macro-playing; clicked => { root.toggle-macro-record(); } }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        border-radius: 6px;
+                        background: Mac.glass.width > 0 ? #0A0A0E94 : transparent;
+                        HorizontalLayout { MacBtn { min-width: 116px; horizontal-stretch: 0; height: 32px; text: root.macro-rec-label; shortcut: root.hk-record; record-dot: true; running: root.macro-recording; disabled: root.macro-playing; clicked => { root.toggle-macro-record(); } } }
+                    }
+                }
                 MacBtn { width: 120px; height: 32px; y: (parent.height - self.height) / 2; text: root.macro-play-label; shortcut: root.hk-play; primary: true; running: root.macro-playing; disabled: root.macro-recording || (!root.macro-playing && !root.macro-can-play); clicked => { root.toggle-macro-play(); } }
             }
         }

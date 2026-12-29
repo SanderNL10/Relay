@@ -389,6 +389,45 @@ fn wait_for_process_exit(pid: u32, timeout_ms: u32) {
     }
 }
 
+fn retry(mut op: impl FnMut() -> bool) -> bool {
+    for _ in 0..10 {
+        if op() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    false
+}
+
+/// Swaps `staged` in for `target` and starts it; any failure puts the old exe back and starts that.
+fn apply_update(
+    staged: &Path,
+    target: &Path,
+    mut launch: impl FnMut(&Path, &[std::ffi::OsString]) -> std::io::Result<()>,
+) {
+    let backup = PathBuf::from(format!("{}.old", target.to_string_lossy()));
+    clear_readonly(target);
+    if backup.exists() {
+        clear_readonly(&backup);
+        let _ = fs::remove_file(&backup);
+    }
+
+    if retry(|| fs::rename(target, &backup).is_ok()) {
+        if retry(|| fs::copy(staged, target).is_ok()) {
+            let cleanup = ["--cleanup-update".into(), backup.clone().into(), staged.into()];
+            if launch(target, &cleanup).is_ok() {
+                return;
+            }
+        }
+        // Rename replaces a partly written or unstartable new exe.
+        if !retry(|| fs::rename(&backup, target).is_ok()) {
+            let _ = launch(&backup, &[]);
+            return;
+        }
+    }
+    let _ = launch(target, &[]);
+}
+
 /// Handles `--apply-update` and `--cleanup-update` CLI modes before GUI initialization.
 /// Returns `true` when the caller should exit immediately without starting the GUI.
 pub fn handle_update_cli_args() -> bool {
@@ -404,49 +443,15 @@ pub fn handle_update_cli_args() -> bool {
         wait_for_process_exit(pid, 30_000);
 
         let target = PathBuf::from(&args[2]);
-        let Ok(staged) = std::env::current_exe() else {
-            return true;
+        let launch = |exe: &Path, args: &[std::ffi::OsString]| {
+            std::process::Command::new(exe).args(args).spawn().map(drop)
         };
-        let backup = PathBuf::from(format!("{}.old", target.to_string_lossy()));
-
-        clear_readonly(&target);
-        if backup.exists() {
-            clear_readonly(&backup);
-            let _ = fs::remove_file(&backup);
-        }
-
-        let mut moved = false;
-        for _ in 0..10 {
-            if fs::rename(&target, &backup).is_ok() {
-                moved = true;
-                break;
+        match std::env::current_exe() {
+            Ok(staged) => apply_update(&staged, &target, launch),
+            Err(_) => {
+                let _ = launch(&target, &[]);
             }
-            thread::sleep(Duration::from_millis(250));
         }
-        if !moved {
-            return true;
-        }
-
-        let mut copied = false;
-        for _ in 0..10 {
-            if fs::copy(&staged, &target).is_ok() {
-                copied = true;
-                break;
-            }
-            thread::sleep(Duration::from_millis(250));
-        }
-        if !copied {
-            let _ = fs::rename(&backup, &target);
-            return true;
-        }
-
-        let _ = std::process::Command::new(&target)
-            .args([
-                "--cleanup-update",
-                &backup.to_string_lossy(),
-                &staged.to_string_lossy(),
-            ])
-            .spawn();
         return true;
     }
 
@@ -594,6 +599,30 @@ mod tests {
         assert!(!is_allowed_download_url(
             "https://github.com/SanderNL10/Relay/releases/download/v3.0.0/Relay.exe"
         ));
+    }
+
+    #[test]
+    fn apply_update_swaps_or_rolls_back() {
+        let dir = std::env::temp_dir().join(format!("relay_apply_test_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (target, staged) = (dir.join("Relay.exe"), dir.join("Relay.exe.new"));
+        let run = |staged: &Path, fail_new: bool| {
+            fs::write(&target, "old").unwrap();
+            let mut launched = Vec::new();
+            apply_update(staged, &target, |exe, args| {
+                launched.push((fs::read_to_string(exe).unwrap(), args.len()));
+                if fail_new && !args.is_empty() {
+                    return Err(std::io::ErrorKind::Other.into());
+                }
+                Ok(())
+            });
+            (fs::read_to_string(&target).unwrap(), launched)
+        };
+        fs::write(&staged, "new").unwrap();
+        assert_eq!(run(&staged, false), ("new".into(), vec![("new".into(), 3)]));
+        assert_eq!(run(&staged, true), ("old".into(), vec![("new".into(), 3), ("old".into(), 0)]));
+        assert_eq!(run(&dir.join("gone"), false), ("old".into(), vec![("old".into(), 0)]));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1,43 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Mac, Fx, ThemeCardItem } from "../common/theme.slint";
 import { Tr } from "../common/i18n.slint";
-import { MacBtn, MacDivider, MacGroup, MacSegmented, SectionLabel, Press } from "../common/widgets.slint";
-
-component CategoryChip inherits Rectangle {
-    in property <string> label;
-    in property <bool> active: false;
-    callback clicked();
-
-    height: 28px;
-    width: max(56px, lbl.preferred-width + 24px);
-    border-radius: 8px;
-    // Keeps the label readable when a busy picture is right behind it.
-    background: Mac.glass.width > 0 ? #0A0A0CB8 : transparent;
-
-    Rectangle {
-        border-radius: root.border-radius;
-        background: root.active ? Mac.chip-active-bg : (ta.has-hover ? Mac.chip-bg : transparent);
-        border-width: 1px;
-        border-color: root.active ? #FFFFFF38 : (ta.has-hover ? Mac.chip-border : #FFFFFF12);
-        animate background, border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    }
-
-    ta := Press { label: root.label; checkable: true; checked: root.active; ring-radius: 8px;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-
-    lbl := Text {
-        width: parent.width;
-        height: parent.height;
-        text: root.label;
-        font-size: Tr.fs-12;
-        font-weight: root.active ? 600 : 500;
-        color: root.active || Mac.glass.width > 0 ? Mac.label : Mac.label-sec;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
+import { MacBtn, MacDivider, MacGroup, MacSegmented, MacSwitch, SectionLabel, Press, PageTitle, PageText } from "../common/widgets.slint";
 
 component BackdropCard inherits Rectangle {
     in property <ThemeCardItem> card;
@@ -53,7 +17,7 @@ component BackdropCard inherits Rectangle {
         clicked => { root.clicked(); }
     }
 
-    if root.card.has-preview && !root.card.is-pixel : Image {
+    if root.card.has-preview : Image {
         x: 0px;
         y: 0px;
         width: parent.width;
@@ -61,16 +25,6 @@ component BackdropCard inherits Rectangle {
         source: root.card.preview-img;
         image-fit: cover;
         image-rendering: smooth;
-    }
-
-    if root.card.has-preview && root.card.is-pixel : Image {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        source: root.card.preview-img;
-        image-fit: cover;
-        image-rendering: pixelated;
     }
 
     // Subtle hover brighten overlay
@@ -81,30 +35,6 @@ component BackdropCard inherits Rectangle {
         height: parent.height;
         background: ta.has-hover ? #FFFFFF10 : transparent;
         animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    }
-
-    // Tiny PX badge on pixel-art themes
-    if root.card.is-pixel : Rectangle {
-        x: parent.width - self.width - 8px;
-        y: 8px;
-        width: 26px;
-        height: 18px;
-        border-radius: 4px;
-        background: #0B0B0EB8;
-        border-width: 1px;
-        border-color: #FFFFFF28;
-
-        Text {
-            width: 100%;
-            height: 100%;
-            text: "PX";
-            font-family: "Cascadia Mono";
-            font-size: 9px;
-            font-weight: 600;
-            color: #FFFFFFE0;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
     }
 
     // Frosted 30px bottom title strip
@@ -145,7 +75,7 @@ component BackdropCard inherits Rectangle {
                 height: 8px;
                 y: (parent.height - self.height) / 2;
                 border-radius: 4px;
-                background: root.selected ? root.card.accent : transparent;
+                background: root.selected ? Mac.accent : transparent;
                 border-width: root.selected ? 0px : 1px;
                 border-color: #FFFFFF55;
                 animate background { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -162,7 +92,7 @@ component BackdropCard inherits Rectangle {
         border-radius: 12px;
         background: transparent;
         border-width: root.selected ? 1.5px : 1px;
-        border-color: root.selected ? root.card.accent.with-alpha(0.92) : (ta.has-hover ? #FFFFFF55 : Mac.group-border);
+        border-color: root.selected ? Mac.accent.with-alpha(0.92) : (ta.has-hover ? #FFFFFF55 : Mac.group-border);
         animate border-color { duration: Fx.on ? 120ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
 }
@@ -259,7 +189,7 @@ component ThemeSlider inherits Rectangle {
 }
 
 export component ThemesTab inherits VerticalLayout {
-    in property <int> selected-preset: 0; // effect_id 0..=21
+    in property <int> selected-preset: 0; // effect_id, 0 = none
     in property <string> bg-path: "";
     in property <bool> bg-auto-fit: true;
     in-out property <float> bg-zoom: 100.0;
@@ -267,11 +197,9 @@ export component ThemesTab inherits VerticalLayout {
     in-out property <float> bg-pan-y: 0.0;
     in-out property <float> bg-dim: 10.0;
     in property <string> status-text: "";
-    in property <int> theme-category: 0; // 0=All, 1=Classic, 2=Weather, 3=Pixel, 4=Ambient
     in property <[ThemeCardItem]> theme-cards: [];
 
     callback select-preset(int);
-    callback select-category(int);
     callback export-theme-json();
     callback import-theme-json();
     callback pick-background();
@@ -284,84 +212,66 @@ export component ThemesTab inherits VerticalLayout {
     callback clear-background();
 
     property <bool> is-custom: root.bg-path != "";
+    // Stays put while the page scrolls, so nothing slides under the window buttons.
+    VerticalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 16px;
+        padding-bottom: 8px;
+        HorizontalLayout {
+            padding-right: 72px;
+            min-height: 32px;
+            alignment: space-between;
+            spacing: 12px;
+
+            PageTitle {
+                text: Tr.themes-title;
+            }
+
+            Rectangle {
+                height: 24px;
+                width: pill-lbl.preferred-width + 20px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 6px;
+                background: Mac.chip-bg;
+                border-width: 1px;
+                border-color: Mac.chip-border;
+
+                pill-lbl := Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.status-text != "" ? root.status-text : Tr.themes-preview-stock;
+                    font-size: Tr.fs-12;
+                    font-weight: 500;
+                    color: Mac.label-sec;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+
     sv := ScrollView {
         vertical-stretch: 1;
 
         VerticalLayout {
             padding-left: 24px;
             padding-right: 24px;
-            padding-top: 16px;
+            padding-top: 4px;
             padding-bottom: 24px;
             spacing: 12px;
 
-            // Row 1: Consistent tab title + active theme readout
-            HorizontalLayout {
-                min-height: 32px;
-                alignment: space-between;
-                spacing: 12px;
-
-                Text {
-                    text: Tr.themes-title;
-                    font-size: Tr.fs-18;
-                    font-weight: 600;
-                    color: Mac.label;
-                    vertical-alignment: center;
-                }
-
-                Rectangle {
-                    height: 24px;
-                    width: pill-lbl.preferred-width + 20px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 6px;
-                    background: Mac.chip-bg;
-                    border-width: 1px;
-                    border-color: Mac.chip-border;
-
-                    pill-lbl := Text {
-                        width: parent.width;
-                        height: parent.height;
-                        text: root.status-text != "" ? root.status-text : Tr.themes-preview-stock;
-                        font-size: Tr.fs-12;
-                        font-weight: 500;
-                        color: Mac.label-sec;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                }
-            }
-
-            SectionLabel { text: Tr.themes-section-builtin; }
-
-            // Category filter tabs
-            HorizontalLayout {
+HorizontalLayout {
                 spacing: 8px;
-                alignment: start;
-
-                CategoryChip {
-                    label: Tr.themes-cat-all;
-                    active: root.theme-category == 0;
-                    clicked => { root.select-category(0); }
-                }
-                CategoryChip {
-                    label: Tr.themes-cat-classic;
-                    active: root.theme-category == 1;
-                    clicked => { root.select-category(1); }
-                }
-                CategoryChip {
-                    label: Tr.themes-cat-weather;
-                    active: root.theme-category == 2;
-                    clicked => { root.select-category(2); }
-                }
-                CategoryChip {
-                    label: Tr.themes-cat-pixel;
-                    active: root.theme-category == 3;
-                    clicked => { root.select-category(3); }
-                }
-                CategoryChip {
-                    label: Tr.themes-cat-ambient;
-                    active: root.theme-category == 4;
-                    clicked => { root.select-category(4); }
+                SectionLabel { text: Tr.themes-section-builtin; }
+                Rectangle { horizontal-stretch: 1; }
+                PageText { text: Tr.themes-moving; font-size: Tr.fs-12; }
+                MacSwitch {
+                    y: (parent.height - self.height) / 2;
+                    label: Tr.themes-moving;
+                    checked: Mac.themes-moving;
+                    toggled => { Mac.set-themes-moving(!Mac.themes-moving); }
                 }
             }
 

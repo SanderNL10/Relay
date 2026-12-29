@@ -1,6 +1,5 @@
 //! Mouse, keyboard, timing and window helpers.
 
-use crate::data::types::WindowInfo;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Once;
@@ -13,7 +12,7 @@ use windows_sys::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateRoundRectRgn, DeleteObject, ScreenToClient, SetWindowRgn,
+    CreateRoundRectRgn, DeleteObject, SetWindowRgn,
 };
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows_sys::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
@@ -40,13 +39,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW, SetWindowsHookExW,
+    GetWindowThreadProcessId,
+    IsWindowVisible, MsgWaitForMultipleObjectsEx, PeekMessageW, SetWindowsHookExW,
     UnhookWindowsHookEx, WindowFromPoint, HHOOK, MSG, MSLLHOOKSTRUCT, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT,
     SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WH_MOUSE_LL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_RBUTTONDOWN, WM_RBUTTONUP,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    WH_MOUSE_LL, WM_MOUSEWHEEL,
 };
 
 pub struct HighResTimerGuard;
@@ -439,27 +437,6 @@ pub fn mouse_drag_checked(
     guard.release();
 }
 
-/// Same as [`mouse_drag_checked`], for a background window.
-pub fn post_bg_drag(hwnd: isize, button: u8, from: (i32, i32), to: (i32, i32), hold_ms: u32, stop: &AtomicBool) {
-    let Some(mut guard) = BgMouseButtonGuard::down(hwnd, button, from.0, from.1) else {
-        return;
-    };
-    let held = bg_button_messages(button).map_or(0, |(_, _, down, _)| down & 0xFFFF);
-    for (x, y) in drag_path(from, to, hold_ms) {
-        if !sleep_interruptible(DRAG_STEP_MS as u64, stop) {
-            break;
-        }
-        let mut pt = POINT { x, y };
-        if unsafe { ScreenToClient(hwnd as HWND, &mut pt) } == 0 {
-            break;
-        }
-        let Some(lparam) = pack_client_lparam(pt.x, pt.y) else { break };
-        guard.lparam = lparam;
-        unsafe { PostMessageW(hwnd as HWND, WM_MOUSEMOVE, held, lparam) };
-    }
-    guard.release();
-}
-
 /// One turn of the mouse wheel.
 #[derive(Clone, Copy, Debug)]
 pub struct WheelTurn {
@@ -546,11 +523,11 @@ fn is_process_elevated(pid: u32) -> Option<bool> {
     }
 }
 
-/// Whether Windows will ignore Relay's input for this window (or the active one when `None`),
+/// Whether Windows will ignore Relay's input for the active window,
 /// because that app runs as administrator and Relay does not.
-pub fn is_input_blocked_by_admin(target: Option<isize>) -> bool {
+pub fn is_input_blocked_by_admin() -> bool {
     unsafe {
-        let hwnd = target.map_or_else(|| GetForegroundWindow(), |h| h as HWND);
+        let hwnd = GetForegroundWindow();
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, &mut pid);
         pid != 0
@@ -786,251 +763,6 @@ pub fn type_unicode_text(text: &str, stop: &AtomicBool) {
     }
 }
 
-/// Packs signed 16-bit client coordinates into a Win32 mouse message `LPARAM`.
-/// Returns `None` if either coordinate overflows `-32768..=32767`.
-#[inline]
-pub fn pack_client_lparam(x: i32, y: i32) -> Option<isize> {
-    if !(-32768..=32767).contains(&x) || !(-32768..=32767).contains(&y) {
-        return None;
-    }
-    Some(((y as isize & 0xFFFF) << 16) | (x as isize & 0xFFFF))
-}
-
-#[inline]
-pub fn is_window_valid(hwnd: isize) -> bool {
-    let h = hwnd as HWND;
-    !h.is_null() && unsafe { IsWindow(h) != 0 }
-}
-
-fn bg_button_messages(button: u8) -> Option<(u32, u32, usize, usize)> {
-    // WM_LBUTTON*/WM_RBUTTON*/WM_MBUTTON*; WM_XBUTTONDOWN=0x020B,
-    // WM_XBUTTONUP=0x020C with XBUTTON1/2 in the high word and MK_XBUTTON* down.
-    Some(match button {
-        0 => (WM_LBUTTONDOWN, WM_LBUTTONUP, 0x0001usize, 0usize),
-        1 => (WM_RBUTTONDOWN, WM_RBUTTONUP, 0x0002usize, 0usize),
-        2 => (WM_MBUTTONDOWN, WM_MBUTTONUP, 0x0010usize, 0usize),
-        3 => (0x020Bu32, 0x020Cu32, 0x0020usize | (1usize << 16), 1usize << 16),
-        4 => (0x020Bu32, 0x020Cu32, 0x0040usize | (2usize << 16), 2usize << 16),
-        _ => return None,
-    })
-}
-
-fn post_bg_button_up_retry(h: HWND, up_msg: u32, wp_up: usize, lparam: isize) -> bool {
-    for attempt in 0..8 {
-        if unsafe { PostMessageW(h, up_msg, wp_up, lparam) != 0 } {
-            return true;
-        }
-        if attempt < 7 {
-            if attempt < 2 {
-                std::thread::yield_now();
-            } else {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
-    }
-    // WM_CANCELMODE (0x001F): ask the window to cancel any captured press.
-    unsafe { PostMessageW(h, 0x001Fu32, 0, 0) };
-    false
-}
-
-/// RAII background-window button hold. Drop always posts the matching UP message.
-pub struct BgMouseButtonGuard {
-    hwnd: isize,
-    up_msg: u32,
-    wp_up: usize,
-    lparam: isize,
-    released: bool,
-}
-
-impl BgMouseButtonGuard {
-    pub fn down(hwnd: isize, button: u8, screen_x: i32, screen_y: i32) -> Option<Self> {
-        let h = hwnd as HWND;
-        if h.is_null() || unsafe { IsWindow(h) == 0 || IsIconic(h) != 0 } {
-            return None;
-        }
-        let mut pt = POINT {
-            x: screen_x,
-            y: screen_y,
-        };
-        if unsafe { ScreenToClient(h, &mut pt) } == 0 {
-            return None;
-        }
-        let lparam = pack_client_lparam(pt.x, pt.y)?;
-        let (down_msg, up_msg, wp_down, wp_up) = bg_button_messages(button)?;
-        if unsafe { PostMessageW(h, down_msg, wp_down, lparam) == 0 } {
-            return None;
-        }
-        Some(Self {
-            hwnd,
-            up_msg,
-            wp_up,
-            lparam,
-            released: false,
-        })
-    }
-
-    pub fn release(mut self) {
-        self.send_up();
-    }
-
-    fn send_up(&mut self) {
-        if !self.released {
-            self.released = true;
-            let h = self.hwnd as HWND;
-            if !h.is_null() && unsafe { IsWindow(h) != 0 } {
-                let _ = post_bg_button_up_retry(h, self.up_msg, self.wp_up, self.lparam);
-            }
-        }
-    }
-}
-
-impl Drop for BgMouseButtonGuard {
-    fn drop(&mut self) {
-        self.send_up();
-    }
-}
-
-pub fn post_bg_click(hwnd: isize, button: u8, screen_x: i32, screen_y: i32) -> bool {
-    let h = hwnd as HWND;
-    if h.is_null() || unsafe { IsWindow(h) == 0 || IsIconic(h) != 0 } {
-        return false;
-    }
-    let mut pt = POINT {
-        x: screen_x,
-        y: screen_y,
-    };
-    if unsafe { ScreenToClient(h, &mut pt) } == 0 {
-        return false;
-    }
-    let Some(lparam) = pack_client_lparam(pt.x, pt.y) else {
-        return false;
-    };
-    let Some((down_msg, up_msg, wp_down, wp_up)) = bg_button_messages(button) else {
-        return false;
-    };
-    let down_ok = unsafe { PostMessageW(h, down_msg, wp_down, lparam) != 0 };
-    if !down_ok {
-        return false;
-    }
-    // DOWN was queued: retry UP so the target cannot stay logically pressed.
-    post_bg_button_up_retry(h, up_msg, wp_up, lparam)
-}
-
-/// Posts a single WM_KEYDOWN or WM_KEYUP with a complete lParam: repeat count,
-/// scan code (bits 16-23) and the extended-key bit (bit 24).
-fn post_bg_key_event(hwnd: isize, vk: u32, down: bool) -> bool {
-    let h = hwnd as HWND;
-    if h.is_null() || unsafe { IsWindow(h) == 0 } {
-        return false;
-    }
-    let vk16 = vk as u16;
-    let scan = (unsafe { MapVirtualKeyW(vk16 as u32, MAPVK_VK_TO_VSC) } as isize) & 0xFF;
-    let ext: isize = if is_extended_vk(vk16) { 1 } else { 0 };
-    let mut lparam = 1 | (scan << 16) | (ext << 24);
-    if !down {
-        lparam |= (1isize << 30) | (1isize << 31);
-    }
-    let msg = if down { WM_KEYDOWN } else { WM_KEYUP };
-    unsafe { PostMessageW(h, msg, vk as usize, lparam) != 0 }
-}
-
-pub fn post_bg_key(hwnd: isize, vk: u32) -> bool {
-    let down = post_bg_key_event(hwnd, vk, true);
-    let up = post_bg_key_event(hwnd, vk, false);
-    down && up
-}
-
-/// Posts a key with Ctrl/Shift/Alt (bits 0/1/2) held around it to a background window.
-pub fn post_bg_key_combo(hwnd: isize, vk: u32, mods: u32) -> bool {
-    let mut held = [0u32; 3];
-    let mut held_len = 0usize;
-    let mut ok = true;
-    for (bit, mod_vk) in [(1u32, VK_CONTROL), (2, VK_SHIFT), (4, VK_MENU)] {
-        if (mods & bit) != 0 {
-            let m = mod_vk as u32;
-            held[held_len] = m;
-            held_len += 1;
-            if !post_bg_key_event(hwnd, m, true) {
-                ok = false;
-                break;
-            }
-        }
-    }
-    if ok {
-        ok = post_bg_key(hwnd, vk);
-    }
-    for i in (0..held_len).rev() {
-        if !post_bg_key_event(hwnd, held[i], false) {
-            ok = false;
-        }
-    }
-    ok
-}
-
-/// Types text into a background window by posting one WM_CHAR per UTF-16 unit.
-pub fn post_bg_text(hwnd: isize, text: &str, stop: &AtomicBool) -> bool {
-    let h = hwnd as HWND;
-    if h.is_null() || unsafe { IsWindow(h) == 0 } {
-        return false;
-    }
-    let mut ok = true;
-    for unit in text.encode_utf16() {
-        if stop.load(Ordering::Relaxed) {
-            break;
-        }
-        if unsafe { PostMessageW(h, WM_CHAR, unit as usize, 1) } == 0 {
-            ok = false;
-            break;
-        }
-    }
-    ok
-}
-
-/// Posts a mouse-wheel event to a background window (WM_MOUSEWHEEL uses screen coordinates).
-pub fn post_bg_scroll(hwnd: isize, delta: i32, screen_x: i32, screen_y: i32) -> bool {
-    let h = hwnd as HWND;
-    if h.is_null() || unsafe { IsWindow(h) == 0 } {
-        return false;
-    }
-    let wparam = ((delta as i16 as u16) as usize) << 16;
-    let lparam = ((screen_y as isize & 0xFFFF) << 16) | (screen_x as isize & 0xFFFF);
-    unsafe { PostMessageW(h, WM_MOUSEWHEEL, wparam, lparam) != 0 }
-}
-
-pub fn enumerate_windows(self_hwnd: isize) -> Vec<WindowInfo> {
-    struct Ctx {
-        self_hwnd: isize,
-        out: Vec<WindowInfo>,
-    }
-    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let ctx = &mut *(lparam as *mut Ctx);
-        if hwnd as isize == ctx.self_hwnd || IsWindowVisible(hwnd) == 0 {
-            return 1;
-        }
-        let len = GetWindowTextLengthW(hwnd);
-        if len <= 0 {
-            return 1;
-        }
-        let mut buf = vec![0u16; (len + 1) as usize];
-        let got = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
-        if got > 0 {
-            let title = String::from_utf16_lossy(&buf[..got as usize]);
-            if !title.trim().is_empty() && title != "Program Manager" {
-                ctx.out.push(WindowInfo {
-                    hwnd: hwnd as isize,
-                    title,
-                });
-            }
-        }
-        1
-    }
-    let mut ctx = Ctx {
-        self_hwnd,
-        out: Vec::new(),
-    };
-    unsafe { EnumWindows(Some(cb), &mut ctx as *mut Ctx as LPARAM) };
-    ctx.out
-}
 
 /// Returns `(idle_ticks, total_ticks)` from Win32 `GetSystemTimes` (100ns units).
 /// Note: Windows `kernel_time` already includes `idle_time`, so `total = kernel + user`.
@@ -1206,16 +938,6 @@ mod tests {
         assert!(is_in_failsafe_corner(0, 0, single));
         assert!(is_in_failsafe_corner(4, 4, single));
         assert!(!is_in_failsafe_corner(5, 0, single));
-    }
-
-    #[test]
-    fn pack_client_lparam_rejects_overflow() {
-        assert_eq!(pack_client_lparam(0, 0), Some(0));
-        assert_eq!(pack_client_lparam(10, 20), Some((20 << 16) | 10));
-        assert_eq!(pack_client_lparam(-32768, 32767), Some((0x7FFF << 16) | 0x8000));
-        assert_eq!(pack_client_lparam(32768, 0), None);
-        assert_eq!(pack_client_lparam(0, -32769), None);
-        assert!(!post_bg_click(0, 0, 10, 10));
     }
 
     #[test]

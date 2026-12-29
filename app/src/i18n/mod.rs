@@ -471,7 +471,6 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_open(t("common_open").into());
     tr.set_export(t("common_export").into());
     tr.set_import(t("common_import").into());
-    tr.set_refresh(t("common_refresh").into());
     tr.set_copy(t("common_copy").into());
     tr.set_done(t("common_done").into());
     tr.set_more(t("common_more").into());
@@ -504,7 +503,6 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_clicker_ms_apart(t("clicker_ms_apart").into());
     tr.set_clicker_quick_speeds(t("clicker_quick_speeds").into());
     tr.set_clicker_bench_title(t("clicker_bench_title").into());
-    tr.set_clicker_bench_desc(t("clicker_bench_desc").into());
     tr.set_clicker_mouse_section(t("clicker_mouse_section").into());
     tr.set_clicker_mouse_button(t("clicker_mouse_button").into());
     tr.set_clicker_click_type(t("clicker_click_type").into());
@@ -609,9 +607,6 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_settings_show_floating_bar(t("settings_show_floating_bar").into());
     tr.set_settings_safety(t("settings_safety").into());
     tr.set_settings_corner_stop(t("settings_corner_stop").into());
-    tr.set_settings_target_window(t("settings_target_window").into());
-    tr.set_settings_any_window(t("settings_any_window").into());
-    tr.set_settings_run_background(t("settings_run_background").into());
     tr.set_settings_window(t("settings_window").into());
     tr.set_settings_keep_running(t("settings_keep_running").into());
     tr.set_settings_start_menu(t("settings_start_menu").into());
@@ -629,7 +624,6 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_nav_scheduler(t("nav_scheduler").into());
     tr.set_nav_plugins(t("nav_plugins").into());
     tr.set_plugins_title(t("plugins_title").into());
-    tr.set_plugins_subtitle(t("plugins_subtitle").into());
     tr.set_plugins_search(t("plugins_search").into());
     tr.set_plugins_empty(t("plugins_empty").into());
 
@@ -649,24 +643,12 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_welcome_get_started(t("welcome_get_started").into());
     tr.set_welcome_skip(t("welcome_skip").into());
     tr.set_welcome_mouse_label(t("welcome_mouse_label").into());
-    tr.set_welcome_interval_fixed(t("welcome_interval_fixed").into());
-    tr.set_welcome_steps_count(t("welcome_steps_count").into());
-    tr.set_welcome_step_click(t("welcome_step_click").into());
-    tr.set_welcome_step_wait(t("welcome_step_wait").into());
-    tr.set_welcome_step_key(t("welcome_step_key").into());
     tr.set_welcome_guide_title(t("welcome_guide_title").into());
-    tr.set_welcome_guide_subtitle(t("welcome_guide_subtitle").into());
     tr.set_welcome_guide_mouse_desc(t("welcome_guide_mouse_desc").into());
     tr.set_welcome_guide_macro_desc(t("welcome_guide_macro_desc").into());
     tr.set_welcome_guide_stop_title(t("welcome_guide_stop_title").into());
     tr.set_welcome_guide_stop_desc(t("welcome_guide_stop_desc").into());
-    tr.set_welcome_status_mouse(t("welcome_status_mouse").into());
-    tr.set_welcome_status_macro(t("welcome_status_macro").into());
-    tr.set_welcome_status_stopped(t("welcome_status_stopped").into());
     tr.set_welcome_bg_title(t("welcome_bg_title").into());
-    tr.set_welcome_bg_subtitle(t("welcome_bg_subtitle").into());
-    tr.set_welcome_theme_stock(t("welcome_theme_stock").into());
-    tr.set_welcome_preview_rate(t("welcome_preview_rate").into());
     tr.set_welcome_plugins_title(t("welcome_plugins_title").into());
     tr.set_welcome_plugins_subtitle(t("welcome_plugins_subtitle").into());
     tr.set_welcome_back(t("welcome_back").into());
@@ -705,10 +687,7 @@ pub fn apply_to_main(ui: &MainWindow) {
 
     tr.set_plugins_back(t("plugins_back").into());
     tr.set_plugins_open_tab(t("plugins_open_tab").into());
-    tr.set_plugins_mock_ready(t("plugins_mock_ready").into());
-    tr.set_plugins_mock_clicks(t("plugins_mock_clicks").into());
     tr.set_plugins_mock_rec(t("plugins_mock_rec").into());
-    tr.set_plugins_mock_start_mouse(t("plugins_mock_start_mouse").into());
 
 
     tr.set_themes_title(t("themes_title").into());
@@ -721,6 +700,7 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_themes_fit_fill(t("themes_fit_fill").into());
     tr.set_themes_fit_original(t("themes_fit_original").into());
     tr.set_themes_dim(t("themes_dim").into());
+    tr.set_themes_moving(t("themes_moving").into());
     tr.set_themes_zoom(t("themes_zoom").into());
     tr.set_themes_pan_x(t("themes_pan_x").into());
     tr.set_themes_pan_y(t("themes_pan_y").into());
@@ -788,12 +768,12 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_themes_share_section(t("themes_share_section").into());
     tr.set_themes_reset_sliders(t("themes_reset_sliders").into());
     tr.set_scheduler_countdown(t("scheduler_countdown").into());
+    tr.set_scheduler_seconds(t("scheduler_seconds").into());
     tr.set_scheduler_clock_time(t("scheduler_clock_time").into());
     tr.set_scheduler_label_placeholder(t("scheduler_label_placeholder").into());
     tr.set_plugins_filter_all(t("plugins_filter_all").into());
     tr.set_plugins_filter_active(t("plugins_filter_active").into());
     tr.set_plugins_filter_off(t("plugins_filter_off").into());
-    tr.set_plugins_card_details(t("plugins_card_details").into());
     tr.set_plugins_status_on(t("plugins_status_on").into());
     tr.set_plugins_install(t("plugins_install").into());
     tr.set_plugins_installing(t("plugins_installing").into());
@@ -812,18 +792,9 @@ pub fn apply_to_main(ui: &MainWindow) {
     tr.set_a11y_move_down(t("a11y_move_down").into());
     tr.set_a11y_minimize(t("a11y_minimize").into());
     tr.set_a11y_use_step(t("a11y_use_step").into());
-    tr.set_plugins_status_off(t("plugins_status_off").into());
-    tr.set_plugins_detail_what_title(t("plugins_detail_what_title").into());
     tr.set_plugins_detail_how_title(t("plugins_detail_how_title").into());
     tr.set_plugins_enable_btn(t("plugins_enable_btn").into());
-    tr.set_plugins_mock_fixed(t("plugins_mock_fixed").into());
-    tr.set_plugins_mock_natural(t("plugins_mock_natural").into());
 
-    tr.set_themes_cat_all(t("themes_cat_all").into());
-    tr.set_themes_cat_classic(t("themes_cat_classic").into());
-    tr.set_themes_cat_weather(t("themes_cat_weather").into());
-    tr.set_themes_cat_pixel(t("themes_cat_pixel").into());
-    tr.set_themes_cat_ambient(t("themes_cat_ambient").into());
     tr.set_themes_preview_stock(t("themes_preview_stock").into());
 }
 

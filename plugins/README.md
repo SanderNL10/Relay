@@ -8,7 +8,7 @@
 | [Mini Bar](floating_bar/README.md) | Keep a small click counter and quick buttons above any app | [`floating_bar/src`](floating_bar/src) |
 | [Multi-Spot](multi_spot/README.md) | Click or press keys across numbered spots in order | [`multi_spot/src`](multi_spot/src) |
 | [Natural Timing](humanize/README.md) | Add tiny jitter and random delays so clicks feel less robotic | [`humanize/src`](humanize/src) |
-| [Themes](themes/README.md) | Switch scenic scenes, weather, pixel art, or custom media | [`themes/src`](themes/src) |
+| [Themes](themes/README.md) | Cozy scenes with gentle motion, or your own picture or video | [`themes/src`](themes/src) |
 | [Timer](scheduler/README.md) | Start, stop, or repeat actions on a countdown or clock time | [`scheduler/src`](scheduler/src) |
 
 ## How installing works

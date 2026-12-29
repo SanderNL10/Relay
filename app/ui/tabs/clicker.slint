@@ -1,6 +1,6 @@
 import { MultiPointItem, Mac, Fx } from "../common/theme.slint";
 import { Tr } from "../common/i18n.slint";
-import { GlassFill, SectionLabel, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented, Press } from "../common/widgets.slint";
+import { GlassFill, SectionLabel, MacGroup, MacDivider, MacBtn, MacInput, MacSwitch, MacSegmented, Press, PageTitle } from "../common/widgets.slint";
 import { SubTabPane } from "../common/nav.slint";
 
 export component ClickerTab inherits VerticalLayout {
@@ -23,7 +23,6 @@ export component ClickerTab inherits VerticalLayout {
     in property <string> clicker-cta-label;
     in property <bool> clicker-cta-disabled;
     in property <string> clicker-footer-top;
-    in property <string> clicker-footer-sub;
     in property <bool> clicker-running;
     in-out property <int> clicker-subtab;
     in property <int> cps-preset;
@@ -87,12 +86,9 @@ export component ClickerTab inherits VerticalLayout {
             VerticalLayout {
                 spacing: 2px;
                 alignment: center;
-                Text {
-                    text: Tr.nav-clicker;
-                    font-size: Tr.fs-18;
-                    font-weight: 600;
-                    color: Mac.label;
-                }
+                PageTitle {
+                text: Tr.nav-clicker;
+            }
             }
         }
 
@@ -192,27 +188,19 @@ export component ClickerTab inherits VerticalLayout {
                                     spacing: 8px;
                                     alignment: end;
                                     if root.bench-rec-cps > 0 : MacBtn {
-                                        width: 96px; height: 28px; compact: true; mono: true; font-sz: 12px;
+                                        min-width: 96px; horizontal-stretch: 0; height: 28px; compact: true; mono: true; font-sz: 12px;
                                         y: (parent.height - self.height) / 2;
                                         text: root.bench-apply-label;
                                         clicked => { root.apply-recommended-cps(); }
                                     }
                                     MacBtn {
-                                        width: 96px; height: 28px; compact: true; font-sz: 12px;
+                                        min-width: 96px; horizontal-stretch: 0; height: 28px; compact: true; font-sz: 12px;
                                         y: (parent.height - self.height) / 2;
                                         text: root.bench-btn-label;
                                         selected: root.bench-running;
                                         clicked => { root.run-cpu-bench(); }
                                     }
                                 }
-                            }
-
-                            Text {
-                                text: Tr.clicker-bench-desc;
-                                font-size: Tr.fs-12;
-                                font-weight: 400;
-                                color: Mac.label-ter;
-                                wrap: word-wrap;
                             }
                         }
                     }
@@ -515,9 +503,10 @@ export component ClickerTab inherits VerticalLayout {
     Rectangle {
         horizontal-stretch: 1;
         height: 56px;
-        background: Mac.footer;
-        GlassFill { }
-        Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Mac.seam; }
+        // Nothing to say, nothing to show: the page runs on behind the button.
+        background: root.clicker-footer-top == "" ? transparent : Mac.footer;
+        if root.clicker-footer-top != "" : GlassFill { }
+        if root.clicker-footer-top != "" : Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Mac.seam; }
         HorizontalLayout {
             width: parent.width;
             height: parent.height;
@@ -525,50 +514,24 @@ export component ClickerTab inherits VerticalLayout {
             padding-right: 20px;
             spacing: 12px;
             alignment: space-between;
-            VerticalLayout {
-                width: parent.width - 192px;
-                alignment: center;
-                spacing: 4px;
-                Rectangle {
-                    width: min(fstat.preferred-width + (root.clicker-running ? 28px : 18px), parent.width);
-                    height: 24px;
-                    border-radius: 7px;
-                    background: root.clicker-running ? #FFFFFF1A : #FFFFFF0A;
-                    border-width: 1px;
-                    border-color: root.clicker-running ? #FFFFFF40 : #FFFFFF14;
-                    animate background, border-color { duration: Fx.on ? 150ms : 0ms; }
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        spacing: 6px;
-                        alignment: center;
-                        if root.clicker-running : Rectangle {
-                            width: 6px;
-                            height: 6px;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: 3px;
-                            background: #FFFFFF;
-                        }
-                        fstat := Text {
-                            text: root.clicker-footer-top;
-                            font-family: "Cascadia Mono";
-                            font-size: 12px;
-                            font-weight: 600;
-                            color: Mac.label;
-                            vertical-alignment: center;
-                            horizontal-alignment: center;
-                            overflow: elide;
-                        }
-                    }
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                if root.clicker-running : Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 3px;
+                    background: #FFFFFF;
                 }
                 Text {
-                    text: root.clicker-footer-sub;
-                    font-size: Tr.fs-12;
-                    font-weight: 500;
-                    color: Mac.label-sec;
+                    horizontal-stretch: 1;
+                    text: root.clicker-footer-top;
+                    font-size: Tr.fs-13;
+                    font-weight: Tr.weight-ui;
+                    color: Mac.label;
                     vertical-alignment: center;
                     overflow: elide;
-                    horizontal-stretch: 1;
                 }
             }
             MacBtn {

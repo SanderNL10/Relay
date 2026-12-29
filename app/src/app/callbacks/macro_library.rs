@@ -14,6 +14,82 @@ pub(crate) fn load_saved_macro_summaries() -> Vec<(String, usize, Option<String>
         .collect()
 }
 
+/// Whether leaving the open macro now would lose edits.
+pub(crate) fn macro_is_dirty(
+    doc: &types::MacroDoc,
+    saved: &[(String, usize, Option<String>)],
+    baseline: Option<&str>,
+) -> bool {
+    if saved.iter().any(|(n, ..)| n == &doc.name) {
+        baseline != Some(macro_signature(doc).as_str())
+    } else {
+        !doc.steps.is_empty()
+    }
+}
+
+/// Called on quit so unsaved edits come back at the next start.
+pub(crate) fn persist_draft(eng: &Engine, st: &UiState) {
+    let doc = lock_or_recover(&eng.macro_doc);
+    let dirty = macro_is_dirty(&doc, &st.saved_macros, st.macro_baseline.as_deref());
+    storage::save_draft(dirty.then_some(&*doc));
+}
+
+/// The open macro now matches a file (or was just loaded), so an older draft must not come back.
+fn mark_saved(baseline: &mut Option<String>, sig: String) {
+    *baseline = Some(sig);
+    storage::save_draft(None);
+}
+
+/// False on the first try while the open macro has unsaved edits; the same action again confirms.
+fn confirm_discard(u: &MainWindow, e: &Engine, s: &mut UiState, target: i32, warning: &str) -> bool {
+    let dirty = macro_is_dirty(
+        &lock_or_recover(&e.macro_doc),
+        &s.saved_macros,
+        s.macro_baseline.as_deref(),
+    );
+    let now = Instant::now();
+    let confirmed = matches!(s.pending_macro_load, Some((t, until)) if t == target && now < until);
+    if dirty && !confirmed {
+        s.pending_macro_load = Some((target, now + Duration::from_secs(4)));
+        show_toast(u, s, i18n::t(warning));
+        sync_all(u, e, s, false);
+        return false;
+    }
+    s.pending_macro_load = None;
+    true
+}
+
+/// `pending_macro_load` target for Import; row indices start at 0 and New is -1.
+const IMPORT_TARGET: i32 = -3;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saving_drops_the_old_draft() {
+        let _dir = storage::TestDataDirGuard::new("draft_saved");
+        let mut doc = types::MacroDoc::default();
+        doc.steps.push(MacroStep::default());
+        storage::save_draft(Some(&doc));
+        let mut baseline = None;
+        mark_saved(&mut baseline, macro_signature(&doc));
+        assert!(storage::load_draft().is_none());
+    }
+
+    #[test]
+    fn dirty_rule() {
+        let mut doc = types::MacroDoc::default();
+        assert!(!macro_is_dirty(&doc, &[], None));
+        doc.steps.push(MacroStep::default());
+        assert!(macro_is_dirty(&doc, &[], None));
+        let saved = [(doc.name.clone(), 1, None)];
+        let sig = macro_signature(&doc);
+        assert!(!macro_is_dirty(&doc, &saved, Some(&sig)));
+        assert!(macro_is_dirty(&doc, &saved, None));
+    }
+}
+
 pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell<UiState>>) {
     {
         let uw = ui.as_weak();
@@ -45,7 +121,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
             let mut s = st.borrow_mut();
             match res {
                 Ok((saved, sig)) => {
-                    s.macro_baseline = Some(sig);
+                    mark_saved(&mut s.macro_baseline, sig);
                     s.pending_macro_load = None;
                     s.refresh_saved_macros();
                     sounds::play(sounds::Sound::Success);
@@ -105,7 +181,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
                     return;
                 }
             };
-            s.macro_baseline = Some(sig);
+            mark_saved(&mut s.macro_baseline, sig);
             s.pending_macro_load = None;
             s.refresh_saved_macros();
             sounds::play(sounds::Sound::Success);
@@ -149,7 +225,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
             let mut s = st.borrow_mut();
             match res {
                 Ok((saved, sig)) => {
-                    s.macro_baseline = Some(sig);
+                    mark_saved(&mut s.macro_baseline, sig);
                     s.pending_macro_load = None;
                     s.refresh_saved_macros();
                     sounds::play(sounds::Sound::Success);
@@ -182,34 +258,19 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
             sounds::play(sounds::Sound::Tap);
             let mut s = st.borrow_mut();
             // Switching away from a macro with unsaved edits would drop them; ask first.
-            let dirty = {
-                let doc = e.macro_doc.lock().unwrap();
-                let is_saved = s.saved_macros.iter().any(|(n, ..)| n == &doc.name);
-                if is_saved {
-                    s.macro_baseline.as_deref() != Some(macro_signature(&doc).as_str())
-                } else {
-                    !doc.steps.is_empty()
-                }
+            let Some(u) = uw.upgrade() else {
+                return;
             };
-            if dirty {
-                let now = Instant::now();
-                let confirmed = matches!(s.pending_macro_load, Some((target, until)) if target == idx && now < until);
-                if !confirmed {
-                    s.pending_macro_load = Some((idx, now + Duration::from_secs(4)));
-                    if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut s, i18n::t("macro_toast_unsaved_discard"));
-                        sync_all(&u, &e, &s, false);
-                    }
-                    return;
-                }
+            if !confirm_discard(&u, &e, &mut s, idx, "macro_toast_unsaved_discard") {
+                return;
             }
-            s.pending_macro_load = None;
             if idx < 0 {
                 e.stop_all_and_wait(Duration::from_millis(250));
                 let blank = types::MacroDoc::default();
                 *e.macro_doc.lock().unwrap() = blank;
                 s.selected_step = None;
                 s.macro_baseline = None;
+                storage::save_draft(None);
                 s.undo.borrow_mut().reset();
                 if let Some(u) = uw.upgrade() {
                     u.set_macro_save_name("".into());
@@ -228,7 +289,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
                     let sig = macro_signature(&loaded);
                     *e.macro_doc.lock().unwrap() = loaded.clone();
                     s.selected_step = None;
-                    s.macro_baseline = Some(sig);
+                    mark_saved(&mut s.macro_baseline, sig);
                     s.undo.borrow_mut().reset();
                     if let Some(u) = uw.upgrade() {
                         u.set_macro_save_name("".into());
@@ -352,6 +413,15 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
         let st = state.clone();
         ui.on_import_macro(move || {
             sounds::play(sounds::Sound::Tap);
+            {
+                let Some(u) = uw.upgrade() else {
+                    return;
+                };
+                let mut s = st.borrow_mut();
+                if !confirm_discard(&u, &e, &mut s, IMPORT_TARGET, "macro_toast_unsaved_import") {
+                    return;
+                }
+            }
             e.suppress_hotkeys.store(true, Ordering::Relaxed);
             let path = shell::open_macro_dialog();
             e.suppress_hotkeys
@@ -376,7 +446,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
                     *e.macro_doc.lock().unwrap() = doc;
                     let mut s = st.borrow_mut();
                     s.selected_step = None;
-                    s.macro_baseline = Some(sig);
+                    mark_saved(&mut s.macro_baseline, sig);
                     s.undo.borrow_mut().reset();
                     s.pending_macro_load = None;
                     s.refresh_saved_macros();
