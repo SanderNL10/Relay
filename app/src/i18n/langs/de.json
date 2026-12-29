@@ -433,6 +433,7 @@
   "spot_keybind": "Tastenbelegung",
   "spot_delay_ms": "Verzögerung (ms)",
   "spot_order": "Reihenfolge",
+  "spot_pasted": "Punkt eingefügt",
   "spot_copied": "Punkt kopiert",
   "import_modal_title": ".relay importieren",
   "import_modal_subtitle": "Inhalt prüfen und etwaige Namenskonflikte vor dem Import lösen",

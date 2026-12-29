@@ -306,7 +306,7 @@ pub(crate) fn poll_picker<'a>(
                 i18n::tf("pick_added", &[&n.to_string(), unit])
             }
         };
-        show_toast(u, &mut s, msg);
+        show_toast(u, &mut s, Note::Done, msg);
         drop(s);
         cleanup.finish(u, st);
         sync_all(u, e, &st.borrow(), true);
@@ -520,7 +520,7 @@ fn finish_area(
     let ah = (py - y0).abs();
     if s.pick_mode == PickMode::TriggerArea {
         if aw < 8 || ah < 8 {
-            show_toast(u, s, i18n::t("trigger_toast_area_too_small"));
+            show_toast(u, s, Note::Warning, i18n::t("trigger_toast_area_too_small"));
             refresh_pick_overlay(e, s);
         } else {
             {
@@ -537,6 +537,7 @@ fn finish_area(
             show_toast(
                 u,
                 s,
+                Note::Done,
                 i18n::tf(
                     "trigger_toast_area_set",
                     &[&aw.to_string(), &ah.to_string()],
@@ -567,6 +568,7 @@ fn finish_area(
                 show_toast(
                     u,
                     s,
+                    Note::Done,
                     i18n::tf(
                         "trigger_toast_cutout",
                         &[&tw.to_string(), &th.to_string()],
@@ -577,13 +579,13 @@ fn finish_area(
                 refresh_pick_overlay(e, s);
             }
         } else {
-            show_toast(u, s, i18n::t("trigger_toast_no_object"));
+            show_toast(u, s, Note::Warning, i18n::t("trigger_toast_no_object"));
             refresh_pick_overlay(e, s);
         }
     } else if aw < screen_trigger::MIN_TEMPLATE_DIM as i32
         || ah < screen_trigger::MIN_TEMPLATE_DIM as i32
     {
-        show_toast(u, s, i18n::t("trigger_toast_box_too_small"));
+        show_toast(u, s, Note::Warning, i18n::t("trigger_toast_box_too_small"));
         refresh_pick_overlay(e, s);
     } else if let Some((tmpl, cutout)) = s
         .color_snapshot
@@ -602,11 +604,11 @@ fn finish_area(
         } else {
             i18n::tf("trigger_toast_captured", &[&tw_s, &th_s])
         };
-        show_toast(u, s, msg);
+        show_toast(u, s, Note::Done, msg);
         return Step::Close { cleanup, sync: true };
     } else {
         let cleanup = take_pick_cleanup(s);
-        show_toast(u, s, i18n::t("trigger_toast_capture_image_failed"));
+        show_toast(u, s, Note::Error, i18n::t("trigger_toast_capture_image_failed"));
         return Step::Close { cleanup, sync: false };
     }
     Step::Stay
@@ -709,7 +711,7 @@ fn place_click(
                         let mut c = lock_or_recover(&e.config);
                         c.clicker.ensure_multi_spots();
                         s.copied_spot = c.clicker.multi_spots.get(idx).cloned();
-                        show_toast(u, s, i18n::t("spot_copied"));
+                        show_toast(u, s, Note::Done, i18n::t("spot_copied"));
                     }
                     pick_overlay::SpotBarAction::Paste => {
                         if let Some(mut cp) = s.copied_spot.clone() {
@@ -724,7 +726,7 @@ fn place_click(
                             storage::save_config(&c);
                             s.selected_spot = Some(new_idx);
                             s.pick_placed += 1;
-                            show_toast(u, s, "Spot pasted");
+                            show_toast(u, s, Note::Done, i18n::t("spot_pasted"));
                         }
                     }
                     pick_overlay::SpotBarAction::Move => {
@@ -802,6 +804,7 @@ fn place_click(
             show_toast(
                 u,
                 s,
+                Note::Done,
                 i18n::tf(
                     "macro_toast_updated_step_click",
                     &[&px.to_string(), &py.to_string()],

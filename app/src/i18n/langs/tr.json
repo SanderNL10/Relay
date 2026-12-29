@@ -433,6 +433,7 @@
   "spot_keybind": "Tuş ataması",
   "spot_delay_ms": "Gecikme (ms)",
   "spot_order": "Sıra",
+  "spot_pasted": "Nokta yapıştırıldı",
   "spot_copied": "Nokta kopyalandı",
   "import_modal_title": ".relay İçe Aktar",
   "import_modal_subtitle": "İçe aktarmadan önce içeriği inceleyin ve ad çakışmalarını çözün",

@@ -433,6 +433,7 @@
   "spot_keybind": "Gán phím",
   "spot_delay_ms": "Độ trễ (ms)",
   "spot_order": "Thứ tự",
+  "spot_pasted": "Đã dán điểm",
   "spot_copied": "Đã sao chép điểm",
   "import_modal_title": "Nhập .relay",
   "import_modal_subtitle": "Xem lại nội dung và xử lý trùng tên trước khi nhập",

@@ -4,8 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+const SOUNDS: usize = 6;
 const SAME_SOUND_COOLDOWN: Duration = Duration::from_millis(40);
-static LAST_PLAYED: Mutex<[Option<Instant>; 4]> = Mutex::new([None; 4]);
+static LAST_PLAYED: Mutex<[Option<Instant>; SOUNDS]> = Mutex::new([None; SOUNDS]);
 
 fn should_play_with_cooldown(last: Option<Instant>, now: Instant, cooldown: Duration) -> bool {
     last.map_or(true, |prev| now.duration_since(prev) >= cooldown)
@@ -21,6 +22,10 @@ pub enum Sound {
     Start,
     /// Falling sweep: stops.
     Stop,
+    /// Two soft notes: a pop-up message with news or a question.
+    Notice,
+    /// Two low falling notes: a pop-up message about something that did not work.
+    Alert,
 }
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
@@ -29,20 +34,22 @@ pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
 }
 
-static BANK: OnceLock<[Vec<u8>; 4]> = OnceLock::new();
+static BANK: OnceLock<[Vec<u8>; SOUNDS]> = OnceLock::new();
 
 /// Synthesizes the sounds off the UI thread so the first play has no hitch.
 pub fn warm() {
     std::thread::spawn(bank);
 }
 
-fn bank() -> &'static [Vec<u8>; 4] {
+fn bank() -> &'static [Vec<u8>; SOUNDS] {
     BANK.get_or_init(|| {
         [
             wav(&[(1500.0, 1500.0, 0.030)], 0.16),
             wav(&[(880.0, 880.0, 0.060), (1320.0, 1320.0, 0.090)], 0.18),
             wav(&[(520.0, 880.0, 0.110)], 0.20),
             wav(&[(880.0, 520.0, 0.110)], 0.20),
+            wav(&[(660.0, 660.0, 0.070), (880.0, 880.0, 0.120)], 0.16),
+            wav(&[(494.0, 494.0, 0.090), (370.0, 370.0, 0.160)], 0.22),
         ]
     })
 }

@@ -50,6 +50,7 @@ fn apply_selected_language(
     show_toast(
         u,
         s,
+        Note::Done,
         i18n::tf("settings_toast_language", &[meta.native_name]),
     );
     callbacks::plugins::refresh_nav_tabs(u, e);
@@ -155,7 +156,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
                 s.rebinding_slot = None;
                 e.suppress_hotkeys.store(false, Ordering::Relaxed);
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut s, i18n::t("settings_toast_rebind_cancelled"));
+                    show_toast(&u, &mut s, Note::Info, i18n::t("settings_toast_rebind_cancelled"));
                     sync_all(&u, &e, &s, false);
                 }
                 return;
@@ -166,7 +167,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             s.snapshot_keys();
             e.suppress_hotkeys.store(true, Ordering::Relaxed);
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, i18n::t("settings_toast_press_key"));
+                show_toast(&u, &mut s, Note::Key, i18n::t("settings_toast_press_key"));
                 sync_all(&u, &e, &s, false);
             }
         });
@@ -258,7 +259,7 @@ pub(crate) fn wire_settings(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCe
             }
             if let Some(u) = uw.upgrade() {
                 let mut s = st.borrow_mut();
-                show_toast(&u, &mut s, msg);
+                show_toast(&u, &mut s, if now_on != was_on { Note::Done } else { Note::Error }, msg);
                 sync_all(&u, &e, &s, false);
             }
         });

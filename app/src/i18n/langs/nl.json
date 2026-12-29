@@ -433,6 +433,7 @@
   "spot_keybind": "Sneltoets",
   "spot_delay_ms": "Vertraging (ms)",
   "spot_order": "Volgorde",
+  "spot_pasted": "Punt geplakt",
   "spot_copied": "Punt gekopieerd",
   "import_modal_title": ".relay importeren",
   "import_modal_subtitle": "Controleer de inhoud en los naamconflicten op voordat je importeert",

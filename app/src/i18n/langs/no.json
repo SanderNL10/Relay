@@ -433,6 +433,7 @@
   "spot_keybind": "Hurtigtast",
   "spot_delay_ms": "Forsinkelse (ms)",
   "spot_order": "Rekkefølge",
+  "spot_pasted": "Punkt limt inn",
   "spot_copied": "Punkt kopiert",
   "import_modal_title": "Importer .relay",
   "import_modal_subtitle": "Se over innholdet og løs eventuelle navnekonflikter før import",

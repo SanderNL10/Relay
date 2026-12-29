@@ -18,6 +18,7 @@
 - **Sound for other steps:** Adding a key, wait, text or screen step plays a sound too.
 - **Simpler words:** Shorter, clearer texts in all 29 languages.
 - **Easy to read on every theme:** Titles, notes, buttons and input fields have a dark plate behind them, also on your own pictures.
+- **New pop-up messages:** They are bigger, sit at the top, and have an icon and a sound that show what happened. Click one to close it. Turn the sounds off in Settings.
 - **Timer picks a macro from a list:** Before, you had to type its exact name.
 - **Quieter bottom bar:** It only shows how many clicks were made while clicking, or why Start is off.
 - **Fewer settings:** Run in background and the Target window setting are gone.

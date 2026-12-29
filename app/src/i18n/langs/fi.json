@@ -433,6 +433,7 @@
   "spot_keybind": "Näppäinyhdistelmä",
   "spot_delay_ms": "Viive (ms)",
   "spot_order": "Järjestys",
+  "spot_pasted": "Piste liitetty",
   "spot_copied": "Piste kopioitu",
   "import_modal_title": "Tuo .relay",
   "import_modal_subtitle": "Tarkista sisältö ja ratkaise nimiristiriidat ennen tuontia",

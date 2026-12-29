@@ -433,6 +433,7 @@
   "spot_keybind": "Клавиш",
   "spot_delay_ms": "Закъснение (ms)",
   "spot_order": "Ред",
+  "spot_pasted": "Точката е поставена",
   "spot_copied": "Точката е копирана",
   "import_modal_title": "Импортиране на .relay",
   "import_modal_subtitle": "Прегледайте съдържанието и разрешете конфликтите с имена преди импортиране",

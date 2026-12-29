@@ -23,7 +23,7 @@ pub(crate) fn poll_key_capture(u: &MainWindow, e: &Arc<Engine>, s: &mut UiState)
                 s.rebinding_slot = None;
                 e.suppress_hotkeys.store(false, Ordering::Relaxed);
                 if is_cancel_key(vk, mods) {
-                    show_toast(u, s, i18n::t("settings_toast_rebind_cancelled"));
+                    show_toast(u, s, Note::Info, i18n::t("settings_toast_rebind_cancelled"));
                 } else {
                     let bind = HotkeyBind {
                         vk,
@@ -50,6 +50,7 @@ pub(crate) fn poll_key_capture(u: &MainWindow, e: &Arc<Engine>, s: &mut UiState)
                         show_toast(
                             u,
                             s,
+                            Note::Warning,
                             i18n::tf("settings_toast_hotkey_dup", &[&hk_name]),
                         );
                     } else {
@@ -88,6 +89,7 @@ pub(crate) fn poll_key_capture(u: &MainWindow, e: &Arc<Engine>, s: &mut UiState)
                             show_toast(
                                 u,
                                 s,
+                                Note::Done,
                                 i18n::tf("settings_toast_hotkey_set", &[&hk_name]),
                             );
                         }

@@ -433,6 +433,7 @@
   "spot_keybind": "คีย์ลัด",
   "spot_delay_ms": "ดีเลย์ (ms)",
   "spot_order": "ลำดับ",
+  "spot_pasted": "วางจุดแล้ว",
   "spot_copied": "คัดลอกจุดแล้ว",
   "import_modal_title": "นำเข้า .relay",
   "import_modal_subtitle": "ตรวจสอบเนื้อหาและแก้ไขชื่อที่ซ้ำกันก่อนนำเข้า",

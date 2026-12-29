@@ -3,11 +3,34 @@
 use crate::data::types::{format_cps_value, format_interval, format_interval_ms, modifier_prefix};
 use crate::app::*;
 
-pub(crate) fn show_toast(ui: &MainWindow, st: &mut UiState, msg: impl Into<String>) {
+/// What a pop-up message is about; picks its icon and color. Same order as `kind` in ui/common/toast.slint.
+#[derive(Clone, Copy)]
+pub(crate) enum Note {
+    Info,
+    Done,
+    Warning,
+    Error,
+    /// Relay waits for a key press.
+    Key,
+    /// Something starts in a moment.
+    Time,
+    /// The same action again confirms.
+    Question,
+}
+
+pub(crate) fn show_toast(ui: &MainWindow, st: &mut UiState, note: Note, msg: impl Into<String>) {
     let msg = msg.into();
     // Longer messages stay up long enough to read.
-    let read_ms = (msg.chars().count() as u64 * 65).max(2600);
+    let read_ms = (msg.chars().count() as u64 * 65).max(3000);
+    // "Done" shares its sound with the action itself, so it never plays twice.
+    sounds::play(match note {
+        Note::Done => sounds::Sound::Success,
+        Note::Warning | Note::Error => sounds::Sound::Alert,
+        Note::Info | Note::Key | Note::Time | Note::Question => sounds::Sound::Notice,
+    });
+    ui.set_toast_kind(note as i32);
     ui.set_toast_text(SharedString::from(msg));
+    ui.set_toast_open(true);
     st.toast_until = Some(Instant::now() + Duration::from_millis(read_ms));
 }
 

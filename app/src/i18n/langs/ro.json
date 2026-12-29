@@ -433,6 +433,7 @@
   "spot_keybind": "Tastă rapidă",
   "spot_delay_ms": "Întârziere (ms)",
   "spot_order": "Ordine",
+  "spot_pasted": "Punct lipit",
   "spot_copied": "Punct copiat",
   "import_modal_title": "Importă .relay",
   "import_modal_subtitle": "Verifică conținutul și rezolvă eventualele conflicte de nume înainte de import",

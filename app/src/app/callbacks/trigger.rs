@@ -66,14 +66,14 @@ pub(crate) fn wire_trigger(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                     }
                     let Some(snap) = snap else {
                         end_pick(&u2, &mut s);
-                        show_toast(&u2, &mut s, i18n::t("trigger_toast_capture_failed"));
+                        show_toast(&u2, &mut s, Note::Error, i18n::t("trigger_toast_capture_failed"));
                         return;
                     };
                     let Some(ov) = pick_overlay::PickOverlay::show_frozen(&snap)
                         .or_else(pick_overlay::PickOverlay::show)
                     else {
                         end_pick(&u2, &mut s);
-                        show_toast(&u2, &mut s, i18n::t("trigger_toast_capture_failed"));
+                        show_toast(&u2, &mut s, Note::Error, i18n::t("trigger_toast_capture_failed"));
                         return;
                     };
                     s.pick_mode = PickMode::TriggerImage;
@@ -245,18 +245,18 @@ pub(crate) fn wire_trigger(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                     }
                     sounds::play(sounds::Sound::Success);
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), i18n::t("trigger_toast_linked"));
+                        show_toast(&u, &mut st.borrow_mut(), Note::Done, i18n::t("trigger_toast_linked"));
                         sync_all(&u, &e, &st.borrow(), false);
                     }
                 }
                 Ok(_) => {
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), i18n::t("trigger_toast_no_enabled"));
+                        show_toast(&u, &mut st.borrow_mut(), Note::Warning, i18n::t("trigger_toast_no_enabled"));
                     }
                 }
                 Err(msg) => {
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), msg);
+                        show_toast(&u, &mut st.borrow_mut(), Note::Error, msg);
                     }
                 }
             }
@@ -334,19 +334,19 @@ pub(crate) fn wire_trigger(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
             if is_ocr {
                 if color_cfg.ocr_text.trim().is_empty() {
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), i18n::t("trigger_toast_capture_first"));
+                        show_toast(&u, &mut st.borrow_mut(), Note::Warning, i18n::t("trigger_toast_capture_first"));
                     }
                     return;
                 }
             } else if !has_tmpl {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), i18n::t("trigger_toast_capture_first"));
+                    show_toast(&u, &mut st.borrow_mut(), Note::Warning, i18n::t("trigger_toast_capture_first"));
                 }
                 return;
             }
             if color_cfg.search_scope == 1 && !color_cfg.area_picked {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), i18n::t("trigger_toast_pick_area_first"));
+                    show_toast(&u, &mut st.borrow_mut(), Note::Warning, i18n::t("trigger_toast_pick_area_first"));
                 }
                 return;
             }
@@ -371,7 +371,7 @@ pub(crate) fn wire_trigger(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                         } else {
                             i18n::t("trigger_toast_macro_missing")
                         };
-                        show_toast(&u, &mut st.borrow_mut(), msg);
+                        show_toast(&u, &mut st.borrow_mut(), Note::Warning, msg);
                     }
                     return;
                 }

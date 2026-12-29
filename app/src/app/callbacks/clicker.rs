@@ -388,6 +388,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                     show_toast(
                         &u,
                         &mut st.borrow_mut(),
+                        Note::Warning,
                         i18n::tf("plugin_enable_first", &[i18n::t("plugin_humanize_name")]),
                     );
                     sync_all(&u, &e, &st.borrow(), false);
@@ -432,6 +433,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                         show_toast(
                             &u,
                             &mut st.borrow_mut(),
+                            Note::Key,
                             i18n::tf("clicker_toast_hold", &[&hk_str]),
                         );
                     }
@@ -439,7 +441,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                 }
                 if target_mode == 2 && mp_empty {
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), i18n::t("clicker_toast_multi"));
+                        show_toast(&u, &mut st.borrow_mut(), Note::Warning, i18n::t("clicker_toast_multi"));
                     }
                     return;
                 }
@@ -448,6 +450,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                         show_toast(
                             &u,
                             &mut st.borrow_mut(),
+                            Note::Time,
                             i18n::tf("clicker_toast_grace", &[&hk_str]),
                         );
                     }
@@ -493,7 +496,7 @@ pub(crate) fn wire_clicker(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                     } else {
                         i18n::tf("clicker_toast_applied_cps", &[&rec_s])
                     };
-                    show_toast(&u, &mut st.borrow_mut(), msg);
+                    show_toast(&u, &mut st.borrow_mut(), Note::Done, msg);
                     sync_all(&u, &e, &st.borrow(), true);
                 }
             }

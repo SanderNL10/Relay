@@ -433,6 +433,7 @@
   "spot_keybind": "कीबाइंड",
   "spot_delay_ms": "विलंब (ms)",
   "spot_order": "क्रम",
+  "spot_pasted": "जगह पेस्ट की गई",
   "spot_copied": "स्पॉट कॉपी हो गया",
   "import_modal_title": ".relay आयात करें",
   "import_modal_subtitle": "आयात करने से पहले सामग्री की समीक्षा करें और नाम संबंधी टकराव हल करें",

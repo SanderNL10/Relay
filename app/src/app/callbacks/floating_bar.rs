@@ -61,6 +61,7 @@ pub(crate) fn wire_floating_bar(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<R
                     show_toast(
                         &u,
                         &mut st.borrow_mut(),
+                        Note::Warning,
                         i18n::t("settings_toast_keep_hud_widget"),
                     );
                 }

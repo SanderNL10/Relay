@@ -433,6 +433,7 @@
   "spot_keybind": "快捷键",
   "spot_delay_ms": "延迟 (ms)",
   "spot_order": "顺序",
+  "spot_pasted": "已粘贴位置",
   "spot_copied": "已复制点位",
   "import_modal_title": "导入 .relay",
   "import_modal_subtitle": "导入前请检查内容并解决名称冲突",

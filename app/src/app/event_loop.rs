@@ -105,7 +105,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
             if let Some(until) = s.toast_until {
                 if now_t >= until {
                     s.toast_until = None;
-                    u.set_toast_text("".into());
+                    u.set_toast_open(false);
                 }
             }
             if let Some(until) = s.clear_confirm_until {
@@ -150,6 +150,7 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                     show_toast(
                                         &u,
                                         &mut s,
+                                        Note::Info,
                                         i18n::tf("update_toast_available", &[&tag]),
                                     );
                                 }
@@ -161,13 +162,13 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                     &[updater::CURRENT_VERSION],
                                 ));
                                 if manual {
-                                    show_toast(&u, &mut s, i18n::t("update_toast_latest"));
+                                    show_toast(&u, &mut s, Note::Done, i18n::t("update_toast_latest"));
                                 }
                             }
                             Err(err) => {
                                 if manual {
                                     s.update_status = Some(err.clone());
-                                    show_toast(&u, &mut s, err);
+                                    show_toast(&u, &mut s, Note::Error, err);
                                 }
                             }
                         }
@@ -206,13 +207,13 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
                                     }
                                     Err(err) => {
                                         s.update_status = Some(err.clone());
-                                        show_toast(&u, &mut s, err);
+                                        show_toast(&u, &mut s, Note::Error, err);
                                     }
                                 }
                             }
                             Err(err) => {
                                 s.update_status = Some(err.clone());
-                                show_toast(&u, &mut s, err);
+                                show_toast(&u, &mut s, Note::Error, err);
                             }
                         }
                         sync_update_ui(&u, &s);
@@ -233,14 +234,14 @@ pub(crate) fn start_periodic_timer(ui: &MainWindow, eng: &Arc<Engine>, state: &R
             // 1d. Messages from background threads wait until the user looks at Relay.
             if u.window().is_visible() && input::is_own_window_foreground() {
                 if let Some(message) = e.take_notice() {
-                    show_toast(&u, &mut s, message);
+                    show_toast(&u, &mut s, Note::Warning, message);
                 }
                 // One toast per failure streak.
                 if !storage::SAVE_FAILED.load(Ordering::Relaxed) {
                     save_warned = false;
                 } else if !save_warned {
                     save_warned = true;
-                    show_toast(&u, &mut s, i18n::t("toast_save_failed"));
+                    show_toast(&u, &mut s, Note::Error, i18n::t("toast_save_failed"));
                 }
             }
             if !matches!(

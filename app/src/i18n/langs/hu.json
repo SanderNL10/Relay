@@ -433,6 +433,7 @@
   "spot_keybind": "Gyorsbillentyű",
   "spot_delay_ms": "Késleltetés (ms)",
   "spot_order": "Sorrend",
+  "spot_pasted": "Pont beillesztve",
   "spot_copied": "Pont másolva",
   "import_modal_title": ".relay importálása",
   "import_modal_subtitle": "Importálás előtt ellenőrizd a tartalmat, és oldd fel a névütközéseket",

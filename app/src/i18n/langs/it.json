@@ -433,6 +433,7 @@
   "spot_keybind": "Associazione tasto",
   "spot_delay_ms": "Ritardo (ms)",
   "spot_order": "Ordine",
+  "spot_pasted": "Punto incollato",
   "spot_copied": "Punto copiato",
   "import_modal_title": "Importa .relay",
   "import_modal_subtitle": "Controlla i contenuti e risolvi eventuali conflitti di nome prima di importare",

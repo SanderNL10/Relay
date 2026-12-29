@@ -433,6 +433,7 @@
   "spot_keybind": "اختصار المفتاح",
   "spot_delay_ms": "التأخير (ms)",
   "spot_order": "الترتيب",
+  "spot_pasted": "تم لصق النقطة",
   "spot_copied": "تم نسخ النقطة",
   "import_modal_title": "استيراد .relay",
   "import_modal_subtitle": "راجع المحتويات وحل أي تعارض في الأسماء قبل الاستيراد",

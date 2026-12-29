@@ -259,7 +259,7 @@ pub(crate) fn activate_plugin(id: &str, ui: &MainWindow, eng: &Arc<Engine>, stat
     });
     if let Err(err) = &loaded {
         eprintln!("[relay-plugins] {id}: {err}");
-        show_toast(ui, &mut state.borrow_mut(), i18n::tf("plugins_load_failed", &[plugin_name(id)]));
+        show_toast(ui, &mut state.borrow_mut(), Note::Error, i18n::tf("plugins_load_failed", &[plugin_name(id)]));
     }
     if let Some(m) = state.borrow_mut().cloud_installed.iter_mut().find(|m| m.id == id) {
         if loaded.is_ok() && !m.enabled {
@@ -380,7 +380,7 @@ pub(crate) fn on_cloud_event(ev: CloudPluginEvent, ui: &MainWindow, eng: &Arc<En
             if !outdated.is_empty() {
                 let offline = state.borrow().cloud_offline;
                 let key = if offline { "plugins_update_offline" } else { "plugins_updating" };
-                show_toast(ui, &mut state.borrow_mut(), i18n::t(key));
+                show_toast(ui, &mut state.borrow_mut(), if offline { Note::Warning } else { Note::Info }, i18n::t(key));
                 if !offline {
                     for id in &outdated {
                         request_install(id, ui, eng, state);
@@ -399,7 +399,7 @@ pub(crate) fn on_cloud_event(ev: CloudPluginEvent, ui: &MainWindow, eng: &Arc<En
             } else if let Err(err) = result.and_then(|meta| finish_install(meta, ui, eng, state)) {
                 eprintln!("[relay-plugins] {id}: {err}");
                 let msg = i18n::tf("plugins_install_failed", &[plugin_name(&id)]);
-                show_toast(ui, &mut state.borrow_mut(), msg);
+                show_toast(ui, &mut state.borrow_mut(), Note::Error, msg);
             }
             start_next_download(&mut state.borrow_mut());
         }
@@ -435,7 +435,7 @@ fn finish_install(
     }
     if !turn_on || activate_plugin(&id, ui, eng, state) {
         let key = if previous.is_some() { "plugins_updated" } else { "plugins_installed" };
-        show_toast(ui, &mut state.borrow_mut(), i18n::tf(key, &[plugin_name(&id)]));
+        show_toast(ui, &mut state.borrow_mut(), Note::Done, i18n::tf(key, &[plugin_name(&id)]));
     }
     Ok(())
 }
@@ -580,7 +580,7 @@ fn remove_plugin(id: &str, delete_data: bool, ui: &MainWindow, eng: &Arc<Engine>
             "plugins_remove_failed"
         }
     };
-    show_toast(ui, &mut state.borrow_mut(), i18n::tf(key, &[plugin_name(id)]));
+    show_toast(ui, &mut state.borrow_mut(), if key == "plugins_removed" { Note::Done } else { Note::Error }, i18n::tf(key, &[plugin_name(id)]));
     refresh_plugins_ui(ui, eng, &state.borrow());
     sync_all(ui, eng, &state.borrow(), false);
 }

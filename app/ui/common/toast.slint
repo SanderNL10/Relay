@@ -1,0 +1,73 @@
+import { Mac, Fx } from "theme.slint";
+import { Tr } from "i18n.slint";
+
+// Pop-up message at the top of the window. Click it to close it early.
+export component Toast inherits Rectangle {
+    in property <string> text;
+    in property <int> kind; // order of Note in src/app/sync.rs: info, done, warning, error, key, time, question
+    in property <bool> open;
+    callback close();
+
+    property <color> tone: root.kind == 1 ? Mac.green : root.kind == 2 ? Mac.amber : root.kind == 3 ? #FF6B70 : #FFFFFF;
+
+    width: clamp(measure.preferred-width + 84px, 240px, 480px);
+    height: max(60px, label.preferred-height + 28px);
+    y: root.open ? 14px : -self.height - 24px;
+    opacity: root.open ? 1.0 : 0.0;
+    animate y { duration: Fx.on ? 280ms : 0ms; easing: cubic-bezier(0.34, 1.45, 0.64, 1.0); }
+    animate opacity { duration: Fx.on ? 160ms : 0ms; easing: ease-out; }
+    border-radius: 14px;
+    background: #202024;
+    border-width: 1px;
+    border-color: #FFFFFF2E;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #000000A0;
+
+    // Width of the text on one line.
+    measure := Text { visible: false; text: root.text; font-size: Tr.fs-14; font-weight: 600; }
+
+    TouchArea {
+        enabled: root.open;
+        clicked => { root.close(); }
+    }
+
+    Rectangle {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        width: 34px;
+        height: 34px;
+        border-radius: 17px;
+        background: root.tone.with-alpha(0.16);
+
+        Path {
+            x: 8px;
+            y: 8px;
+            width: 18px;
+            height: 18px;
+            viewbox-width: 18;
+            viewbox-height: 18;
+            stroke: root.tone;
+            stroke-width: 2px;
+            commands: root.kind == 1 ? "M 3.5 9.5 L 7.5 13.5 L 14.5 5.5"
+                : root.kind == 2 ? "M 9 2.5 L 16.5 15.5 L 1.5 15.5 Z M 9 7 L 9 11 M 9 13 L 9 13.4"
+                : root.kind == 3 ? "M 4.5 4.5 L 13.5 13.5 M 13.5 4.5 L 4.5 13.5"
+                : root.kind == 4 ? "M 1.5 4.5 L 16.5 4.5 L 16.5 13.5 L 1.5 13.5 Z M 4.5 7.5 L 5 7.5 M 8.75 7.5 L 9.25 7.5 M 13 7.5 L 13.5 7.5 M 5.5 10.5 L 12.5 10.5"
+                : root.kind == 5 ? "M 16 9 A 7 7 0 1 1 2 9 A 7 7 0 1 1 16 9 Z M 9 5 L 9 9 L 12 11"
+                : root.kind == 6 ? "M 5.5 6.5 A 3.5 3.5 0 1 1 9 10 L 9 11.5 M 9 14.4 L 9 14.8"
+                : "M 9 8 L 9 14.5 M 9 3.6 L 9 4";
+        }
+    }
+
+    label := Text {
+        x: 62px;
+        width: parent.width - 78px;
+        height: parent.height;
+        text: root.text;
+        font-size: Tr.fs-14;
+        font-weight: 600;
+        color: Mac.label;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}

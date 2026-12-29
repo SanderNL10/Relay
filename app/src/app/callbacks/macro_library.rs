@@ -51,7 +51,7 @@ fn confirm_discard(u: &MainWindow, e: &Engine, s: &mut UiState, target: i32, war
     let confirmed = matches!(s.pending_macro_load, Some((t, until)) if t == target && now < until);
     if dirty && !confirmed {
         s.pending_macro_load = Some((target, now + Duration::from_secs(4)));
-        show_toast(u, s, i18n::t(warning));
+        show_toast(u, s, Note::Question, i18n::t(warning));
         sync_all(u, e, s, false);
         return false;
     }
@@ -99,7 +99,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
             let nm = name.trim().to_string();
             if nm.is_empty() {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), i18n::t("macro_toast_enter_name"));
+                    show_toast(&u, &mut st.borrow_mut(), Note::Warning, i18n::t("macro_toast_enter_name"));
                 }
                 return;
             }
@@ -132,13 +132,13 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
                         } else {
                             i18n::tf("macro_toast_saved", &[&saved])
                         };
-                        show_toast(&u, &mut s, msg);
+                        show_toast(&u, &mut s, Note::Done, msg);
                         sync_all(&u, &e, &s, false);
                     }
                 }
                 Err(err) => {
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut s, err);
+                        show_toast(&u, &mut s, Note::Error, err);
                     }
                 }
             }
@@ -156,13 +156,13 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
             let mut s = st.borrow_mut();
             if !s.saved_macros.iter().any(|(n, ..)| n == &name) {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut s, i18n::t("macro_toast_not_saved_yet"));
+                    show_toast(&u, &mut s, Note::Warning, i18n::t("macro_toast_not_saved_yet"));
                 }
                 return;
             }
             if s.macro_baseline.as_deref() == Some(sig_now.as_str()) {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut s, i18n::tf("macro_toast_already_up_to_date", &[&name]));
+                    show_toast(&u, &mut s, Note::Done, i18n::tf("macro_toast_already_up_to_date", &[&name]));
                 }
                 return;
             }
@@ -176,7 +176,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
                 Ok(sig) => sig,
                 Err(err) => {
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut s, err);
+                        show_toast(&u, &mut s, Note::Error, err);
                     }
                     return;
                 }
@@ -187,7 +187,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
             sounds::play(sounds::Sound::Success);
             if let Some(u) = uw.upgrade() {
                 u.set_macro_save_name("".into());
-                show_toast(&u, &mut s, i18n::tf("macro_toast_updated", &[&name]));
+                show_toast(&u, &mut s, Note::Done, i18n::tf("macro_toast_updated", &[&name]));
                 sync_all(&u, &e, &s, false);
             }
         });
@@ -238,13 +238,13 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
                         } else {
                             i18n::tf("macro_toast_saved_new", &[&saved])
                         };
-                        show_toast(&u, &mut s, msg);
+                        show_toast(&u, &mut s, Note::Done, msg);
                         sync_all(&u, &e, &s, false);
                     }
                 }
                 Err(err) => {
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut s, err);
+                        show_toast(&u, &mut s, Note::Error, err);
                     }
                 }
             }
@@ -275,7 +275,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
                 if let Some(u) = uw.upgrade() {
                     u.set_macro_save_name("".into());
                     u.set_macro_subtab(0);
-                    show_toast(&u, &mut s, i18n::t("macro_toast_started_new"));
+                    show_toast(&u, &mut s, Note::Done, i18n::t("macro_toast_started_new"));
                     sync_all(&u, &e, &s, true);
                 }
                 return;
@@ -294,7 +294,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
                     if let Some(u) = uw.upgrade() {
                         u.set_macro_save_name("".into());
                         u.set_macro_subtab(0);
-                        show_toast(&u, &mut s, i18n::tf("macro_toast_loaded", &[&name]));
+                        show_toast(&u, &mut s, Note::Done, i18n::tf("macro_toast_loaded", &[&name]));
                         sync_all(&u, &e, &s, true);
                     }
                 }
@@ -316,7 +316,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
             if !confirmed {
                 s.delete_preset_confirm = Some((idx as usize, now + Duration::from_secs(3)));
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut s, i18n::tf("macro_toast_delete_confirm", &[&name]));
+                    show_toast(&u, &mut s, Note::Question, i18n::tf("macro_toast_delete_confirm", &[&name]));
                 }
                 return;
             }
@@ -329,7 +329,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
             s.pending_macro_load = None;
             s.refresh_saved_macros();
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, i18n::tf("macro_toast_deleted", &[&name]));
+                show_toast(&u, &mut s, Note::Done, i18n::tf("macro_toast_deleted", &[&name]));
                 sync_all(&u, &e, &s, false);
             }
         });
@@ -343,7 +343,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
             let doc = e.macro_doc.lock().unwrap().clone();
             if doc.steps.is_empty() {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), i18n::t("macro_toast_add_before_export"));
+                    show_toast(&u, &mut st.borrow_mut(), Note::Warning, i18n::t("macro_toast_add_before_export"));
                 }
                 return;
             }
@@ -363,9 +363,9 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
                                 .file_name()
                                 .and_then(|n| n.to_str())
                                 .unwrap_or("macro.json");
-                            show_toast(&u, &mut s, i18n::tf("macro_toast_exported", &[fname]));
+                            show_toast(&u, &mut s, Note::Done, i18n::tf("macro_toast_exported", &[fname]));
                         }
-                        Err(err) => show_toast(&u, &mut s, err),
+                        Err(err) => show_toast(&u, &mut s, Note::Error, err),
                     }
                 }
             }
@@ -399,9 +399,9 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
                                 .file_name()
                                 .and_then(|n| n.to_str())
                                 .unwrap_or("macro.json");
-                            show_toast(&u, &mut s, i18n::tf("macro_toast_exported", &[fname]));
+                            show_toast(&u, &mut s, Note::Done, i18n::tf("macro_toast_exported", &[fname]));
                         }
-                        Err(err) => show_toast(&u, &mut s, err),
+                        Err(err) => show_toast(&u, &mut s, Note::Error, err),
                     }
                 }
             }
@@ -437,7 +437,7 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
                     doc.name = saved_name.clone();
                     if let Err(err) = storage::try_save_named_macro(&saved_name, &doc) {
                         if let Some(u) = uw.upgrade() {
-                            show_toast(&u, &mut st.borrow_mut(), err);
+                            show_toast(&u, &mut st.borrow_mut(), Note::Error, err);
                         }
                         return;
                     }
@@ -459,13 +459,13 @@ pub(crate) fn wire_macro_library(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<
                         } else {
                             i18n::tf("macro_toast_imported", &[&saved_name])
                         };
-                        show_toast(&u, &mut s, msg);
+                        show_toast(&u, &mut s, Note::Done, msg);
                         sync_all(&u, &e, &s, true);
                     }
                 }
                 Err(err) => {
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), err);
+                        show_toast(&u, &mut st.borrow_mut(), Note::Error, err);
                     }
                 }
             }

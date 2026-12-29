@@ -120,14 +120,15 @@ pub(crate) fn run() {
         callbacks::plugins::start_cloud_catalog_fetch(&mut state.borrow_mut());
     }
     let mut notices = Vec::new();
-    if storage::CONFIG_RECOVERED.swap(false, Ordering::Relaxed) {
+    let recovered = storage::CONFIG_RECOVERED.swap(false, Ordering::Relaxed);
+    if recovered {
         notices.push(i18n::t("toast_settings_recovered"));
     }
     if draft_restored {
         notices.push(i18n::t("toast_macro_restored"));
     }
     if !notices.is_empty() {
-        show_toast(&ui, &mut state.borrow_mut(), notices.join(" · "));
+        show_toast(&ui, &mut state.borrow_mut(), if recovered { Note::Warning } else { Note::Done }, notices.join(" · "));
     }
     let _periodic_timer = event_loop::start_periodic_timer(&ui, &eng, &state, &tray);
 

@@ -433,6 +433,7 @@
   "spot_keybind": "Zkratka",
   "spot_delay_ms": "Prodleva (ms)",
   "spot_order": "Pořadí",
+  "spot_pasted": "Bod vložen",
   "spot_copied": "Bod zkopírován",
   "import_modal_title": "Import .relay",
   "import_modal_subtitle": "Před importem zkontrolujte obsah a vyřešte případné konflikty názvů",

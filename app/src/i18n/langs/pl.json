@@ -433,6 +433,7 @@
   "spot_keybind": "Skrót klawiszowy",
   "spot_delay_ms": "Opóźnienie (ms)",
   "spot_order": "Kolejność",
+  "spot_pasted": "Wklejono punkt",
   "spot_copied": "Skopiowano punkt",
   "import_modal_title": "Importuj .relay",
   "import_modal_subtitle": "Sprawdź zawartość i rozwiąż ewentualne konflikty nazw przed importem",

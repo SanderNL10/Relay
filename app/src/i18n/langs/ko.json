@@ -433,6 +433,7 @@
   "spot_keybind": "키 바인딩",
   "spot_delay_ms": "지연 (ms)",
   "spot_order": "순서",
+  "spot_pasted": "위치를 붙여넣었습니다",
   "spot_copied": "스팟 복사됨",
   "import_modal_title": ".relay 가져오기",
   "import_modal_subtitle": "가져오기 전에 내용을 확인하고 이름 충돌을 해결하세요",

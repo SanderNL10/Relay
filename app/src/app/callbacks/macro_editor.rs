@@ -202,7 +202,7 @@ pub(crate) fn wire_macro_editor(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<R
                 .store(s.is_capturing_any_key(), Ordering::Relaxed);
             if let Some(u) = uw.upgrade() {
                 if s.capture_keys {
-                    show_toast(&u, &mut s, i18n::t("macro_toast_capture_keys"));
+                    show_toast(&u, &mut s, Note::Key, i18n::t("macro_toast_capture_keys"));
                 }
                 sync_all(&u, &e, &s, false);
             }
@@ -341,6 +341,7 @@ pub(crate) fn wire_macro_editor(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<R
                     show_toast(
                         &u,
                         &mut st.borrow_mut(),
+                        Note::Question,
                         i18n::tf("macro_toast_clear_confirm", &[&count.to_string(), unit]),
                     );
                 }
@@ -362,7 +363,7 @@ pub(crate) fn wire_macro_editor(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<R
             }
             if let Some(u) = uw.upgrade() {
                 u.set_clear_macro_armed(false);
-                show_toast(&u, &mut st.borrow_mut(), i18n::t("macro_toast_cleared"));
+                show_toast(&u, &mut st.borrow_mut(), Note::Done, i18n::t("macro_toast_cleared"));
                 sync_all(&u, &e, &st.borrow(), true);
             }
         });
@@ -472,7 +473,7 @@ pub(crate) fn wire_macro_editor(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<R
             };
             if new_idx.is_some() {
                 if let Some(u) = uw.upgrade() {
-                    show_toast(&u, &mut st.borrow_mut(), i18n::t("macro_toast_duplicated"));
+                    show_toast(&u, &mut st.borrow_mut(), Note::Done, i18n::t("macro_toast_duplicated"));
                     sync_all(&u, &e, &st.borrow(), true);
                 }
             }
@@ -584,7 +585,7 @@ pub(crate) fn wire_macro_editor(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<R
             s.snapshot_keys();
             e.suppress_hotkeys.store(true, Ordering::Relaxed);
             if let Some(u) = uw.upgrade() {
-                show_toast(&u, &mut s, i18n::t("macro_toast_rebind_step"));
+                show_toast(&u, &mut s, Note::Key, i18n::t("macro_toast_rebind_step"));
                 sync_all(&u, &e, &s, false);
             }
         });
@@ -731,7 +732,7 @@ pub(crate) fn wire_macro_editor(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<R
                     .any(|s| s.enabled);
                 if !has_enabled {
                     if let Some(u) = uw.upgrade() {
-                        show_toast(&u, &mut st.borrow_mut(), i18n::t("macro_toast_need_step"));
+                        show_toast(&u, &mut st.borrow_mut(), Note::Warning, i18n::t("macro_toast_need_step"));
                     }
                     return;
                 }
@@ -746,6 +747,7 @@ pub(crate) fn wire_macro_editor(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<R
                     show_toast(
                         &u,
                         &mut st.borrow_mut(),
+                        Note::Time,
                         i18n::tf("macro_toast_play_grace", &[&hk]),
                     );
                 }

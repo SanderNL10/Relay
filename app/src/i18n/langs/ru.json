@@ -433,6 +433,7 @@
   "spot_keybind": "Горячая клавиша",
   "spot_delay_ms": "Задержка (мс)",
   "spot_order": "Порядок",
+  "spot_pasted": "Точка вставлена",
   "spot_copied": "Точка скопирована",
   "import_modal_title": "Импорт .relay",
   "import_modal_subtitle": "Проверьте содержимое и разрешите конфликты имён перед импортом",

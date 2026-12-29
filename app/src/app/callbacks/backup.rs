@@ -110,7 +110,7 @@ pub(crate) fn wire_backup(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
                     if unload {
                         reload_installed_plugins(&u, &e, &st);
                     }
-                    show_toast(&u, &mut st.borrow_mut(), &format!("{err}"));
+                    show_toast(&u, &mut st.borrow_mut(), Note::Error, &format!("{err}"));
                     return;
                 }
 
@@ -190,7 +190,7 @@ pub(crate) fn wire_backup(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
                         refresh_plugins_ui(&u, &e, &st.borrow());
                     }
                     sync_all(&u, &e, &st.borrow(), true);
-                    show_toast(&u, &mut st.borrow_mut(), i18n::t("reset_toast_done"));
+                    show_toast(&u, &mut st.borrow_mut(), Note::Done, i18n::t("reset_toast_done"));
                 }
             },
         );
@@ -211,9 +211,9 @@ pub(crate) fn wire_backup(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
                 match export_full_backup(&path, &cfg) {
                     Ok(()) => {
                         sounds::play(sounds::Sound::Success);
-                        show_toast(&u, &mut st.borrow_mut(), i18n::t("toast_backup_exported"));
+                        show_toast(&u, &mut st.borrow_mut(), Note::Done, i18n::t("toast_backup_exported"));
                     }
-                    Err(err) => show_toast(&u, &mut st.borrow_mut(), err),
+                    Err(err) => show_toast(&u, &mut st.borrow_mut(), Note::Error, err),
                 }
             }
         });
@@ -253,7 +253,7 @@ pub(crate) fn wire_backup(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
             }
             if previews.is_empty() {
                 if let Some(err) = first_err {
-                    show_toast(&u, &mut st.borrow_mut(), err);
+                    show_toast(&u, &mut st.borrow_mut(), Note::Error, err);
                 }
                 return;
             }
@@ -263,7 +263,7 @@ pub(crate) fn wire_backup(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
             refresh_relay_import_ui(&u, &s);
             u.set_relay_import_open(true);
             if let Some(err) = first_err {
-                show_toast(&u, &mut s, err);
+                show_toast(&u, &mut s, Note::Error, err);
             }
         });
     }
@@ -337,10 +337,10 @@ pub(crate) fn wire_backup(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCell
             let mut s = st.borrow_mut();
             s.refresh_saved_macros();
             if let Some(err) = last_err {
-                show_toast(&u, &mut s, err);
+                show_toast(&u, &mut s, Note::Error, err);
             } else {
                 sounds::play(sounds::Sound::Success);
-                show_toast(&u, &mut s, i18n::tf("toast_imported_items", &[&imported.to_string()]));
+                show_toast(&u, &mut s, Note::Done, i18n::tf("toast_imported_items", &[&imported.to_string()]));
             }
             sync_all(&u, &e, &s, true);
         });

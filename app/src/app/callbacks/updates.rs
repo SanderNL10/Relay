@@ -20,6 +20,7 @@ pub(crate) fn wire_updates(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                 show_toast(
                     &u,
                     &mut s,
+                    Note::Done,
                     if enabled {
                         i18n::t("settings_toast_update_notify_on")
                     } else {
@@ -47,6 +48,7 @@ pub(crate) fn wire_updates(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                 show_toast(
                     &u,
                     &mut s,
+                    Note::Done,
                     if enabled {
                         i18n::t("settings_toast_whats_new_on")
                     } else {
@@ -97,6 +99,7 @@ pub(crate) fn wire_updates(ui: &MainWindow, eng: &Arc<Engine>, state: &Rc<RefCel
                     show_toast(
                         &u,
                         &mut s,
+                        Note::Question,
                         i18n::tf("update_toast_confirm", &[&info.tag]),
                     );
                     sync_update_ui(&u, &s);

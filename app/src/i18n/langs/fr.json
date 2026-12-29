@@ -433,6 +433,7 @@
   "spot_keybind": "Raccourci",
   "spot_delay_ms": "Délai (ms)",
   "spot_order": "Ordre",
+  "spot_pasted": "Point collé",
   "spot_copied": "Point copié",
   "import_modal_title": "Importer .relay",
   "import_modal_subtitle": "Vérifiez le contenu et résolvez les conflits de noms avant l'importation",

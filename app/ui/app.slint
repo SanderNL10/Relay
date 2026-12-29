@@ -17,6 +17,7 @@ import { PluginsTab } from "tabs/plugins.slint";
 import { SettingsTab } from "tabs/settings.slint";
 import { ThemesTab } from "tabs/themes.slint";
 import { SchedulerTab } from "tabs/scheduler.slint";
+import { Toast } from "common/toast.slint";
 import { WelcomeOverlay } from "dialogs/welcome.slint";
 import { RelayImportModal } from "dialogs/relay_import.slint";
 import { ResetDataModal } from "dialogs/reset_data.slint";
@@ -101,6 +102,8 @@ export component MainWindow inherits Window {
     in-out property <bool> hud-enabled: false;
     in-out property <bool> macro-advanced: false; // shows fine-tuning fields in the macro builder
     in-out property <string> toast-text: "";
+    in-out property <int> toast-kind: 0;
+    in-out property <bool> toast-open: false;
 
     // Clicker Properties
     in-out property <string> hero-cps: "10.0";
@@ -1356,30 +1359,14 @@ export component MainWindow inherits Window {
         close => { root.window-close(); }
     }
 
-    // Toast Notification
-    Rectangle {
-        width: min(max(toast-lbl.preferred-width + 28px, 140px), 460px);
-        height: 28px;
-        x: (parent.width - self.width) / 2;
-        y: root.toast-text != "" ? 48px : -36px;
-        border-radius: 14px;
-        background: Mac.surface-overlay;
-        border-width: 1px;
-        border-color: Mac.rim-top;
-        opacity: root.toast-text != "" ? 1.0 : 0.0;
-        animate y, opacity { duration: Fx.on ? 180ms : 0ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        toast-lbl := Text {
-            x: 14px;
-            width: parent.width - 28px;
-            height: parent.height;
-            text: root.toast-text;
-            font-size: Tr.fs-12;
-            font-weight: 500;
-            color: Mac.label;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            overflow: elide;
-        }
+    Toast {
+        // In the middle of the page; in the middle of the window when something covers the sidebar.
+        property <length> left: root.welcome-open ? 0px : 196px;
+        x: self.left + (parent.width - self.left - self.width) / 2;
+        text: root.toast-text;
+        kind: root.toast-kind;
+        open: root.toast-open;
+        close => { root.toast-open = false; }
     }
 }
 

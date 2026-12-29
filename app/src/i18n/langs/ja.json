@@ -433,6 +433,7 @@
   "spot_keybind": "キーバインド",
   "spot_delay_ms": "遅延 (ms)",
   "spot_order": "順序",
+  "spot_pasted": "地点を貼り付けました",
   "spot_copied": "スポットをコピーしました",
   "import_modal_title": ".relay をインポート",
   "import_modal_subtitle": "インポート前に内容を確認し、名前の重複を解決してください",

@@ -433,6 +433,7 @@
   "spot_keybind": "Genvej",
   "spot_delay_ms": "Forsinkelse (ms)",
   "spot_order": "Rækkefølge",
+  "spot_pasted": "Punkt indsat",
   "spot_copied": "Punkt kopieret",
   "import_modal_title": "Importér .relay",
   "import_modal_subtitle": "Gennemgå indholdet og løs eventuelle navnekonflikter før import",

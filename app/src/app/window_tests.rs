@@ -713,6 +713,23 @@ fn headless_render_slint_ui() {
                 save_rgb_bmp(&p.join("plugins_detail_on.bmp"), hw, hh, &buf);
                 click_at(250.0, 30.0);
                 ui.set_plugins(list);
+                set_tab(&ui, plugins::TAB_MOUSE);
+                for (note, text) in [
+                    (Note::Info, i18n::tf("update_toast_available", &["v9.9.9"])),
+                    (Note::Done, i18n::tf("macro_toast_saved", &["Farm run"])),
+                    (Note::Warning, i18n::t("macro_toast_need_step").into()),
+                    (Note::Error, i18n::t("toast_save_failed").into()),
+                    (Note::Key, i18n::t("settings_toast_press_key").into()),
+                    (Note::Time, i18n::tf("clicker_toast_grace", &["F6"])),
+                    (Note::Question, i18n::tf("macro_toast_delete_confirm", &["A macro with quite a long name for one line"])),
+                ] {
+                    ui.set_toast_kind(note as i32);
+                    ui.set_toast_text(text.into());
+                    ui.set_toast_open(true);
+                    draw_into(&mut buf, hw as usize);
+                    save_rgb_bmp(&p.join(format!("toast_{}.bmp", note as i32)), hw, hh, &buf);
+                }
+                ui.set_toast_open(false);
                 for tab in [plugins::TAB_MACRO, plugins::TAB_TRIGGER, plugins::TAB_SCHEDULER, plugins::TAB_SETTINGS] {
                     set_tab(&ui, tab);
                     draw_into(&mut buf, hw as usize);
@@ -842,13 +859,15 @@ fn headless_render_slint_ui() {
         ui.set_clicker_footer_top("142 clicks".into());
         ui.set_click_humanize(true);
         ui.set_hud_enabled(true);
+        ui.set_toast_kind(Note::Done as i32);
         ui.set_toast_text("Applied 65 clicks/s".into());
+        ui.set_toast_open(true);
         draw_into(&mut buf, hw as usize);
         save_rgb_bmp(&p.join("mac_04_clicker_running.bmp"), hw, hh, &buf);
 
         // 11. Live Macro Recording + Freeze Warning
         set_tab(&ui, plugins::TAB_MACRO);
-        ui.set_toast_text("".into());
+        ui.set_toast_open(false);
         ui.set_macro_recording(true);
         ui.set_macro_rec_label("Stop".into());
         ui.set_macro_footer_top("Recording · 3 steps".into());

@@ -433,6 +433,7 @@
   "spot_keybind": "Прив’язка клавіші",
   "spot_delay_ms": "Затримка (ms)",
   "spot_order": "Порядок",
+  "spot_pasted": "Точку вставлено",
   "spot_copied": "Точку скопійовано",
   "import_modal_title": "Імпорт .relay",
   "import_modal_subtitle": "Перевірте вміст і усуньте конфлікти імен перед імпортом",

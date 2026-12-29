@@ -433,6 +433,7 @@
   "spot_keybind": "Keybind",
   "spot_delay_ms": "Jeda (ms)",
   "spot_order": "Urutan",
+  "spot_pasted": "Titik ditempel",
   "spot_copied": "Titik disalin",
   "import_modal_title": "Impor .relay",
   "import_modal_subtitle": "Tinjau isi dan selesaikan konflik nama sebelum mengimpor",

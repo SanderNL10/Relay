@@ -433,6 +433,7 @@
   "spot_keybind": "Tangentbindning",
   "spot_delay_ms": "Fördröjning (ms)",
   "spot_order": "Ordning",
+  "spot_pasted": "Punkt inklistrad",
   "spot_copied": "Punkt kopierad",
   "import_modal_title": "Importera .relay",
   "import_modal_subtitle": "Granska innehållet och lös eventuella namnkonflikter före import",
