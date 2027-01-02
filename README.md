@@ -3,14 +3,14 @@
   <h1>Relay v3</h1>
   <p><strong>Auto clicker and macro recorder for Windows 10 and 11.</strong><br />
   One portable <code>.exe</code>, no installer. Optional plugins add screen triggers, scheduling and themes.<br />
-  Free for personal, non-commercial use. Source available.</p>
+  Free and open source.</p>
 
   <p>
     <a href="https://sourceforge.net/projects/relay/files/latest/download"><img src="https://img.shields.io/badge/Download-SourceForge-111111?style=flat-square&logo=sourceforge&logoColor=white" alt="Download Relay from SourceForge" /></a>
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/badge/Mirror-GitHub_Releases-111111?style=flat-square&logo=github&logoColor=white" alt="GitHub Releases mirror" /></a>
     <a href="https://discord.gg/AxVB3JEEbJ"><img src="https://img.shields.io/badge/Discord-Kite_Software-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Join Kite Software Discord" /></a>
     <a href="https://github.com/SanderNL10/Relay/releases/latest"><img src="https://img.shields.io/github/v/release/SanderNL10/Relay?style=flat-square&color=222222&label=Release" alt="Latest Release" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-Non--Commercial-222222?style=flat-square" alt="Non-Commercial License" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-222222?style=flat-square" alt="MIT license" /></a>
   </p>
 
   <br />
@@ -151,4 +151,4 @@ Release helper (tags, pushes GitHub Release, uploads to SourceForge, sets Window
 
 ## License
 
-See [LICENSE](LICENSE).
+Free and open source under the [MIT license](LICENSE).
